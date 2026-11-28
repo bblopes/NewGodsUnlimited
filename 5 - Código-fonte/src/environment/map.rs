@@ -23,6 +23,16 @@ const LEGACY_MAP_GRID_HEIGHT: usize = 90;
 pub struct MapDefinition {
     walls: Vec<u8>,
     sunlight: Vec<u8>,
+    /// Muda toda vez que a malha de luz muda (V5.1.3). Duas cópias com a
+    /// mesma revisão têm a mesma luz, então o mundo só refaz a tabela de luz
+    /// quando ela muda de fato. Não vai para o arquivo.
+    sun_revision: u64,
+}
+
+static NEXT_SUN_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn next_sun_revision() -> u64 {
+    NEXT_SUN_REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 impl Default for MapDefinition {
@@ -42,6 +52,7 @@ impl Default for MapDefinition {
                 }
             }
         }
+        map.touch_sun();
         map
     }
 }
@@ -51,7 +62,28 @@ impl MapDefinition {
         Self {
             walls: vec![0; MAP_GRID_WIDTH * MAP_GRID_HEIGHT],
             sunlight: vec![0; MAP_GRID_WIDTH * MAP_GRID_HEIGHT],
+            sun_revision: next_sun_revision(),
         }
+    }
+
+    fn touch_sun(&mut self) {
+        self.sun_revision = next_sun_revision();
+    }
+
+    /// Identificador da malha de luz atual (ver `sun_revision`).
+    pub fn sun_revision(&self) -> u64 {
+        self.sun_revision
+    }
+
+    /// Índice da casa da malha que contém o ponto, com a mesma conta da
+    /// leitura de luz; `None` fora do mundo.
+    pub fn cell_index(&self, position: Vec2) -> Option<usize> {
+        self.cell_at(position).map(|(x, y)| self.index(x, y))
+    }
+
+    /// Número de casas da malha.
+    pub fn cell_count(&self) -> usize {
+        self.sunlight.len()
     }
 
     pub fn is_sunlit(&self, position: Vec2) -> bool {
@@ -90,6 +122,7 @@ impl MapDefinition {
             return false;
         }
         self.sunlight.copy_from_slice(values);
+        self.touch_sun();
         true
     }
 
@@ -134,6 +167,7 @@ impl MapDefinition {
                 };
             }
         }
+        self.touch_sun();
     }
 
     /// Máscara de paredes crua (`MAP_GRID_WIDTH × MAP_GRID_HEIGHT`). Usada
@@ -252,6 +286,7 @@ impl MapDefinition {
 
     pub fn clear_sunlight(&mut self) {
         self.sunlight.fill(0);
+        self.touch_sun();
     }
 
     pub fn set_sunlight_polygon(&mut self, polygon: &[Vec2]) {
@@ -265,6 +300,7 @@ impl MapDefinition {
                 self.sunlight[index] = point_in_polygon(self.cell_center(x, y), polygon) as u8 * 255;
             }
         }
+        self.touch_sun();
     }
 
     pub fn has_sunlight_area(&self) -> bool {
@@ -374,6 +410,7 @@ impl MapDefinition {
                 *value *= 255;
             }
         }
+        map.touch_sun();
         Ok(map)
     }
 
@@ -409,6 +446,7 @@ impl MapDefinition {
                 }
             }
         }
+        map.touch_sun();
         Ok(map)
     }
 
