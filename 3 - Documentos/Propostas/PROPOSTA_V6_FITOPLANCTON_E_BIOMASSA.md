@@ -1,10 +1,10 @@
 # V6 — Fitoplâncton e biomassa
 
-**Estado: revisão 5, para aprovar.** Registrada em 28/11/2026, sessão
-NGU-2026-11-28-1459, falas das 15:13, 15:47, 16:09 e 16:28, com as imagens da
+**Estado: revisão 6, para aprovar.** Registrada em 28/11/2026, sessão
+NGU-2026-11-28-1459, falas das 15:13, 15:47, 16:09, 16:28 e 16:51, com as imagens da
 célula queimando a membrana e da colônia engolindo a célula em 3 passos.
-Revisões anteriores: 1 (sessão NGU-2026-11-28-03), 2 (15:13), 3 (15:47) e 4
-(16:09). Base de código: `main` na V5.1.3.
+Revisões anteriores: 1 (sessão NGU-2026-11-28-03), 2 (15:13), 3 (15:47), 4
+(16:09) e 5 (16:28). Base de código: `main` na V5.1.3.
 
 Simulador da mecânica: [poc/SIM_V6_COLONIAS.html](poc/SIM_V6_COLONIAS.html).
 Versão 2 (16:28): cenário livre e dois cenários forçados, de coesão baixa (a
@@ -37,8 +37,8 @@ Proposta anterior da biomassa, válida no que não mudar aqui:
    vida de uma célula de 5 mil.
 7. **Empuxo × resistência:** a borda resiste conforme a **coesão**. Borda
    dura segura a célula do lado de fora; borda mole cede, a célula afunda,
-   e a colônia pode **engolir e sufocar** a célula (fagocitose pela
-   colônia).
+   e a colônia pode **engolir** a célula (fagocitose pela colônia). Presa,
+   ela só sobrevive se conseguir queimar a membrana e comer.
 8. Fito morto libera **70%** da energia como biomassa, que **não escapa** da
    colônia e pode ficar por cima dos fitos.
 9. Membrana muito grossa **atenua o PF** da colônia (versão simples
@@ -215,8 +215,10 @@ Sequência (ver as imagens das 15:47 e das 16:28):
 
 1. **Achar.** A célula segue o gradiente do PF (PFx, PFy) até a colônia.
 2. **Sentir.** Um **sensor novo, "contato com membrana"**, separado do
-   contato com célula que já existe, acende quando ela encosta numa
-   membrana.
+   contato com célula que já existe, mede **quanto do perímetro** da célula
+   está encostado em membrana. O máximo (1) quer dizer engolida por
+   completo. A **força externa** (X, Y), que já existe, passa a mostrar
+   também o **empurrão de volta** da membrana.
 3. **Empurrar.** Ela nada para dentro (empuxo). A membrana resiste conforme
    a **coesão** dos nós (seção 5.2).
 4. **Queimar, só se ativar.** O **motor novo "Queimar"** (o "ácido") gasta
@@ -225,8 +227,8 @@ Sequência (ver as imagens das 15:47 e das 16:28):
 5. **Passar ou ser engolida.** Se um nó chega a zero, ela come aquele fito
    e avança. Se a borda é mole, a colônia pode **envolvê-la** antes disso
    (seção 5.3).
-6. **Presa.** Lá dentro, cercada, ela queima de novo para sair, come a
-   colônia toda ou morre sufocada.
+6. **Presa.** Lá dentro, cercada, ela queima de novo para comer e sair.
+   Se não conseguir, morre **sem energia** e vira biomassa presa.
 
 ### 5.1 Tamanho e tempo
 
@@ -266,18 +268,26 @@ energia por tick  = pontos por tick × c × (r / R)^−0,5    (a grande paga men
 - **Adesão** *(proposta minha)*: a membrana gruda de leve no que toca e
   escorrega em volta da célula. Ela ajuda o envolvimento e é mais fraca em
   fitos rígidos.
-- **Engolida:** a colônia cerca a célula por (quase) todos os lados. A
-  célula engolida paga um **custo de sufocamento** por tick (Q-B1) e, se
-  morrer, vira **biomassa presa** na colônia (70%).
+- **Engolida:** a colônia cerca a célula por (quase) todos os lados. Não
+  há custo extra: ela morre só se acabar a energia, porque não consegue
+  queimar a membrana para comer. Morta, vira **biomassa presa** (70%). Com
+  o tempo, colônias que engolem células acumulam biomassa ("monstros de
+  biomassa").
+- **Percepção:** contato com membrana alto e força externa alta (a
+  membrana empurrando de volta) dizem à célula que ela está sendo engolida.
+  A rede pode aprender a gastar tudo queimando nessa hora, já que, se não
+  gastar, morre de qualquer jeito.
 - No simulador, cenário "Forçado: coesão baixa": a célula de 5 mil entra
-  pela baía, é envolvida em ~2.900 ticks e morre sufocada em ~4.000. No
+  pela baía, é envolvida em ~2.900 ticks. Presa, ela continua queimando e às vezes
+  consegue comer alguns fitos antes de acabar a energia. No
   cenário "coesão alta", ela nunca é envolvida e morre na entrada, sem
   energia, depois de comer ~25 fitos.
 
 ### 5.4 Impacto na rede neural
 
-- **1 sensor novo** (contato com membrana) e **1 motor novo** (Queimar)
-  mudam o layout do genoma das células. É uma migração como a do sensor de
+- **1 sensor novo** (contato com membrana, fração do perímetro) e **1 motor
+  novo** (Queimar) mudam o layout do genoma das células. O sensor de força
+  externa ganha a reação da membrana, sem mudar o layout. É uma migração como a do sensor de
   idade (V5.0.0): runs salvas e Baseline são convertidas.
 - **Baseline:** uma amarração por **interno**:
   `gradiente PF + pressão + contato com membrana → interno → Queimar`. O
@@ -431,7 +441,7 @@ hash de estado com a mesma seed), e o CI confere isso.
   coesão base, ruptura base, espaçamento, chance de flip por bit. O slider de tempo de vida vira o teto do gene.
   O slider de taxa de reprodução de hoje sai.
 - **Biologia › Células:** intensidade da queima (`Q`), custo por ponto
-  (`c`) e sufocamento.
+  (`c`).
 - **Biologia › Biomassa:** como na proposta da biomassa.
 - **Rede neural:** sensor novo "contato com membrana" e motor novo
   "Queimar".
@@ -452,7 +462,7 @@ hash de estado com a mesma seed), e o CI confere isso.
 | V6.0.1 | **Fito com energia e genoma de bits**: luz, 3 canais, dobro da área → divide, gene de longevidade, flip de bits, valor por tamanho, **cor pelo genoma** | a base econômica |
 | V6.0.2 | **Ligações e coesão**: filho ligado, molas, atração, fissão, não se fundem, PF por colônia | a colônia passa a existir |
 | V6.0.3 | **Membrana**: nós, reserva, sustentação, teto, grossura por intervalo, desenho, confinamento, colônia dentro de colônia | o "saquinho" |
-| V6.0.4 | **Sensor de contato com membrana + motor Queimar** (migração do genoma das células, amarração na Baseline); empuxo × resistência pela coesão; tensão e adesão da membrana; **fagocitose pela colônia** e sufocamento | a defesa passa a valer |
+| V6.0.4 | **Sensor de contato com membrana + motor Queimar** (migração do genoma das células, amarração na Baseline); empuxo × resistência pela coesão; tensão e adesão da membrana; força externa com a reação da membrana; **fagocitose pela colônia** | a defesa passa a valer |
 | V6.1.0 | **Biomassa** (70% do fito morto, presa, por cima dos fitos) | reaproveita grade e ligações |
 | V6.1.1 | **PF atenuado pela grossura** + relatório | pedido das 15:47 |
 | V6.2.x | Otimizações | depois de medir |
@@ -496,15 +506,18 @@ hash de estado com a mesma seed), e o CI confere isso.
 - cor pelo genoma;
 - livro-caixa primeiro.
 
-**Abertas:**
+**Respondidas na revisão 6 (16:51):** sem custo de sufocamento (a
+engolida morre sem energia); tensão e adesão aprovadas; sensor de contato =
+fração do perímetro; força externa com a reação da membrana; engolida morta
+vira biomassa presa; o empuxo é da rede neural.
+
+**Abertas (poucas, e nenhuma bloqueia o começo):**
 
 | # | Pergunta | Minha recomendação |
 |---|---|---|
-| **B1** | **Sufocamento:** como a célula engolida morre? | um custo fixo de energia por tick enquanto está cercada (slider). Mais tarde, com oxigênio, vira falta de oxigênio de verdade |
-| **B2** | Aprova a **tensão** e a **adesão** da membrana (4.3 e 5.3)? Sem elas, a colônia não fecha atrás da célula | sim; as duas são fracas em colônias rígidas |
-| **B3** | O **sensor de contato com membrana** dá só "encostou/não encostou" ou **o quanto ela é grossa** ali? | o quanto é grossa (0 a 1): a célula sente se a parede é dura |
-| **B4** | Célula engolida que morre vira **biomassa presa** (70%) lá dentro? | sim |
-| **B5** | Nos cenários forçados, a célula empurra com **o dobro** do empuxo normal para a cena acontecer rápido. Mantemos assim no simulador? | sim; no motor, quem decide é a rede neural |
+| **C1** | A **biomassa presa** numa colônia some com o tempo ou fica lá até a membrana abrir? Os "monstros de biomassa" dependem disso | fica, sem desgaste, enquanto estiver presa; só a biomassa solta decai |
+| **C2** | Na **Baseline**, a amarração "contato com membrana → interno → Queimar" deve ficar **mais forte quanto maior o contato** (engolida = queima no máximo)? | sim: é a reação de "vou morrer de qualquer jeito, queima tudo" |
+| **C3** | **Aprovar a revisão 6** para fazer o merge do PR #28 e começar a V6.0.0 (livro-caixa)? | sim |
 
 ## 13. Referências de biologia
 

@@ -39,7 +39,7 @@
 <body>
 <div class="wrap">
   <h1>Simulador V6 · Colônias, membrana por nós e fagocitose pela colônia</h1>
-  <p class="sub">Cada fito gera energia pela luz e a reparte pelo genoma de bits em <b>estoque</b> (verde: engorda e se divide), <b>membrana</b> (marrom: engrossa a membrana da colônia) e <b>coesão</b> (amarelo: "alfinetes" que puxam forte). Os fitos da borda são os <b>nós</b> da membrana. A célula acha a colônia pelo PF, empurra e, ao sentir a membrana, ativa o motor <b>Queimar</b>. Com borda elástica (pouca coesão), a colônia pode envolvê-la e sufocá-la.</p>
+  <p class="sub">Cada fito gera energia pela luz e a reparte pelo genoma de bits em <b>estoque</b> (verde: engorda e se divide), <b>membrana</b> (marrom: engrossa a membrana da colônia) e <b>coesão</b> (amarelo: "alfinetes" que puxam forte). Os fitos da borda são os <b>nós</b> da membrana. A célula acha a colônia pelo PF, empurra e, ao sentir a membrana, ativa o motor <b>Queimar</b>. Com borda elástica (pouca coesão), a colônia pode envolvê-la; presa, ela só sobrevive se conseguir queimar e comer.</p>
   <div class="grid">
     <div>
       <div class="bar">
@@ -66,7 +66,7 @@
       <div class="card">
         <h2>Livro-caixa das células</h2>
         <table id="tCells"></table>
-        <p class="note">ROI = ganho ÷ (queima + metabolismo + sufocamento). Queima: pontos/tick = Q × ativação × (r/R); energia = pontos × c × (r/R)^−0,5 (a grande paga menos por ponto). Comida: 46 a 92 pelo tamanho do fito.</p>
+        <p class="note">ROI = ganho ÷ (queima + metabolismo). A engolida só morre se ficar sem energia. Sensores: contato com membrana = fração do perímetro encostada; força externa = empurrão de volta da membrana. Queima: pontos/tick = Q × ativação × (r/R); energia = pontos × c × (r/R)^−0,5 (a grande paga menos por ponto). Comida: 46 a 92 pelo tamanho do fito.</p>
       </div>
     </div>
     <div>
@@ -95,7 +95,6 @@ const P = {
   adh:    { v: 0.03,   min: 0,     max: 0.06,  step: 0.002,  lab: 'Adesão da membrana à célula', grp: 1 },
   Q:      { v: 0.45,   min: 0.05,  max: 5,     step: 0.05,   lab: 'Queima Q (pontos / tick em R)', grp: 2 },
   cpt:    { v: 1.3,    min: 0.1,   max: 5,     step: 0.1,    lab: 'Custo c (energia / ponto em R)', grp: 2 },
-  suff:   { v: 1.2,    min: 0,     max: 10,    step: 0.1,    lab: 'Sufocamento (energia / tick, engolida)', grp: 2 },
   thrust: { v: 0.35,   min: 0.05,  max: 1.5,   step: 0.05,   lab: 'Empuxo da célula', grp: 2 },
   cellE:  { v: 5000,   min: 100,   max: 20000, step: 1,      lab: 'Energia da célula ao nascer', grp: 2 },
   nCells: { v: 2,      min: 0,     max: 6,     step: 1,      lab: 'Número de células (livre)', grp: 2 },
@@ -404,11 +403,10 @@ function cellStep(c) {
   let enc = null; for (const [col, s] of bins) if (s.size >= (c.engulfed === col ? 20 : 23)) enc = col;
   if (enc !== null && c.engulfed === null) c.engulfs++;
   c.engulfed = enc;
-  if (c.engulfed !== null) { c.e -= P.suff.v; c.suffSpent += P.suff.v; }
   if (c.e <= 0) {
     c.deaths++;
     bio.push({ x: c.x, y: c.y, e: 0.7 * Math.max(200, P.cellE.v * 0.2), col: c.engulfed ?? -1, big: true });
-    if (scenario === 'livre') spawnCell(cells.indexOf(c), c); else { const was = c.engulfed !== null; c.e = 0; c.dead = true; c.state = was ? 'morta (sufocada pela colônia)' : 'morta (sem energia)'; }
+    if (scenario === 'livre') spawnCell(cells.indexOf(c), c); else { const was = c.engulfed !== null; c.e = 0; c.dead = true; c.state = was ? 'morta engolida (sem conseguir comer)' : 'morta (sem energia)'; }
     return;
   }
   // direção: gradiente de PF (colônias pesam por tamanho / distância²)
@@ -418,8 +416,13 @@ function cellStep(c) {
   const sp = P.thrust.v * Math.sqrt(CELL_R0 / r) * 1.4, [vx, vy] = flowAt(c.x, c.y);
   c.x += c.tx * sp + vx * 0.5 + c.reactX; c.y += c.ty * sp + vy * 0.5 + c.reactY;
   c.x = Math.max(r, Math.min(W - r, c.x)); c.y = Math.max(r, Math.min(H - r, c.y));
-  // Baseline proposta: interno(gradiente PF + pressão + contato com membrana) → motor Queimar
+  // Sensor "contato com membrana": fração do perímetro da célula encostada em membrana (1 = engolida por completo)
   const memb = c.contact.filter(f => !f.dead && f.th > 0.01);
+  const tb = new Set(); for (const f of c.contact) if (!f.dead) tb.add(((((Math.atan2(f.y - c.y, f.x - c.x) / 6.2832) + 1) % 1) * 24) | 0);
+  c.sensMemb = tb.size / 24;
+  // Sensor "força externa": o empurrão de volta que a membrana dá (resistência pela coesão)
+  c.sensForce = Math.hypot(c.reactX, c.reactY);
+  // Baseline proposta: interno(gradiente PF + pressão + contato com membrana) → motor Queimar
   c.act = memb.length > 0 ? 1 : 0;
   c.state = c.engulfed !== null ? 'engolida' : memb.length ? 'queimando' : c.contact.length ? 'comendo' : 'caçando';
   if (c.act > 0) {
@@ -497,8 +500,8 @@ function panels() {
   for (const f of fitos) { const k = f.node ? 'b' : 'm', [e, m, c] = frac(f); acc[k][0] += e; acc[k][1] += m; acc[k][2] += c; acc[k][3]++; }
   const row = (n, a) => `<tr><td>${n} (${a[3]})</td>${[0, 1, 2].map(i => `<td>${a[3] ? (a[i] / a[3] * 100).toFixed(0) + '%' : '–'}</td>`).join('')}</tr>`;
   document.getElementById('tGen').innerHTML = `<tr><th></th><th>estoque</th><th>membrana</th><th>coesão</th></tr>${row('Nós (borda)', acc.b)}${row('Miolo', acc.m)}`;
-  document.getElementById('tCells').innerHTML = `<tr><th></th><th>energia</th><th>queima</th><th>metab.</th><th>sufoc.</th><th>ganho</th><th>fitos</th><th>engolida</th><th>mortes</th><th>ROI</th></tr>` +
-    cells.map(c => { const sp = c.burnSpent + c.meta + c.suffSpent, roi = sp > 0 ? c.gain / sp : 0; return `<tr><td>${c.name}</td><td>${Math.round(c.e)}</td><td>${Math.round(c.burnSpent)}</td><td>${Math.round(c.meta)}</td><td>${Math.round(c.suffSpent)}</td><td>${Math.round(c.gain)}</td><td>${c.eaten}</td><td>${c.engulfs}×</td><td>${c.deaths}</td><td class="${roi >= 1 ? 'pos' : 'neg'}">${roi.toFixed(2)}×</td></tr>`; }).join('');
+  document.getElementById('tCells').innerHTML = `<tr><th></th><th>energia</th><th>queima</th><th>metab.</th><th>contato</th><th>força ext.</th><th>ganho</th><th>fitos</th><th>engolida</th><th>mortes</th><th>ROI</th></tr>` +
+    cells.map(c => { const sp = c.burnSpent + c.meta, roi = sp > 0 ? c.gain / sp : 0; return `<tr><td>${c.name}</td><td>${Math.round(c.e)}</td><td>${Math.round(c.burnSpent)}</td><td>${Math.round(c.meta)}</td><td>${Math.round((c.sensMemb || 0) * 100)}%</td><td>${(c.sensForce || 0).toFixed(2)}</td><td>${Math.round(c.gain)}</td><td>${c.eaten}</td><td>${c.engulfs}×</td><td>${c.deaths}</td><td class="${roi >= 1 ? 'pos' : 'neg'}">${roi.toFixed(2)}×</td></tr>`; }).join('');
 }
 
 let last = 0;
