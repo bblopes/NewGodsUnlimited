@@ -176,11 +176,16 @@ pub const DEFAULT_PHYTOPLANKTON_REPRODUCTION_PER_TICK: f32 = 0.002;
 /// a cada tick. O limite de densidade local continua evitando crescimento
 /// sem controle.
 pub const MAX_PHYTOPLANKTON_REPRODUCTION_PER_TICK: f32 = 0.02;
+/// V6.0.1: conversão da taxa antiga (chance de duplicar por tick) para a
+/// geração no sol: com o limite de 92 e o genoma neutro (1/3 da energia no
+/// estoque), `geração = 276 × taxa` dá o mesmo ritmo médio de divisão.
+pub const PHYTOPLANKTON_RATE_TO_GENERATION: f32 = 276.0;
 /// V6.0.1: energia que um fito gera por tick em luz plena ("geração no sol").
-/// Com o limite de 92 e metade da energia no estoque, ele se divide a cada
-/// ~2.500 ticks no sol, o mesmo ritmo da taxa 0,0004 de antes.
-pub const DEFAULT_PHYTOPLANKTON_GENERATION: f32 = 0.074;
-pub const MAX_PHYTOPLANKTON_GENERATION: f32 = 0.3;
+/// Padrão equivalente à taxa padrão antiga (0,002).
+pub const DEFAULT_PHYTOPLANKTON_GENERATION: f32 =
+    PHYTOPLANKTON_RATE_TO_GENERATION * DEFAULT_PHYTOPLANKTON_REPRODUCTION_PER_TICK;
+pub const MAX_PHYTOPLANKTON_GENERATION: f32 =
+    PHYTOPLANKTON_RATE_TO_GENERATION * MAX_PHYTOPLANKTON_REPRODUCTION_PER_TICK;
 /// Estoque em que o fito se divide (o dobro da área).
 pub const DEFAULT_PHYTOPLANKTON_STOCK_LIMIT: f32 = 92.0;
 /// Chance de cada bit do genoma do fito virar no nascimento.

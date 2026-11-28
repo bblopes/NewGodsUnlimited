@@ -31,7 +31,7 @@ use new_gods_unlimited::simulation::world::{
     AntiCrammingConfig, EnergyLedger, Phytoplankton, SunSettings, World, CELL_RADIUS,
     DEFAULT_MENTAL_ENERGY_COST, DEFAULT_PHYTOPLANKTON_BIT_FLIP, DEFAULT_PHYTOPLANKTON_GENERATION,
     DEFAULT_PHYTOPLANKTON_REPRODUCTION_PER_TICK, DEFAULT_PHYTOPLANKTON_STOCK_LIMIT, FOOD_ENERGY,
-    MAX_PHYTOPLANKTON_GENERATION,
+    MAX_PHYTOPLANKTON_GENERATION, PHYTOPLANKTON_RATE_TO_GENERATION,
     MAX_ENERGY, MAX_EXCLUSION_DISTANCE, MAX_PHYTOPLANKTON_REPRODUCTION_PER_TICK,
     MIN_EXCLUSION_DISTANCE,
 };
@@ -111,8 +111,10 @@ pub struct EnvSettings {
     pub phyto_flip: f32,
 }
 
+/// Configurações salvas antes da V6.0.1 não têm `phyto_gen`: o valor
+/// negativo pede para converter a taxa antiga em `sanitized`.
 fn default_phyto_gen() -> f32 {
-    DEFAULT_PHYTOPLANKTON_GENERATION
+    -1.0
 }
 
 fn default_phyto_limit() -> f32 {
@@ -150,7 +152,7 @@ impl Default for EnvSettings {
             sun_intensity: default_sun_intensity(),
             sun_basal: default_sun_basal(),
             sun_threshold: 0.0,
-            phyto_gen: default_phyto_gen(),
+            phyto_gen: DEFAULT_PHYTOPLANKTON_GENERATION,
             phyto_limit: default_phyto_limit(),
             phyto_flip: default_phyto_flip(),
         }
@@ -171,6 +173,10 @@ impl EnvSettings {
         self.sun_intensity = self.sun_intensity.clamp(0.0, 1.0);
         self.sun_basal = self.sun_basal.clamp(0.0, 0.1);
         self.sun_threshold = self.sun_threshold.clamp(0.0, 1.0);
+        if self.phyto_gen < 0.0 {
+            // Mesmo ritmo médio de divisão da taxa antiga, com o genoma neutro.
+            self.phyto_gen = self.phyto_rate * PHYTOPLANKTON_RATE_TO_GENERATION;
+        }
         self.phyto_gen = self.phyto_gen.clamp(0.0, MAX_PHYTOPLANKTON_GENERATION);
         self.phyto_limit = self.phyto_limit.clamp(10.0, 1_000.0);
         self.phyto_flip = self.phyto_flip.clamp(0.0, 0.5);

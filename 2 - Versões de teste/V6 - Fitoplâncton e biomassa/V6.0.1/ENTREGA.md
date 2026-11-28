@@ -31,9 +31,12 @@ conforme o tamanho, e a idade máxima vem de um gene.
   estoque cheio) e o livro-caixa da V6.0.0, com o fito valendo pelo tamanho.
 
 **O que muda para você:** em Biologia › Fitoplâncton, "Multiplicação sob luz"
-deu lugar a **Geração no sol** (0,074), **Limite do fito** (92) e **Chance de
-flip por bit** (2%). "Vida-base sem sol" passa a ser o teto do gene. Runs
-salvas antes da V6.0.1 carregam com o fito neutro (4 bits em cada gene).
+deu lugar a **Geração no sol**, **Limite do fito** (92) e **Chance de flip por
+bit** (2%). A geração é convertida da taxa que você usava (**taxa × 276**),
+para o fito neutro manter o mesmo ritmo médio de divisão: a taxa padrão 0,002
+vira 0,55, e a 0,0004 da sua run 847291530 vira 0,11. "Vida-base sem sol"
+passa a ser o teto do gene. Runs salvas antes da V6.0.1 carregam com o fito
+neutro (4 bits em cada gene).
 
 ## Medição
 *(preenchida com o CI desta entrega)*

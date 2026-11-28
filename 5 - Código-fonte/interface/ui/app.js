@@ -268,7 +268,7 @@ function tabBiologia() {
       <div class="readouts">${ro('No mapa', fmt(F?.food_count), '', 'food')}${ro('Vida sob sol', fmt(Math.round(S.env.lifetime * 1.5)) + ' ticks', '', 'lifeSun')}</div>
       ${slider('env.emission', 'Nascimento por abiogênese', 0, 1, 0.01, 'fito/tick')}
       ${slider('env.lifetime', 'Vida-base sem sol', 10, 6000, 10, 'ticks', '<span>sob sol recebe 1,5×</span>')}
-      ${slider('env.phyto_gen', 'Geração no sol', 0, 0.3, 0.001, 'energia/tick', '<span>energia que o fito gera em luz plena; só a parte do estoque faz ele crescer</span>', 1, 3)}
+      ${slider('env.phyto_gen', 'Geração no sol', 0, 5.5, 0.01, 'energia/tick', '<span>energia que o fito gera em luz plena; só a parte do estoque faz ele crescer (taxa antiga × 276)</span>', 1, 2)}
       ${slider('env.phyto_limit', 'Limite do fito', 10, 500, 1, 'energia', '<span>estoque em que ele se divide (a área dobra)</span>')}
       ${slider('env.phyto_flip', 'Chance de flip por bit', 0, 20, 0.1, '%', '<span>mutação do genoma do fito em cada divisão</span>', 100, 1)}
       ${slider('env.food_energy', 'Energia por fito', 1, 500, 1, 'energia', '<span>valor do fito cheio; recém-dividido vale metade</span>')}
