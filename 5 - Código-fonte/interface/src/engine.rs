@@ -31,7 +31,8 @@ use new_gods_unlimited::simulation::world::{
     AntiCrammingConfig, EnergyLedger, Phytoplankton, SunSettings, World, CELL_RADIUS,
     DEFAULT_MENTAL_ENERGY_COST, DEFAULT_PHYTOPLANKTON_BIT_FLIP, DEFAULT_PHYTOPLANKTON_GENERATION,
     DEFAULT_PHYTOPLANKTON_REPRODUCTION_PER_TICK, DEFAULT_PHYTOPLANKTON_STOCK_LIMIT, FOOD_ENERGY,
-    MAX_PHYTOPLANKTON_GENERATION, PHYTOPLANKTON_RATE_TO_GENERATION,
+    MAX_PHYTOPLANKTON_GENERATION, PHYTOPLANKTON_RATE_TO_GENERATION, DEFAULT_MEMBRANE_DECAY,
+    DEFAULT_MEMBRANE_KNEE, DEFAULT_MEMBRANE_REGEN, DEFAULT_MEMBRANE_TENSION,
     MAX_ENERGY, MAX_EXCLUSION_DISTANCE, MAX_PHYTOPLANKTON_REPRODUCTION_PER_TICK,
     MIN_EXCLUSION_DISTANCE,
 };
@@ -109,6 +110,32 @@ pub struct EnvSettings {
     /// V6.0.1: chance de cada bit do genoma do fito virar no nascimento.
     #[serde(default = "default_phyto_flip")]
     pub phyto_flip: f32,
+    /// V6.0.3: membrana. Joelho da grossura, desgaste da reserva, regeneração
+    /// do trecho (pontos/tick) e tensão da membrana.
+    #[serde(default = "default_membrane_knee")]
+    pub membrane_knee: f32,
+    #[serde(default = "default_membrane_decay")]
+    pub membrane_decay: f32,
+    #[serde(default = "default_membrane_regen")]
+    pub membrane_regen: f32,
+    #[serde(default = "default_membrane_tension")]
+    pub membrane_tension: f32,
+}
+
+fn default_membrane_knee() -> f32 {
+    DEFAULT_MEMBRANE_KNEE
+}
+
+fn default_membrane_decay() -> f32 {
+    DEFAULT_MEMBRANE_DECAY
+}
+
+fn default_membrane_regen() -> f32 {
+    DEFAULT_MEMBRANE_REGEN
+}
+
+fn default_membrane_tension() -> f32 {
+    DEFAULT_MEMBRANE_TENSION
 }
 
 /// Configurações salvas antes da V6.0.1 não têm `phyto_gen`: o valor
@@ -155,6 +182,10 @@ impl Default for EnvSettings {
             phyto_gen: DEFAULT_PHYTOPLANKTON_GENERATION,
             phyto_limit: default_phyto_limit(),
             phyto_flip: default_phyto_flip(),
+            membrane_knee: DEFAULT_MEMBRANE_KNEE,
+            membrane_decay: DEFAULT_MEMBRANE_DECAY,
+            membrane_regen: DEFAULT_MEMBRANE_REGEN,
+            membrane_tension: DEFAULT_MEMBRANE_TENSION,
         }
     }
 }
@@ -180,6 +211,10 @@ impl EnvSettings {
         self.phyto_gen = self.phyto_gen.clamp(0.0, MAX_PHYTOPLANKTON_GENERATION);
         self.phyto_limit = self.phyto_limit.clamp(10.0, 1_000.0);
         self.phyto_flip = self.phyto_flip.clamp(0.0, 0.5);
+        self.membrane_knee = self.membrane_knee.clamp(10.0, 5_000.0);
+        self.membrane_decay = self.membrane_decay.clamp(0.0, 0.05);
+        self.membrane_regen = self.membrane_regen.clamp(0.0, 10.0);
+        self.membrane_tension = self.membrane_tension.clamp(0.0, 0.5);
         self.ac_distance = self
             .ac_distance
             .clamp(MIN_EXCLUSION_DISTANCE, MAX_EXCLUSION_DISTANCE);
@@ -487,6 +522,11 @@ pub struct Frame {
     pub food_style: Vec<u32>,
     /// V6.0.2: ligações entre fitos, em pares de índices de `food` (a0, b0, a1, b1, …).
     pub food_links: Vec<u32>,
+    /// V6.0.3: colônia de cada fito (para desenhar a membrana por colônia).
+    pub food_colony: Vec<u32>,
+    /// V6.0.3: grossura da membrana no trecho de cada fito (pontos); negativa
+    /// quando o fito não é borda.
+    pub food_membrane: Vec<f32>,
     pub chem: Option<ChemLayer>,
     pub detail: Option<CellDetail>,
     pub map_version: u64,
@@ -596,6 +636,9 @@ pub struct Sample {
     pub phyto_colonies: usize,
     pub phyto_colony_max: usize,
     pub phyto_colony_mean: f32,
+    /// V6.0.3: grossura da membrana (média por fito e maior), em pontos.
+    pub membrane_mean: f32,
+    pub membrane_max: f32,
 }
 
 impl Sample {
@@ -1116,6 +1159,7 @@ fn make_world(
     }
     world.set_phytoplankton_reproduction_rate(env.phyto_gen);
     world.set_phytoplankton_genetics(env.phyto_limit, env.phyto_flip);
+    world.set_membrane_settings(env.membrane_knee, env.membrane_decay, env.membrane_regen, env.membrane_tension);
     world.sun = env.sun();
     world.set_anti_cramming(env.anti_cramming());
     world.reproduction_minimum = env.min_repro;
@@ -1242,6 +1286,7 @@ impl WorkerState {
                 self.flow = self.env.flow_field(self.init.seed());
                 self.world.set_phytoplankton_reproduction_rate(self.env.phyto_gen);
                 self.world.set_phytoplankton_genetics(self.env.phyto_limit, self.env.phyto_flip);
+                self.world.set_membrane_settings(self.env.membrane_knee, self.env.membrane_decay, self.env.membrane_regen, self.env.membrane_tension);
                 self.world.sun = self.env.sun();
                 self.world.set_anti_cramming(self.env.anti_cramming());
                 self.world.reproduction_minimum = self.env.min_repro;
@@ -1504,7 +1549,7 @@ impl WorkerState {
                     .map(|log| log.1.clone())
                     .unwrap_or_default();
                 let cabecalho = CabecalhoDaRun {
-                    formato: 3,
+                    formato: 4,
                     nome: name.clone(),
                     env: self.env.clone(),
                     init: self.init.clone(),
@@ -1525,6 +1570,7 @@ impl WorkerState {
                     self.flow = self.env.flow_field(self.init.seed());
                     self.world.set_phytoplankton_reproduction_rate(self.env.phyto_gen);
                     self.world.set_phytoplankton_genetics(self.env.phyto_limit, self.env.phyto_flip);
+                    self.world.set_membrane_settings(self.env.membrane_knee, self.env.membrane_decay, self.env.membrane_regen, self.env.membrane_tension);
                     self.world.sun = self.env.sun();
                 self.world.sun = self.env.sun();
                     self.world.set_anti_cramming(self.env.anti_cramming());
@@ -1762,7 +1808,7 @@ impl WorkerState {
                 let mut amostra = capture_sample(&self.world);
                 amostra.reproduction_minimum = self.env.min_repro;
                 amostra.tps = self.effective_tps;
-                amostra.food_energy = self.env.food_energy;
+                amostra.food_energy = average_phyto_stock(&self.world);
                 gravacao.amostra(&amostra);
                 let pasta = gravacao.pasta.display().to_string();
                 self.gravacao = Some(gravacao);
@@ -1935,6 +1981,8 @@ impl WorkerState {
             frame.food.push(particle.position.x);
             frame.food.push(particle.position.y);
             frame.food_style.push(phyto_style(particle, stock_limit));
+            frame.food_colony.push(particle.colony);
+            frame.food_membrane.push(if particle.node { particle.membrane } else { -1.0 });
             for link in particle.linked_ids() {
                 if *link > particle.id {
                     if let Some(&other) = index_of.get(link) {
@@ -2101,7 +2149,7 @@ fn worker(
                     let mut sample = capture_sample(&state.world);
                     sample.reproduction_minimum = state.env.min_repro;
                     sample.tps = state.effective_tps;
-                    sample.food_energy = state.env.food_energy;
+                    sample.food_energy = average_phyto_stock(&state.world);
                     if let Some(gravacao) = state.gravacao.as_mut() {
                         gravacao.amostra(&sample);
                     }
@@ -2442,11 +2490,20 @@ fn phyto_style(particle: &Phytoplankton, stock_limit: f32) -> u32 {
     (full << 24) | (r << 16) | (g << 8) | b
 }
 
+/// V6.0.3: energia média que um fito tem guardada (o que vale para quem come).
+fn average_phyto_stock(world: &World) -> f32 {
+    if world.food.is_empty() {
+        return 0.0;
+    }
+    world.food.iter().map(|particle| particle.stock).sum::<f32>() / world.food.len() as f32
+}
+
 fn capture_sample(world: &World) -> Sample {
     let population = world.organisms.len();
     let ledger = world.ledger;
     let energy_total: f64 = world.organisms.iter().map(|organism| organism.energy as f64).sum();
     let colonies = world.phytoplankton_colony_stats();
+    let membrane = world.membrane_stats();
     let phyto = {
         let mut sums = [0.0f64; 4];
         for particle in &world.food {
@@ -2511,7 +2568,7 @@ fn capture_sample(world: &World) -> Sample {
         ledger_death_starvation: ledger.death_starvation,
         energy_total,
         ledger_error: ledger.balance() - energy_total,
-        food_energy: FOOD_ENERGY,
+        food_energy: average_phyto_stock(world),
         phyto_stock: phyto[0],
         phyto_gene_stock: phyto[1],
         phyto_gene_membrane: phyto[2],
@@ -2519,6 +2576,8 @@ fn capture_sample(world: &World) -> Sample {
         phyto_colonies: colonies.0,
         phyto_colony_max: colonies.1,
         phyto_colony_mean: colonies.2,
+        membrane_mean: membrane.0,
+        membrane_max: membrane.1,
     }
 }
 
