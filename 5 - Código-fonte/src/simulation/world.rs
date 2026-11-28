@@ -2755,11 +2755,19 @@ impl World {
                 continue;
             }
             let parent = &mut self.food[index];
-            parent.stock += parent.channel_fractions()[0] * generation;
+            let gain = parent.channel_fractions()[0] * generation;
+            let was_full = parent.stock >= stock_limit;
+            parent.stock += gain;
             if parent.stock < stock_limit {
                 continue;
             }
             parent.stock = stock_limit;
+            // Cheio e sem espaço da última vez: tenta de novo no ritmo em que
+            // encheria (chance `ganho / limite` por tick), e não a cada tick.
+            // Assim a ocupação do espaço segue o ritmo de antes.
+            if was_full && next_random_unit_from(random_state) >= gain / stock_limit {
+                continue;
+            }
             let parent_genome = parent.genome;
             let angle = next_random_unit_from(random_state) * std::f32::consts::TAU;
             let distance =
