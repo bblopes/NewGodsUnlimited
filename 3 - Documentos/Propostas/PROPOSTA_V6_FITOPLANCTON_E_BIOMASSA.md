@@ -1,12 +1,14 @@
 # V6 — Fitoplâncton e biomassa
 
-**Estado: revisão 4, para aprovar.** Registrada em 28/11/2026, sessão
-NGU-2026-11-28-1459, falas das 15:13, 15:47 (com as imagens da célula
-queimando a membrana) e 16:09. Revisões anteriores: 1 (sessão
-NGU-2026-11-28-03), 2 (15:13) e 3 (15:47). Base de código: `main` na V5.1.3.
+**Estado: revisão 5, para aprovar.** Registrada em 28/11/2026, sessão
+NGU-2026-11-28-1459, falas das 15:13, 15:47, 16:09 e 16:28, com as imagens da
+célula queimando a membrana e da colônia engolindo a célula em 3 passos.
+Revisões anteriores: 1 (sessão NGU-2026-11-28-03), 2 (15:13), 3 (15:47) e 4
+(16:09). Base de código: `main` na V5.1.3.
 
 Simulador da mecânica: [poc/SIM_V6_COLONIAS.html](poc/SIM_V6_COLONIAS.html).
-Ele ainda roda a perfuração da revisão 2 e será atualizado.
+Versão 2 (16:28): cenário livre e dois cenários forçados, de coesão baixa (a
+colônia engole a célula) e de coesão alta (borda dura).
 Proposta anterior da biomassa, válida no que não mudar aqui:
 [PROPOSTA_BIOMASSA.md](PROPOSTA_BIOMASSA.md).
 
@@ -25,15 +27,18 @@ Proposta anterior da biomassa, válida no que não mudar aqui:
    **coesão** (ligações mais fortes).
 3. O filho nasce **ligado** ao pai. Colônia = família ligada. Colônias **não
    se fundem**, e fito solto **não é adotado**.
-4. **Toda colônia tem membrana**, com grossura até um **teto virtual**,
-   feita de **nós** (os fitos da borda) e de trechos entre eles.
+4. **Toda colônia tem membrana**, feita de **nós** (os fitos da borda). A
+   grossura sobe com rendimento cada vez menor: não há teto bruto.
 5. A energia da membrana tem **dois usos**: **sustentação** (manter a
    grossura da borda toda) e **manutenção** (repor os trechos atacados).
-6. A célula **empurra** a colônia, e a membrana encosta nela. A célula só
-   queima se **ativar o motor novo "Queimar"** (o "ácido"). A célula grande
-   chega à mesma intensidade com menos ativação e gasta menos por ponto.
-7. Se o trecho zera, a célula **entra**. A colônia pode **fechar atrás dela**,
-   e ela fica presa até queimar a saída ou comer a colônia toda.
+6. A célula acha a colônia pelo **PF**, sente a membrana (sensor novo de
+   **contato com membrana**), empurra e ativa o **motor Queimar** (o
+   "ácido"). Vencer uma membrana de proteção máxima leva mais da metade da
+   vida de uma célula de 5 mil.
+7. **Empuxo × resistência:** a borda resiste conforme a **coesão**. Borda
+   dura segura a célula do lado de fora; borda mole cede, a célula afunda,
+   e a colônia pode **engolir e sufocar** a célula (fagocitose pela
+   colônia).
 8. Fito morto libera **70%** da energia como biomassa, que **não escapa** da
    colônia e pode ficar por cima dos fitos.
 9. Membrana muito grossa **atenua o PF** da colônia (versão simples
@@ -73,17 +78,28 @@ Proposta anterior da biomassa, válida no que não mudar aqui:
 
 ### 2.3 Genoma do fito
 
-- Genes: três **intensidades** `gE`, `gM`, `gC`, entre 0 e 1, e um gene de
-  **longevidade** (idade máxima, com teto no slider de tempo de vida, como
-  nas células).
-- A fração de cada canal é a intensidade dividida pela soma das três. Todos
-  os fitos são **a mesma espécie**: o que muda é só quanto cada um prioriza
-  cada canal.
-- A filha herda o genoma com variação (mutação, slider global). Assim, cada
-  fito da colônia sai com uma "tarefa" um pouco diferente.
-- Não há rede neural nem sinais. A **estratégia da colônia** (como ela
-  otimiza a disposição de estoque, membrana e coesão) fica para depois
-  (seção 11).
+- O genoma tem **4 genes de bits**, como o das células: **estoque**,
+  **membrana**, **coesão** e **longevidade**. Proposta: 8 bits cada.
+- A intensidade de cada gene é a **soma dos bits ligados**. A fração da
+  energia que vai para cada canal é a intensidade dele dividida pela soma
+  das três (estoque + membrana + coesão). A longevidade dá a idade máxima,
+  com teto no slider de tempo de vida.
+- **Herança:** na divisão, cada bit da filha tem uma **chance de flipar**
+  (slider global). Por isso a filha sai quase igual à mãe, e cada fito da
+  colônia acaba com uma "tarefa" um pouco diferente.
+- Todos os fitos são **a mesma espécie**; o que muda é a prioridade de cada
+  um. Não há rede neural nem sinais químicos (a estratégia da colônia fica
+  para depois, na seção 11).
+- **Cor pelo genoma:**
+
+  | Prioridade alta em | Cor | Leitura |
+  |---|---|---|
+  | estoque | **verde** | fotossintetizante, faz filhos |
+  | membrana | **marrom** | cascudo, celulósico, faz borda |
+  | coesão | **amarelo** | "alfinete": puxa forte os vizinhos e enrijece a colônia |
+
+  A cor é a mistura das três, na proporção do genoma. Todos os fitos puxam
+  os vizinhos, mas os amarelos puxam mais.
 
 **O que esperar:** o simulador mostrou que, com genoma simples, os fitos que
 põem pouco em membrana tendem a tomar conta da colônia (seção 7.4). A
@@ -138,39 +154,49 @@ miolo). Você gostou. As regras:
 - Colônia de 100 fitos ≈ 35 nós. Fito sozinho = 1 nó, membrana fininha em
   volta.
 
-### 4.2 Reserva, sustentação, manutenção e teto
+### 4.2 Reserva, sustentação, manutenção e rendimento decrescente
 
 ```text
 reserva M  ← + Σ (energia do canal M de cada fito)
            − sustentação:  δ × M                       (desgaste contínuo)
            − manutenção:   custo de repor os intervalos queimados
 
-grossura sem teto   T_lin = escala × M / borda      (engrossar custa mais quanto maior a borda)
-grossura com teto   T     = T_máx × (1 − e^(−T_lin / T_máx))
+grossura "linear"   T_lin = escala × M / borda       (engrossar custa mais quanto maior a borda)
+grossura real       T     = J × ln(1 + T_lin / J)      (J = joelho)
 ```
 
-- **Teto virtual:** a grossura se aproxima de `T_máx` e nunca passa dele.
-  Colônia de 1.000 ou 2.000 fitos não fica com membrana infinita: depois de
-  um ponto, mais energia rende pouca grossura.
+- **Sem teto bruto:** a grossura sempre pode subir, mas, depois do joelho,
+  cada ponto a mais custa cada vez mais energia. O rendimento de um ponto a
+  mais é `e^(−T/J)`: com joelho 300, em T = 400 cada energia rende 26%, e
+  em T = 500 rende 19%.
 - **O que importa** é a energia que a colônia dedica à membrana, dividida
-  pela borda.
+  pela borda. Colônia de 2.000 não tem ganho de escala sem fim.
 - **Sustentação:** sem ataque, cada intervalo fica em `T`.
 - **Manutenção:** um intervalo queimado volta a `T` a uma **taxa de
   regeneração** (pontos por tick), pagando com a reserva. Ataque longo
   **drena a reserva**. Quando ela acaba, o reparo para e a membrana inteira
   afina.
-- **Valores iniciais:** `T_máx = 400` pontos. A escala é ajustada para a
-  colônia de referência (100 fitos, metade contribuindo) ficar com
-  **T = 200**. Regeneração de 0,5 ponto por tick por intervalo.
+- **Valores iniciais:** joelho J = 300; escala ajustada para a colônia de
+  referência (100 fitos, metade contribuindo) ficar com **T = 200**;
+  regeneração de 0,05 ponto por tick por nó.
 
 | Colônia | T (pontos) |
 |---|---|
-| 25 fitos | ~120 |
+| 25 fitos | ~115 |
 | 100 fitos | ~200 |
-| 400 fitos | ~300 |
-| 2.000 fitos | ~380 (perto do teto) |
+| 400 fitos | ~320 |
+| 2.000 fitos | ~500 ("proteção máxima" na prática) |
 
-### 4.3 PF atenuado pela grossura
+### 4.3 Tensão da membrana *(proposta minha, nova)*
+
+- Cada nó é puxado de leve para o centro local da própria colônia. Isso
+  **fecha reentrâncias** (baías) e deixa a colônia arredondada, como a
+  tensão superficial de uma gota.
+- A tensão age **menos em fitos rígidos** (muita coesão). Sem ela, o
+  simulador nunca fechava a colônia atrás da célula. É ela que torna
+  possível o passo 3 do seu desenho.
+
+### 4.4 PF atenuado pela grossura
 
 - Acima de uma grossura alta, a membrana passa a **diminuir o PF** que a
   colônia emite. Primeira versão simples: atenuação linear acima de um
@@ -178,60 +204,86 @@ grossura com teto   T     = T_máx × (1 − e^(−T_lin / T_máx))
 - Depois, um **relatório** desse mecanismo: como as células passam a achar
   ou não as colônias.
 
-### 4.4 O que a membrana segura
+### 4.5 O que a membrana segura
 
 - Fitos, biomassa e colônias de dentro **não saem**.
 - Células de fora não entram, até a membrana ser vencida.
 
-## 5. A célula contra a membrana: o motor Queimar
+## 5. A célula contra a membrana
 
-Sequência (ver as imagens da fala das 15:47):
+Sequência (ver as imagens das 15:47 e das 16:28):
 
-1. **Contato.** A célula encosta e **empurra** a colônia. Os nós do contato
-   encostam nela (o **arco de contato**).
-2. **Queima, só se ela quiser.** A rede neural da célula ganha um **motor
-   novo, "Queimar"** (o "ácido"). Sem ativar, ela só encosta. Ativando, ela
-   gasta energia, e os pontos queimados são **divididos entre os intervalos
-   do contato**. Exemplo: 10 intervalos encostados e 200 pontos queimados
-   dão 20 pontos em cada.
-3. **Passagem.** Se um intervalo chega a zero, a célula **arrebenta e
-   entra**. Comer membrana não dá energia.
-4. **Dentro.** Ela come os fitos e a biomassa que encosta.
-5. **Presa.** Sem queima, os intervalos regeneram e a colônia **fecha atrás
-   dela**. Para sair, ela queima de novo, por dentro, ou come a colônia toda.
+1. **Achar.** A célula segue o gradiente do PF (PFx, PFy) até a colônia.
+2. **Sentir.** Um **sensor novo, "contato com membrana"**, separado do
+   contato com célula que já existe, acende quando ela encosta numa
+   membrana.
+3. **Empurrar.** Ela nada para dentro (empuxo). A membrana resiste conforme
+   a **coesão** dos nós (seção 5.2).
+4. **Queimar, só se ativar.** O **motor novo "Queimar"** (o "ácido") gasta
+   energia. Os pontos queimados são **divididos entre os nós do contato**:
+   10 nós e 200 pontos dão 20 em cada. Sem ativar, ela só encosta.
+5. **Passar ou ser engolida.** Se um nó chega a zero, ela come aquele fito
+   e avança. Se a borda é mole, a colônia pode **envolvê-la** antes disso
+   (seção 5.3).
+6. **Presa.** Lá dentro, cercada, ela queima de novo para sair, come a
+   colônia toda ou morre sufocada.
 
-### 5.1 Tamanho: mais intensidade e mais eficiência
+### 5.1 Tamanho e tempo
 
 ```text
-pontos por tick   = Q × ativação × (r / R)                (intensidade)
-energia por tick  = pontos por tick × c × (r / R)^−0,5     (a grande paga menos por ponto)
+pontos por tick   = Q × ativação × (r / R)               (intensidade)
+energia por tick  = pontos por tick × c × (r / R)^−0,5    (a grande paga menos por ponto)
 ```
 
-- A célula **pequena** pode chegar na intensidade de uma grande, mas
-  precisa de **ativação alta** e paga mais por ponto ("arregaçar").
-- A **grande** chega lá com **pouca ativação** e gasta menos.
-- É a mesma natureza planejada para velocidade, sensores e emissão de PF:
-  tamanho muda o que é eficiente (backlog "dinâmicas de sobrevivência").
-- **Valores iniciais:** `Q = 1` ponto/tick, `c = 2` de energia por ponto
-  (célula de raio R).
+- A **pequena** pode chegar na intensidade de uma grande, mas com ativação
+  alta e pagando mais por ponto. A **grande** chega lá com pouca ativação.
+  É a mesma natureza planejada para velocidade, sensores e emissão de PF.
+- **Meta do Bruno:** uma célula de **5 mil** leva **mais da metade da vida**
+  (quase a vida toda) para vencer uma membrana de proteção máxima.
+- **Valores que atendem a meta:** `Q = 0,45`, `c = 1,3`, regeneração 0,05
+  por nó, ~6 nós no contato. Você regula depois.
 
-| Célula (energia) | Pontos/tick no máximo | Contra a regeneração de 0,5 | Ticks para vencer T = 200 | Energia gasta | % do estoque |
-|---|---|---|---|---|---|
-| pequena (300) | 1,2 | +0,7 | ~290 | ~630 | não consegue sozinha |
-| **média (3.764)** | **2,6** | **+2,1** | **~95** | **~310** | **8%** |
-| grande (20.000) | 5,6 | +5,1 | ~40 | ~190 | 1% |
+| Célula de 5 mil (r ≈ 2,9R), ativação máxima | Membrana | Ticks para vencer | Energia gasta |
+|---|---|---|---|
+| colônia de 100 | T = 200 | ~1.200 | ~1.200 (24%) |
+| colônia de 2.000 ("proteção máxima") | T = 500 | **~3.000** (metade de uma vida de 6.000) | ~3.000 (60%) |
 
-A célula média passa com o custo de ~310 da conta pelo ROI (seção 7.3), em
-~100 ticks.
+### 5.2 Empuxo × resistência (coesão)
 
-### 5.2 Impacto na rede neural
+- A célula empurra os nós. Cada nó **cede** ou **devolve o empurrão**
+  conforme a sua **rigidez**, que vem da coesão (gene de coesão e energia
+  de coesão acumulada) e do número de ligações.
+- **Borda dura** (muitos fitos amarelos): a célula fica do lado de fora,
+  queimando.
+- **Borda mole:** os nós cedem e a membrana estica. A célula afunda na
+  colônia, seguindo o gradiente.
 
-- Um **motor novo** muda o layout do genoma das células. É uma migração como
-  a do sensor de idade (V5.0.0): runs salvas e Baseline precisam ser
-  convertidos (ver pergunta).
-- **Sensor de gasto da queima:** cogitado e descartado em favor do motor.
-  O sensor de energia que já existe mostra o efeito.
-- **Sensor "comendo":** descartado.
+### 5.3 Fagocitose pela colônia
+
+- Com borda mole, a célula afunda, as bordas (lóbulos) **envolvem** a
+  célula, e a tensão da membrana (4.3) **fecha atrás dela**: é o passo 3 do
+  seu desenho.
+- **Adesão** *(proposta minha)*: a membrana gruda de leve no que toca e
+  escorrega em volta da célula. Ela ajuda o envolvimento e é mais fraca em
+  fitos rígidos.
+- **Engolida:** a colônia cerca a célula por (quase) todos os lados. A
+  célula engolida paga um **custo de sufocamento** por tick (Q-B1) e, se
+  morrer, vira **biomassa presa** na colônia (70%).
+- No simulador, cenário "Forçado: coesão baixa": a célula de 5 mil entra
+  pela baía, é envolvida em ~2.900 ticks e morre sufocada em ~4.000. No
+  cenário "coesão alta", ela nunca é envolvida e morre na entrada, sem
+  energia, depois de comer ~25 fitos.
+
+### 5.4 Impacto na rede neural
+
+- **1 sensor novo** (contato com membrana) e **1 motor novo** (Queimar)
+  mudam o layout do genoma das células. É uma migração como a do sensor de
+  idade (V5.0.0): runs salvas e Baseline são convertidas.
+- **Baseline:** uma amarração por **interno**:
+  `gradiente PF + pressão + contato com membrana → interno → Queimar`. O
+  mesmo interno pode também segurar o nado na direção do gradiente, formando
+  um comportamento inteiro de "perfurar".
+- Descartados: sensor de gasto da queima e sensor "comendo".
 
 ## 6. Biomassa
 
@@ -299,14 +351,15 @@ comida × tamanho²`, tudo × senescência.
 entrada na reserva    = 50 × 0,5 × 0,074        ≈ 1,85 / tick
 reserva em equilíbrio = 1,85 / (1/1.000)        ≈ 1.850
 borda                 = 2π × √(100 × 12² / π)    ≈ 425
-grossura              = 1.850 / 425 ≈ 4,3 energia por unidade de borda  →  T = 200 pontos (com teto de 400)
+grossura              = 1.850 / 425 ≈ 4,3 energia por unidade de borda  →  T = 200 pontos (joelho 300)
 ```
 
-Com a grossura de 200 e o motor Queimar da seção 5.1, a célula média
-gasta ~310 para passar, uns 8% do estoque. Lá dentro ela alcança de 10 a 25
-fitos (de 460 a 2.300 de energia, pelo valor por tamanho), e o **ROI fica
-entre 1,5× e 7×**. A pequena não passa sozinha e a grande passa barato, mas
-toda célula paga para entrar: não existe refúgio de tamanho.
+Com a calibração da seção 5.1, a célula de 5 mil gasta ~1.200 (24%) para
+vencer a membrana da colônia de 100. Lá dentro, comendo de 25 a 100 fitos (de
+46 a 92 cada, ~69 em média), ela ganha de ~1.700 a ~6.900: **ROI de 1,4× a
+5,8×**, se não for engolida. Contra a proteção máxima (~3.000 de custo), só
+compensa se a colônia for muito grande. Esse é o equilíbrio pedido: entrar
+é caro e demorado, mas pode valer a pena.
 
 ### 7.4 O que o simulador mostrou (primeiras rodadas)
 
@@ -374,13 +427,14 @@ hash de estado com a mesma seed), e o CI confere isso.
 ## 9. Interface e telemetria
 
 - **Biologia › Fitoplâncton:** limite do fito, geração no sol, desgaste da
-  membrana, grossura máxima (`T_máx`), regeneração, coesão base, ruptura
-  base, espaçamento, mutação. O slider de tempo de vida vira o teto do gene.
+  membrana, joelho da grossura, regeneração, tensão da membrana, adesão,
+  coesão base, ruptura base, espaçamento, chance de flip por bit. O slider de tempo de vida vira o teto do gene.
   O slider de taxa de reprodução de hoje sai.
-- **Biologia › Células:** intensidade da queima (`Q`) e custo por ponto
-  (`c`).
+- **Biologia › Células:** intensidade da queima (`Q`), custo por ponto
+  (`c`) e sufocamento.
 - **Biologia › Biomassa:** como na proposta da biomassa.
-- **Rede neural:** motor novo "Queimar".
+- **Rede neural:** sensor novo "contato com membrana" e motor novo
+  "Queimar".
 - **Camadas:** membranas; grossura por intervalo; genoma em cores (R = E,
   G = M, B = C).
 - **Behavior Spotter:** "célula queimando membrana", "célula presa dentro
@@ -395,10 +449,10 @@ hash de estado com a mesma seed), e o CI confere isso.
 | Versão | Conteúdo | Por quê |
 |---|---|---|
 | V6.0.0 | **Livro-caixa** de energia das células | a calibração deixa de ser estimada; não muda a simulação |
-| V6.0.1 | **Fito com energia e genoma**: luz, 3 canais, dobro da área → divide, gene de longevidade, mutação, valor por tamanho | a base econômica |
+| V6.0.1 | **Fito com energia e genoma de bits**: luz, 3 canais, dobro da área → divide, gene de longevidade, flip de bits, valor por tamanho, **cor pelo genoma** | a base econômica |
 | V6.0.2 | **Ligações e coesão**: filho ligado, molas, atração, fissão, não se fundem, PF por colônia | a colônia passa a existir |
 | V6.0.3 | **Membrana**: nós, reserva, sustentação, teto, grossura por intervalo, desenho, confinamento, colônia dentro de colônia | o "saquinho" |
-| V6.0.4 | **Motor Queimar** e célula × membrana: empurrar, contato, queima por intervalo, entrar, ficar presa (migração do genoma das células) | a defesa passa a valer |
+| V6.0.4 | **Sensor de contato com membrana + motor Queimar** (migração do genoma das células, amarração na Baseline); empuxo × resistência pela coesão; tensão e adesão da membrana; **fagocitose pela colônia** e sufocamento | a defesa passa a valer |
 | V6.1.0 | **Biomassa** (70% do fito morto, presa, por cima dos fitos) | reaproveita grade e ligações |
 | V6.1.1 | **PF atenuado pela grossura** + relatório | pedido das 15:47 |
 | V6.2.x | Otimizações | depois de medir |
@@ -421,33 +475,36 @@ hash de estado com a mesma seed), e o CI confere isso.
 
 ## 12. Perguntas
 
-**Respondidas até a revisão 4:**
+**Respondidas até a revisão 5:**
 
 - fito solto não é adotado;
-- membrana sempre presente, com teto e por nós;
+- membrana por nós, com rendimento decrescente (sem teto bruto);
 - colônias não se fundem;
 - PF por colônia;
-- perfuração por intervalo, com sustentação e manutenção;
-- a célula entra e pode ficar presa;
+- perfuração por nó, com sustentação e manutenção;
 - fito morto libera 70%;
 - biomassa não escapa;
 - membrana grossa atenua o PF;
 - fito vale conforme o tamanho;
+- genoma de bits com flip;
 - idade por gene, com teto;
-- mutação global e genoma simples;
 - queima por motor, com eficiência pelo tamanho;
+- sensor de contato com membrana;
+- amarração da Baseline por interno;
+- resistência pela coesão e fagocitose pela colônia;
+- perfurar leva mais da metade da vida;
+- cor pelo genoma;
 - livro-caixa primeiro.
 
 **Abertas:**
 
 | # | Pergunta | Minha recomendação |
 |---|---|---|
-| **A1** | A filha sai **quase igual** à mãe (variação pequena, ex.: ±4%) ou **bem sorteada** ("randomizada com a tarefa")? | quase igual: a colônia vira família e a seleção funciona; sorteio forte apaga o que funcionou |
-| **A2** | Os **nós** da membrana são os próprios **fitos da borda**? (seção 4.1) | sim: a membrana se move com a colônia e não precisa de outra estrutura |
-| **A3** | **Teto da grossura** em 400 pontos, com a colônia de 100 em 200? | sim, para começar |
-| **A4** | O motor Queimar entra na **Baseline** já ligado ("encostou numa membrana → queima") ou só aparece por evolução? | ligação fraca na Baseline, para a evolução ter de onde partir |
-| **A5** | **Tempo para vencer a membrana:** a célula média leva ~100 ticks (seção 5.1). Está bom, ou você quer mais demorado? | ~100 ticks |
-| **A6** | Confirma que os **sinais de exposição e alarme** ficam para a "estratégia da colônia", fora da V6? | sim |
+| **B1** | **Sufocamento:** como a célula engolida morre? | um custo fixo de energia por tick enquanto está cercada (slider). Mais tarde, com oxigênio, vira falta de oxigênio de verdade |
+| **B2** | Aprova a **tensão** e a **adesão** da membrana (4.3 e 5.3)? Sem elas, a colônia não fecha atrás da célula | sim; as duas são fracas em colônias rígidas |
+| **B3** | O **sensor de contato com membrana** dá só "encostou/não encostou" ou **o quanto ela é grossa** ali? | o quanto é grossa (0 a 1): a célula sente se a parede é dura |
+| **B4** | Célula engolida que morre vira **biomassa presa** (70%) lá dentro? | sim |
+| **B5** | Nos cenários forçados, a célula empurra com **o dobro** do empuxo normal para a cena acontecer rápido. Mantemos assim no simulador? | sim; no motor, quem decide é a rede neural |
 
 ## 13. Referências de biologia
 
