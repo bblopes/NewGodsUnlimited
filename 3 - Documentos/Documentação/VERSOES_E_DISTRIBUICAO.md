@@ -28,7 +28,8 @@ título das Releases do GitHub:
 | V2 | **Revamp da interface** | interface de usuário refeita (Tauri), mesmo motor de simulação |
 | V3 | **Otimização** | motor mais rápido com o mesmo resultado; ver `Relatórios/AVALIACAO_DE_DESEMPENHO.md` |
 | V4 | **Paralelismo** | continuação da otimização: usar os núcleos do processador nas partes pesadas do tick, com o mesmo resultado |
-| V5 | **Funções novas** | mecânicas novas em paralelo à V4: sensor de idade e Baseline, Behavior Spotter, sol contínuo, biomassa, linhagens; cada entrega tem o seu título próprio |
+| V5 | **Funções novas** | mecânicas novas: sensor de idade e Baseline, gravador, Behavior Spotter, abas Física e Mapa, sol contínuo, presets, correntes novas; encerrada na V5.1.3 |
+| V6 | **Fitoplâncton e biomassa** | (planejada, 28/11/2026) fitoplâncton em colônias com membrana e biomassa; ver `Propostas/PROPOSTA_V6_FITOPLANCTON_E_BIOMASSA.md` |
 
 Uma nova versão maior (V3…) ganha o título da mudança grande que ela traz.
 
