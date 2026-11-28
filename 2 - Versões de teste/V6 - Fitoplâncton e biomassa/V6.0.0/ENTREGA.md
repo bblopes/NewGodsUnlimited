@@ -32,7 +32,21 @@ Esses números vão calibrar o custo de perfurar a membrana das colônias da V6.
 simulação continua idêntica.
 
 ## Medição
-*(preenchida com o CI desta entrega)*
+**V5.1.3 (main) × V6.0.0** (5 rodadas alternadas, mesma máquina, mediana):
+
+| Caso | Ganho | Faixa | Estado igual | Comportamento igual |
+|---|---:|---|---|---|
+| Realista (100 células) | 1,00× | 0,91–1,07× | sim | sim |
+| Estresse (300 células) | 1,04× | 0,95–1,35× | sim | sim |
+| Sessão (100 células) | 1,03× | 0,99–1,10× | sim | sim |
+| Sessão (200 células) | 1,03× | 0,99–1,09× | sim | sim |
+
+**Resultado honesto:** a simulação ficou idêntica (mesmo hash de estado em
+todos os casos), e o livro-caixa não custa nada mensurável: as diferenças
+estão dentro da variação da máquina. Os 71 testes passam, entre eles o novo,
+que roda 800 ticks e confere que as contas fecham com a energia real das
+células e que, ao carregar um checkpoint, a energia existente vira o saldo
+inicial.
 
 ## Como testar
 1. Abrir a V6.0.0, começar uma sessão e ir à aba Telemetria. Depois de duas
