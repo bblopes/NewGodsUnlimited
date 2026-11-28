@@ -35,7 +35,25 @@ antes (6 por casa de 120) continuar valendo e a população não explodir. Runs
 salvas antes da V6.0.2 carregam com cada fito sozinho na própria colônia.
 
 ## Medição
-*(preenchida com o CI desta entrega)*
+**V6.0.1 (main) × V6.0.2** (5 rodadas alternadas, mesma máquina, mediana):
+
+| Caso | Ganho | Faixa | Estado igual | Comportamento igual |
+|---|---:|---|---|---|
+| Realista (100 células) | 0,81× | 0,61–0,89× | não (regra nova) | não (regra nova) |
+| Estresse (300 células) | 0,95× | 0,91–1,28× | não (regra nova) | não (regra nova) |
+| Sessão (100 células) | **0,67×** | 0,60–0,68× | não (regra nova) | não (regra nova) |
+| Sessão (200 células) | **0,65×** | 0,62–1,34× | não (regra nova) | não (regra nova) |
+
+**Resultado honesto:** o hash muda de propósito (regra nova). A sessão
+ficou **~35% mais lenta que a V6.0.1**, mesmo com menos fito vivo (5,4 mil
+contra 8,8 mil). O peso é a física das colônias: molas e encostos entre
+vizinhos, a cada tick, para cada fito. A primeira versão era 5× mais lenta.
+Quatro rodadas de otimização (grade plana sem alocar, busca binária por id,
+colônias refeitas a cada 32 ticks, molas junto com a corrente, forças em
+paralelo) trouxeram a perda para ~35%. O próximo ganho grande é tratar a
+colônia estável como um corpo só (V6.2), como já estava previsto. Os 80
+testes passam, 6 deles novos (mola, ruptura e fissão, colônias que não se
+ligam, ligação ao encostar, filho ligado à mãe, checkpoint).
 
 ## Como testar
 1. Abrir a V6.0.2 e começar uma sessão. Em pouco tempo aparecem grupos de
