@@ -3,12 +3,22 @@
 Levantamento de 21/11/2026 de tudo que os documentos marcam como pendente,
 conferido contra o código. Agrupado por tema, na ordem de dependência sugerida.
 
-## V6 — Fitoplâncton e biomassa (planejada, 28/11/2026)
+## V6 — Fitoplâncton e biomassa (planejada, 28/11/2026; revisão 2)
 
-Fitoplâncton em colônias com membrana (perfurar custa energia, fissão pela
-distância, fito morto vira biomassa presa) e a biomassa. Visão, cronograma e
-perguntas em [PROPOSTA_V6_FITOPLANCTON_E_BIOMASSA.md](../Propostas/PROPOSTA_V6_FITOPLANCTON_E_BIOMASSA.md).
-POC da aparência em `Propostas/poc/`. A V7 não está decidida.
+O fito ganha energia própria, gerada pela luz, e um genoma pequeno com três
+canais de gasto: estoque e reprodução, membrana e coesão. Colônias nascem de
+um fito e seus filhos ligados, e não se fundem. Toda colônia tem membrana, e
+a grossura é a energia investida dividida pela borda. As células gastam
+energia para perfurar, com custo calibrado pelo ROI da run 847291530. Fito
+morto vira biomassa presa. Visão, calibração, cronograma e perguntas em
+[PROPOSTA_V6_FITOPLANCTON_E_BIOMASSA.md](../Propostas/PROPOSTA_V6_FITOPLANCTON_E_BIOMASSA.md).
+Simulador da mecânica em `Propostas/poc/SIM_V6_COLONIAS.html`. A V7 não
+está decidida.
+
+**Backlog sem data (28/11/2026): dinâmicas de sobrevivência.** Velocidade da
+célula pela curva A (`8/r^1,5`), custo do motor pela velocidade aplicada,
+arrasto e atrito da corrente pelo tamanho, colisão por massa, gradiente de
+PF pelo diâmetro. Saiu da V6 por decisão do Bruno.
 
 ## V5 — funções novas (encerrada na V5.1.3)
 
