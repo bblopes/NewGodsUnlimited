@@ -8,7 +8,7 @@ Revisões anteriores: 1 (sessão NGU-2026-11-28-03), 2 (15:13), 3 (15:47), 4
 
 Simulador da mecânica: [poc/SIM_V6_COLONIAS.html](poc/SIM_V6_COLONIAS.html).
 Versão 2 (16:28): cenário livre e dois cenários forçados, de coesão baixa (a
-colônia engole a célula) e de coesão alta (borda dura).
+colônia engole a célula) e de coesão alta (borda rígida).
 Proposta anterior da biomassa, válida no que não mudar aqui:
 [PROPOSTA_BIOMASSA.md](PROPOSTA_BIOMASSA.md).
 
@@ -35,8 +35,9 @@ Proposta anterior da biomassa, válida no que não mudar aqui:
    **contato com membrana**), empurra e ativa o **motor Queimar** (o
    "ácido"). Vencer uma membrana de proteção máxima leva mais da metade da
    vida de uma célula de 5 mil.
-7. **Empuxo × resistência:** a borda resiste conforme a **coesão**. Borda
-   dura segura a célula do lado de fora; borda mole cede, a célula afunda,
+7. **Empuxo × resistência:** a **coesão** define a **elasticidade** da borda
+   (a grossura é outra coisa, vem da membrana). Borda rígida segura a célula
+   do lado de fora; borda elástica cede, a célula afunda,
    e a colônia pode **engolir** a célula (fagocitose pela colônia). Presa,
    ela só sobrevive se conseguir queimar a membrana e comer.
 8. Fito morto libera **70%** da energia como biomassa, que **não escapa** da
@@ -225,7 +226,7 @@ Sequência (ver as imagens das 15:47 e das 16:28):
    energia. Os pontos queimados são **divididos entre os nós do contato**:
    10 nós e 200 pontos dão 20 em cada. Sem ativar, ela só encosta.
 5. **Passar ou ser engolida.** Se um nó chega a zero, ela come aquele fito
-   e avança. Se a borda é mole, a colônia pode **envolvê-la** antes disso
+   e avança. Se a borda é elástica, a colônia pode **envolvê-la** antes disso
    (seção 5.3).
 6. **Presa.** Lá dentro, cercada, ela queima de novo para comer e sair.
    Se não conseguir, morre **sem energia** e vira biomassa presa.
@@ -255,14 +256,17 @@ energia por tick  = pontos por tick × c × (r / R)^−0,5    (a grande paga men
 - A célula empurra os nós. Cada nó **cede** ou **devolve o empurrão**
   conforme a sua **rigidez**, que vem da coesão (gene de coesão e energia
   de coesão acumulada) e do número de ligações.
-- **Borda dura** (muitos fitos amarelos): a célula fica do lado de fora,
+- **Atenção: elasticidade ≠ grossura.** A coesão diz o quanto a borda
+  estica; a membrana diz o quanto ela é grossa. São independentes: pode haver
+  borda grossa e elástica, ou fina e rígida.
+- **Borda rígida** (muitos fitos amarelos): a célula fica do lado de fora,
   queimando.
-- **Borda mole:** os nós cedem e a membrana estica. A célula afunda na
+- **Borda elástica:** os nós cedem e a membrana estica. A célula afunda na
   colônia, seguindo o gradiente.
 
 ### 5.3 Fagocitose pela colônia
 
-- Com borda mole, a célula afunda, as bordas (lóbulos) **envolvem** a
+- Com borda elástica, a célula afunda, as bordas (lóbulos) **envolvem** a
   célula, e a tensão da membrana (4.3) **fecha atrás dela**: é o passo 3 do
   seu desenho.
 - **Adesão** *(proposta minha)*: a membrana gruda de leve no que toca e
@@ -277,10 +281,10 @@ energia por tick  = pontos por tick × c × (r / R)^−0,5    (a grande paga men
   membrana empurrando de volta) dizem à célula que ela está sendo engolida.
   A rede pode aprender a gastar tudo queimando nessa hora, já que, se não
   gastar, morre de qualquer jeito.
-- No simulador, cenário "Forçado: coesão baixa": a célula de 5 mil entra
+- No simulador, cenário "Forçado: coesão baixa (borda elástica)": a célula de 5 mil entra
   pela baía, é envolvida em ~2.900 ticks. Presa, ela continua queimando e às vezes
   consegue comer alguns fitos antes de acabar a energia. No
-  cenário "coesão alta", ela nunca é envolvida e morre na entrada, sem
+  cenário "coesão alta (borda rígida)", ela nunca é envolvida e morre na entrada, sem
   energia, depois de comer ~25 fitos.
 
 ### 5.4 Impacto na rede neural
@@ -307,6 +311,10 @@ energia por tick  = pontos por tick × c × (r / R)^−0,5    (a grande paga men
   corrente junto com os fitos e **pode ficar por cima deles** (coexistem no
   mesmo lugar).
 - Quando a membrana abre, a biomassa daquele trecho fica acessível.
+- **Flóculos (16:57):** presa na colônia, a biomassa não some; ela se
+  agrupa em bolinhas e tende a formar uma **bolota gigante**, que diminui
+  conforme a célula encosta e come. Emite pouco feromônio. As bolotas
+  grandes estão aceitas no começo; depois estudamos como evitar.
 
 ## 7. Calibração pelo ROI das células (run 847291530)
 
@@ -505,6 +513,11 @@ hash de estado com a mesma seed), e o CI confere isso.
 - perfurar leva mais da metade da vida;
 - cor pelo genoma;
 - livro-caixa primeiro.
+
+**Respondidas às 16:57:** coesão = elasticidade, não grossura; C1: a
+biomassa presa não some, agrupa em flóculos e tende a formar uma bolota
+gigante, que diminui quando uma célula encosta e come, e emite pouco
+feromônio; C3: livro-caixa aprovado (V6.0.0 em andamento).
 
 **Respondidas na revisão 6 (16:51):** sem custo de sufocamento (a
 engolida morre sem energia); tensão e adesão aprovadas; sensor de contato =

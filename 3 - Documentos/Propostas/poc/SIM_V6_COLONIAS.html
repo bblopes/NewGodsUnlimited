@@ -39,14 +39,14 @@
 <body>
 <div class="wrap">
   <h1>Simulador V6 · Colônias, membrana por nós e fagocitose pela colônia</h1>
-  <p class="sub">Cada fito gera energia pela luz e a reparte pelo genoma de bits em <b>estoque</b> (verde: engorda e se divide), <b>membrana</b> (marrom: engrossa a membrana da colônia) e <b>coesão</b> (amarelo: "alfinetes" que puxam forte). Os fitos da borda são os <b>nós</b> da membrana. A célula acha a colônia pelo PF, empurra e, ao sentir a membrana, ativa o motor <b>Queimar</b>. Com borda elástica (pouca coesão), a colônia pode envolvê-la; presa, ela só sobrevive se conseguir queimar e comer.</p>
+  <p class="sub">Cada fito gera energia pela luz e a reparte pelo genoma de bits em <b>estoque</b> (verde: engorda e se divide), <b>membrana</b> (marrom: engrossa a membrana da colônia) e <b>coesão</b> (amarelo: "alfinetes" que puxam forte). Os fitos da borda são os <b>nós</b> da membrana. A célula acha a colônia pelo PF, empurra e, ao sentir a membrana, ativa o motor <b>Queimar</b>. Coesão é elasticidade (não grossura): com borda elástica, a colônia pode envolvê-la; presa, ela só sobrevive se conseguir queimar e comer.</p>
   <div class="grid">
     <div>
       <div class="bar">
         <span id="scen"></span><span class="sep"></span>
         <button id="bFree">Livre</button>
-        <button id="bSoft">Forçado: coesão baixa (engolfa)</button>
-        <button id="bHard">Forçado: coesão alta (borda dura)</button>
+        <button id="bSoft">Forçado: coesão baixa (borda elástica)</button>
+        <button id="bHard">Forçado: coesão alta (borda rígida)</button>
         <span class="sep"></span>
         <button id="bPause">Pausar</button>
         <button id="bFlow" class="on">Corrente</button>
@@ -185,7 +185,7 @@ function setScenario(name) {
     for (const f of fitos) f.th = c.T;
     cells = [spawnCell(0, null, [500, 575])];
   }
-  document.getElementById('scen').textContent = name === 'livre' ? 'Cenário: livre' : name === 'mole' ? 'Cenário: forçado, coesão baixa' : 'Cenário: forçado, coesão alta';
+  document.getElementById('scen').textContent = name === 'livre' ? 'Cenário: livre' : name === 'mole' ? 'Cenário: forçado, coesão baixa (borda elástica)' : 'Cenário: forçado, coesão alta (borda rígida)';
 }
 function blob(cx, cy) {
   const out = [];
