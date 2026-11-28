@@ -40,7 +40,22 @@ não segura células (a perfuração é a V6.0.4). Runs salvas antes da V6.0.3
 começam com a membrana vazia.
 
 ## Medição
-*(preenchida com o CI desta entrega)*
+**V6.0.2 (main) × V6.0.3** (5 rodadas alternadas, mesma máquina, mediana):
+
+| Caso | Ganho | Faixa | Estado igual | Comportamento igual |
+|---|---:|---|---|---|
+| Realista (100 células) | 1,01× | 0,75–1,22× | não (regra nova) | não (regra nova) |
+| Estresse (300 células) | 1,01× | 0,94–1,19× | não (regra nova) | não (regra nova) |
+| Sessão (100 células) | 0,92× | 0,90–1,01× | não (regra nova) | não (regra nova) |
+| Sessão (200 células) | 0,89× | 0,49–0,91× | não (regra nova) | não (regra nova) |
+
+**Resultado honesto:** o hash muda de propósito (regra nova). A membrana
+custa ~10% na sessão: uma passada a mais por tick para somar a reserva das
+colônias e cuidar dos nós, e a tensão nas forças. Realista e estresse não
+mudam. Os 83 testes passam, 3 deles novos: grossura com rendimento
+decrescente, nó que se regenera pagando com a reserva, e checkpoint com a
+membrana. A medição é do commit da membrana; o ajuste do valor do fito
+(20:44) não muda o custo.
 
 ## Como testar
 1. Abrir a V6.0.3 e começar uma sessão. As colônias aparecem com borda e
