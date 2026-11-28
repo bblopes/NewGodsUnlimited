@@ -8,9 +8,13 @@ conferido contra o código. Agrupado por tema, na ordem de dependência sugerida
 O plano da V5, em paralelo com a otimização da V4, está em
 [V5_FUNCOES_NOVAS.md](V5_FUNCOES_NOVAS.md), com o cronograma proposto. Ele
 inclui: Behavior Spotter, sensor de idade e indivíduo Baseline, abas Física e
-Mapa, tema claro, presets de mapa, sol contínuo com pincel, visão pela luz, biomassa,
+Mapa, tema claro, presets de mapa, sol contínuo com pincel, biomassa,
 genealogia e linhagens, e o pacote genoma. Cada item tem a sua proposta em
 `Propostas/`.
+
+**Feature futura (28/11/2026): visão limitada pela luz.** A luz do lugar
+limita o alcance da visão da célula. Deve ser simples (proposta inicial em
+`PROPOSTA_SOL_E_LUZ.md`, seção da visão). Não entra agora.
 
 Itens desta lista que entraram na V5: luz contínua, curva luz → visão,
 genealogia real, mutação adaptativa, longevidade no

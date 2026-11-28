@@ -27,7 +27,7 @@ da visão das células. A temperatura fica para uma etapa futura (seção 5.3).
 | Desenho | pincel com tamanho e força da borda; contorno fechado com borda esmaecida, na mesma lógica de hoje |
 | Luz mínima | existe luz basal em todo o mapa, quase zero mas nunca zero |
 | Reprodução | o fitoplâncton precisa de uma intensidade mínima para se reproduzir (ver pergunta S1) |
-| Visão | a luz limita o alcance da visão: entra na V5 |
+| Visão | a luz limita o alcance da visão: **feature futura** (28/11), simples, fora da V5 por enquanto |
 | Consulta | escala de intensidade ligável no mapa |
 | Temperatura | **não entra na V5** (decisão de 22/11, 1h44). Ela entra junto com o custo térmico e a corrente dependente da temperatura, numa etapa futura |
 | Sol vivo (futuro) | depois desta proposta, os focos de luz vão se mover, crescer e diminuir com o tempo. A temperatura, quando existir, segue a luz por **correlação direta** (mais luz agora = mais quente agora), sem acumular calor |

@@ -1,8 +1,9 @@
 # Proposta: biomassa, gravitação e reciclagem de energia
 
 **Estado: proposta da V5, aguardando aprovação.** Registrada em 22/11/2026;
-revisada no mesmo dia (gravidade de curto alcance, custo do corpo descartado).
-Base de código lida: `main` @ `3f41f7a` (V3.0.4 oficial).
+revisada no mesmo dia (gravidade de curto alcance, custo do corpo descartado)
+e conferida em 28/11 contra a V5.1.3 (V4 encerrada, gravador já existe,
+visão pela luz virou feature futura).
 Plano geral da V5: [V5_FUNCOES_NOVAS.md](../Backlog/V5_FUNCOES_NOVAS.md).
 
 ## 1. Intenção
@@ -27,7 +28,7 @@ encosta numa bolota vai comendo, e a bolota encolhe.
 | Quantidade | sem limite, e a biomassa não decai |
 | Movimento próprio | gravitação: as partículas se atraem e se fundem |
 | Cheiro | não emite PF nem nenhum outro químico |
-| Percepção | só é vista, pela visão genérica (`V<`, `V>`, `V^`, `Vv`), como qualquer entidade |
+| Percepção | só é vista, pela visão genérica (`V<`, `V>`, `V^`, `Vv`), como qualquer entidade. A visão não depende da luz (visão pela luz é feature futura) |
 | Comer | automático, por contato, aos poucos: dá para comer só de passagem |
 | Custo do corpo no nascimento | fora desta proposta (ver D5) |
 
@@ -227,8 +228,8 @@ porque reaproveita o teste de contato. Não entra agora.
 ## 8. Onde regular (interface)
 
 Na aba **Biologia**, uma seção nova **Biomassa**, logo abaixo de
-**Fitoplâncton**. Segue o padrão das outras: vale ao clicar em Aplicar e
-gera marco na telemetria quando essa função existir.
+**Fitoplâncton**. Segue o padrão das outras: vale ao clicar em Aplicar, e o
+gravador de sessão (V5.0.1) registra a mudança.
 
 | Controle | Faixa | Padrão |
 |---|---|---:|
@@ -276,13 +277,15 @@ Etapas atuais em `World::tick()`, com os ganchos novos:
 - Runs antigas carregam sem biomassa e com os controles no padrão.
 - `.ecosrun` e presets ganham os quatro parâmetros novos.
 
-## 12. Convivência com a V4
+## 12. Organização do código
 
-A V4 mexe no laço do tick e no paralelismo do `world.rs`. Para a fusão das
-duas versões dar pouco conflito:
+A V4 foi encerrada e já está na `main`, então não há fusão a combinar.
+Mesmo assim, para manter o `world.rs` legível:
 - toda a lógica fica num módulo novo, `src/simulation/biomass.rs`;
 - o `world.rs` recebe só os cinco ganchos da tabela acima;
-- a versão do checkpoint deve ser combinada entre V4 e V5 antes de fundir.
+- o movimento da biomassa usa o mesmo grupo de threads da V4 (cada partícula
+  é independente na etapa de movimento; a fusão fica sequencial, em ordem de
+  índice, para o resultado ser reproduzível).
 
 ## 13. Testes
 

@@ -71,14 +71,16 @@ Proposta: [PROPOSTA_SOL_E_LUZ.md](../Propostas/PROPOSTA_SOL_E_LUZ.md).
   luz média do mapa.
 - Escala de intensidade ligável, com valor ao passar o mouse.
 - A luz controla a reprodução (com limiar mínimo) e a vida do fitoplâncton.
-- A luz limita o alcance da visão das células.
+- A luz limita o alcance da visão das células. **Feature futura** (decisão
+  de 28/11): deve ser simples e não entra agora.
 - **Temperatura não entra na V5** (decisão das 1h44). Ela entra depois, junto
   com o custo térmico, a corrente dependente da temperatura e o **sol vivo**
   (focos que se movem e variam; a temperatura segue a luz por correlação
   direta, sem acumular calor). Tudo guardado em `PENDENCIAS_E_ROADMAP.md`.
 
-**Falta decidir:** S1 (limiar de reprodução com padrão 0%?), S2 (luz medida
-na célula que olha?), S3 (valores iniciais da visão pela luz).
+**Entregue** nas V5.1.0–V5.1.3 (sol contínuo, pincel, presets, tabela de
+luz). S1 ficou com limiar padrão 0%. S2 e S3 (visão pela luz) ficam para
+quando a feature futura for feita.
 
 ## 3. Genealogia real e aba Linhagens ✅ genealogia · 🟡 aba
 
@@ -234,21 +236,23 @@ apoiar a próxima. Cada linha é uma entrega com `.exe` próprio.
 
 | Versão | Conteúdo | Por que nessa ordem | Status |
 |---|---|---|---|
-| V5.0.0 | Sensor de idade (57 slots, migração), Baseline embutido, fim das configurações neurais, hover com nome nos nós da rede, nascimentos de última hora na Demografia | pedido do Bruno: o mecanismo de sobrevivência primeiro. Especificação: `PROPOSTA_BASELINE_E_SENSOR_DE_IDADE.md` | ✅ entregue (22/11/2026) |
-| V5.0.1 | Behavior Spotter: lista ao vivo da fagocitose, Ir até / Próxima com rastreio, opção Pausar ao encontrar, círculo vermelho no ponto de contato | decidido; independente e pequeno | ⏭️ próxima |
-| V5.0.2 | Abas novas (Física com Corrente e Interações; Mapa com Construção) + tema claro (o atual vira noturno) | prepara o lugar do sol e o tema de tudo que vem depois | pendente |
-| V5.0.3 | Presets de mapa de volta (paredes + corrente + sol atual), importar e exportar | você precisa para desenhar mapas melhores | pendente |
-| V5.1.0 | Malha de luz contínua: luz basal, intensidade, limiar de reprodução, vida interpolada, escala de intensidade, conversão dos mapas antigos | base de toda a parte de sol | pendente |
-| V5.1.1 | Pincel de luz com esmaecimento, área com borda, sombra; o preset passa a guardar a malha | precisa da malha contínua | pendente |
-| V5.1.2 | Visão limitada pela luz | precisa da malha; muda a regra, então tem medição de comportamento | pendente |
-| ~~V5.1.3~~ | ~~Temperatura só visual~~ | adiada: entra com custo térmico, corrente e sol vivo | ❌ descartada da V5 |
-| V5.2.0 | Biomassa: entidade, liberação na morte, gravidade de curto alcance, fusão, comer por contato, controles, telemetria | a maior mudança de regra; entra depois da luz para calibrar junto | pendente |
+| V5.0.0 | Sensor de idade (57 slots, migração), Baseline embutido, fim das configurações neurais, hover com nome nos nós da rede | pedido do Bruno: o mecanismo de sobrevivência primeiro. Especificação: `PROPOSTA_BASELINE_E_SENSOR_DE_IDADE.md` | ✅ entregue |
+| V5.0.1 | Gravador de sessão (só simulação, sobrevive a fechar o programa) | pedido do Bruno: gravar antes do Spotter, para rodar enquanto dorme | ✅ entregue |
+| V5.0.2 | Behavior Spotter: fagocitose ao vivo, Ir até / Próxima, Pausar ao encontrar, círculo vermelho no contato | decidido; independente e pequeno | ✅ entregue |
+| V5.0.3 | Abas Física e Mapa (Construção), tema claro, presets de mapa de volta, runs salvas | prepara o lugar do sol | ✅ entregue |
+| V5.1.0 | Malha de luz contínua: basal, intensidade, limiar, escala, pincel com raio, pico e força | base de toda a parte de sol | ✅ entregue (22/11) |
+| V5.1.1 | Presets de sol e de construção, combinação em mapas, mundos embutidos | pedido do Bruno logo depois do sol | ✅ entregue (22/11) |
+| V5.1.2 | Correntes Redemoinho e Circular | pedido do Bruno antes da otimização | ✅ entregue (22/11) |
+| V5.1.3 | Medição repetida no CI e tabela de luz por casa (sessão 1,16–1,23×) | a V5.1.0 deixou a sessão 7–13% mais lenta | ✅ entregue (28/11) |
+| — | Visão limitada pela luz | **feature futura** (decisão de 28/11): fazer simples, não agora | futuro |
+| ~~—~~ | ~~Temperatura só visual~~ | adiada: entra com custo térmico, corrente e sol vivo | ❌ fora da V5 |
+| V5.2.0 | Biomassa: entidade, liberação na morte, gravidade de curto alcance, fusão, comer por contato, controles, telemetria | a maior mudança de regra | ⏭️ próxima (proposta em revisão) |
 | V5.2.1 | Livro-caixa de energia (se aprovado) | valida a biomassa | *a decidir* |
 | V5.3.0 | Genealogia e ramos no motor; Indivíduo com mãe e filhos | aprovado; base da aba | pendente |
 | V5.3.1 | Aba Linhagens (lista, árvore, detalhe, destacar na arena) | precisa da genealogia | pendente |
 | V5.3.2 | Gráfico de rio na Demografia | aprovado; precisa da amostragem por ramo | pendente |
-| V5.4.0 | Pacote genoma: mutação adaptativa, longevidade no genoma, canais químicos | uma migração só; depois da genealogia, para os ramos já verem a longevidade | pendente |
-| V5.5.0 | Mapas embutidos: labirintos e focos de luz | por último, com todas as regras calibradas | pendente |
+| V5.4.0 | Pacote genoma: mutação adaptativa (em matriz), longevidade no genoma, canais químicos | uma migração só; depois da genealogia | pendente |
+| V5.5.0 | Mais mapas embutidos (os de sol e construção já entraram na V5.1.1) | por último, com todas as regras calibradas | pendente |
 
 ## Documentos corrigidos em 22/11/2026
 
