@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>POC · Colônia de fitoplâncton (V6)</title>
+<style>
+  :root { --bg:#0e1116; --fg:#d8dee9; --mut:#8a93a3; --panel:#161b22; --bd:#2a313c; }
+  :root[data-theme=light] { --bg:#f4f1ea; --fg:#22262d; --mut:#5d6470; --panel:#ffffff; --bd:#d9d4c7; }
+  html,body { margin:0; background:var(--bg); color:var(--fg); font:13px/1.45 system-ui,sans-serif; }
+  .wrap { max-width:980px; margin:0 auto; padding:16px; }
+  h1 { font-size:16px; margin:0 0 4px; }
+  p { margin:0 0 10px; color:var(--mut); }
+  canvas { width:100%; border:1px solid var(--bd); border-radius:8px; background:var(--panel); display:block; }
+  .bar { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; align-items:center; }
+  button { background:var(--panel); color:var(--fg); border:1px solid var(--bd); border-radius:6px; padding:5px 10px; cursor:pointer; font:inherit; }
+  button.on { outline:2px solid #9be15d; }
+  .leg { display:flex; gap:14px; flex-wrap:wrap; color:var(--mut); }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; vertical-align:-1px; margin-right:4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>POC · Colônia de fitoplâncton com membrana</h1>
+  <p>Fitos (bolinhas) dentro de uma membrana tipo "saquinho de ervilha". A membrana é a borda de um campo de coesão: onde os fitos se afastam, ela fura e a colônia se divide. A célula gasta energia para perfurar a membrana e só ganha energia comendo os fitos expostos.</p>
+  <div class="bar">
+    <button id="bCell" class="on">Célula perfurando</button>
+    <button id="bFlow" class="on">Corrente (cisalhamento)</button>
+    <button id="bGrow" class="on">Crescimento</button>
+    <button id="bReset">Recomeçar</button>
+    <button id="bTheme">Tema dia/noite</button>
+    <span id="hud" style="margin-left:auto;color:var(--mut)"></span>
+  </div>
+  <canvas id="c" width="960" height="540"></canvas>
+  <div class="bar leg">
+    <span><span class="dot" style="background:#2fa84f"></span>fito</span>
+    <span><span class="dot" style="background:#b8ef7a"></span>membrana</span>
+    <span><span class="dot" style="background:#8a5a2b"></span>biomassa (fito morto, presa dentro)</span>
+    <span><span class="dot" style="background:#5b8def"></span>célula</span>
+  </div>
+</div>
+<script>
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+const W = cv.width, H = cv.height, STEP = 6, GW = Math.ceil(W / STEP) + 1, GH = Math.ceil(H / STEP) + 1;
+const R_FITO = 5, LINK = 15, RUPT = 30, T = 1.0;
+let fitos, bio, dmg, cell, on = { cell: true, flow: true, grow: true }, tick = 0;
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+function colony(cx, cy, n, spread) {
+  for (let i = 0; i < n; i++) {
+    const a = rnd() * 6.283, r = Math.sqrt(rnd()) * spread;
+    fitos.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, age: (rnd() * 900) | 0 });
+  }
+}
+function reset() {
+  seed = 7; fitos = []; bio = []; dmg = new Float32Array(GW * GH); tick = 0;
+  colony(250, 200, 26, 55);   // alvo da célula
+  colony(640, 150, 14, 38);
+  colony(620, 390, 22, 50);   // vai sofrer o cisalhamento
+  colony(840, 300, 3, 14);    // colônia pequena
+  fitos.push({ x: 120, y: 450, age: 0 }); // fito solto: membrana de um só
+  cell = { x: 70, y: 120, r: 15, e: 600, eating: 0, drilling: 0 };
+}
+
+// Campo de coesão (metaballs): soma de r²/d² de cada fito, menos o dano.
+const field = new Float32Array(GW * GH);
+function buildField() {
+  field.fill(0);
+  const reach = 40, k = 2.6 * R_FITO * R_FITO;
+  for (const f of fitos) {
+    const x0 = Math.max(0, ((f.x - reach) / STEP) | 0), x1 = Math.min(GW - 1, ((f.x + reach) / STEP) | 0);
+    const y0 = Math.max(0, ((f.y - reach) / STEP) | 0), y1 = Math.min(GH - 1, ((f.y + reach) / STEP) | 0);
+    for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) {
+      const dx = i * STEP - f.x, dy = j * STEP - f.y, d2 = dx * dx + dy * dy;
+      if (d2 < reach * reach) field[j * GW + i] += k / (d2 + 30) * (1 - d2 / (reach * reach));
+    }
+  }
+  for (let i = 0; i < field.length; i++) field[i] -= dmg[i];
+}
+const fAt = (x, y) => { const i = Math.round(x / STEP), j = Math.round(y / STEP); return (i < 0 || j < 0 || i >= GW || j >= GH) ? 0 : field[j * GW + i]; };
+
+function flowAt(x, y) { // cisalhamento só na metade de baixo: puxa a colônia de baixo em sentidos opostos
+  if (!on.flow || y < 300 || Math.abs(x - 620) > 170) return [0, 0];
+  return [x > 620 ? 0.5 : -0.5, 0];
+}
+
+function step() {
+  tick++;
+  // Coesão: mola entre vizinhos próximos; acima de RUPT a ligação não existe.
+  const n = fitos.length, fx = new Float32Array(n), fy = new Float32Array(n);
+  for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
+    const dx = fitos[b].x - fitos[a].x, dy = fitos[b].y - fitos[a].y, d = Math.hypot(dx, dy) || 1;
+    if (d > RUPT) continue;
+    // Repulsão abaixo do espaçamento LINK; atração fraca entre LINK e RUPT.
+    const s = d < LINK ? -(LINK - d) * 0.05 : (d - LINK) * 0.004;
+    fx[a] += dx / d * s; fy[a] += dy / d * s; fx[b] -= dx / d * s; fy[b] -= dy / d * s;
+  }
+  for (let a = 0; a < n; a++) {
+    const f = fitos[a], [vx, vy] = flowAt(f.x, f.y);
+    f.x += fx[a] + vx + (rnd() - 0.5) * 0.25;   // "indecisão": tremor pequeno, sem nado
+    f.y += fy[a] + vy + (rnd() - 0.5) * 0.25;
+    f.x = Math.min(W - 8, Math.max(8, f.x)); f.y = Math.min(H - 8, Math.max(8, f.y));
+    f.age++;
+  }
+  // Crescimento: filho nasce encostado; morte por idade vira biomassa presa ali.
+  if (on.grow) {
+    for (let a = fitos.length - 1; a >= 0; a--) {
+      const f = fitos[a];
+      if (f.age > 2600 + (a % 7) * 90) { bio.push({ x: f.x, y: f.y }); fitos.splice(a, 1); continue; }
+      if (rnd() < 0.0007 && fitos.length < 110) {
+        const ang = rnd() * 6.283; fitos.push({ x: f.x + Math.cos(ang) * LINK, y: f.y + Math.sin(ang) * LINK, age: 0 });
+      }
+    }
+  }
+  // Membrana se regenera devagar (custo pago pelos fitos de dentro).
+  for (let i = 0; i < dmg.length; i++) dmg[i] *= 0.9985;
+  buildField();
+  // Biomassa dentro da membrana fica presa: puxada para o fito mais próximo.
+  for (const b of bio) {
+    if (fAt(b.x, b.y) < T) continue;
+    let best = null, bd = 1e9; for (const f of fitos) { const d = (f.x - b.x) ** 2 + (f.y - b.y) ** 2; if (d < bd) { bd = d; best = f; } }
+    if (best && bd > 200) { b.x += (best.x - b.x) * 0.01; b.y += (best.y - b.y) * 0.01; }
+  }
+  // Célula: vai até a colônia alvo; na membrana, gasta energia perfurando; come fito exposto.
+  if (on.cell && cell.e > 0) {
+    let target = null, bd = 1e9;
+    for (const f of fitos) { const d = (f.x - cell.x) ** 2 + (f.y - cell.y) ** 2; if (d < bd) { bd = d; target = f; } }
+    cell.drilling = 0; cell.eating = Math.max(0, cell.eating - 1);
+    if (target) {
+      const dx = target.x - cell.x, dy = target.y - cell.y, d = Math.hypot(dx, dy) || 1;
+      const ahead = { x: cell.x + dx / d * (cell.r + 3), y: cell.y + dy / d * (cell.r + 3) };
+      if (fAt(ahead.x, ahead.y) >= T && d > cell.r + R_FITO) {
+        // Encostada na membrana: não passa; perfura gastando energia.
+        cell.drilling = 1; cell.e -= 0.9;
+        const ci = Math.round(ahead.x / STEP), cj = Math.round(ahead.y / STEP);
+        for (let j = cj - 3; j <= cj + 3; j++) for (let i = ci - 3; i <= ci + 3; i++)
+          if (i >= 0 && j >= 0 && i < GW && j < GH && (i - ci) ** 2 + (j - cj) ** 2 <= 9) dmg[j * GW + i] += 0.018;
+        cell.x += dx / d * 0.08; cell.y += dy / d * 0.08;
+      } else {
+        cell.x += dx / d * 0.6; cell.y += dy / d * 0.6; cell.e -= 0.15;
+      }
+      if (d < cell.r + R_FITO) { fitos.splice(fitos.indexOf(target), 1); cell.e += 25; cell.eating = 20; }
+    }
+  }
+}
+
+function draw() {
+  const light = document.documentElement.dataset.theme === 'light';
+  g.clearRect(0, 0, W, H);
+  // Membrana: contorno (marching squares) do campo no nível T, com miolo verde-claro.
+  g.save();
+  g.fillStyle = light ? 'rgba(160,220,100,0.35)' : 'rgba(150,230,90,0.16)';
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) if (field[j * GW + i] >= T) g.fillRect(i * STEP - STEP / 2, j * STEP - STEP / 2, STEP, STEP);
+  g.strokeStyle = light ? '#7cc23a' : '#b8ef7a'; g.lineWidth = 2.4; g.lineCap = 'round'; g.beginPath();
+  const lerp = (a, b) => (T - a) / ((b - a) || 1e-6);
+  for (let j = 0; j < GH - 1; j++) for (let i = 0; i < GW - 1; i++) {
+    const a = field[j * GW + i], b = field[j * GW + i + 1], c = field[(j + 1) * GW + i + 1], d = field[(j + 1) * GW + i];
+    const code = (a >= T) | ((b >= T) << 1) | ((c >= T) << 2) | ((d >= T) << 3);
+    if (code === 0 || code === 15) continue;
+    const x = i * STEP, y = j * STEP;
+    const top = [x + STEP * lerp(a, b), y], right = [x + STEP, y + STEP * lerp(b, c)];
+    const bot = [x + STEP * lerp(d, c), y + STEP], left = [x, y + STEP * lerp(a, d)];
+    const seg = { 1: [left, top], 2: [top, right], 3: [left, right], 4: [right, bot], 5: [left, top, right, bot], 6: [top, bot], 7: [left, bot],
+      8: [left, bot], 9: [top, bot], 10: [top, right, left, bot], 11: [right, bot], 12: [left, right], 13: [top, right], 14: [left, top] }[code];
+    for (let s = 0; s < seg.length; s += 2) { g.moveTo(seg[s][0], seg[s][1]); g.lineTo(seg[s + 1][0], seg[s + 1][1]); }
+  }
+  g.stroke(); g.restore();
+  for (const b of bio) { g.fillStyle = '#8a5a2b'; g.beginPath(); g.arc(b.x, b.y, 3.5, 0, 6.283); g.fill(); }
+  for (const f of fitos) {
+    g.fillStyle = light ? '#23964a' : '#2fa84f'; g.beginPath(); g.arc(f.x, f.y, R_FITO, 0, 6.283); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.25)'; g.beginPath(); g.arc(f.x - 1.5, f.y - 1.5, 1.6, 0, 6.283); g.fill();
+  }
+  if (on.cell) {
+    g.fillStyle = cell.e > 0 ? '#5b8def' : '#888'; g.globalAlpha = 0.85; g.beginPath(); g.arc(cell.x, cell.y, cell.r, 0, 6.283); g.fill(); g.globalAlpha = 1;
+    if (cell.drilling) { g.strokeStyle = '#ff6b6b'; g.lineWidth = 2; g.beginPath(); g.arc(cell.x, cell.y, cell.r + 4, 0, 6.283); g.stroke(); }
+  }
+  document.getElementById('hud').textContent =
+    `fitos ${fitos.length} · biomassa ${bio.length} · célula: energia ${cell.e.toFixed(0)}${cell.drilling ? ' · perfurando (gasta)' : cell.eating ? ' · comendo (+25)' : ''}`;
+}
+function loop() { step(); draw(); requestAnimationFrame(loop); }
+for (const [id, key] of [['bCell', 'cell'], ['bFlow', 'flow'], ['bGrow', 'grow']])
+  document.getElementById(id).onclick = e => { on[key] = !on[key]; e.target.classList.toggle('on', on[key]); };
+document.getElementById('bReset').onclick = reset;
+document.getElementById('bTheme').onclick = () => { const r = document.documentElement; r.dataset.theme = r.dataset.theme === 'light' ? '' : 'light'; };
+reset(); buildField(); loop();
+</script>
+</body>
+</html>

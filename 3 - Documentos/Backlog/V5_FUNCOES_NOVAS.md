@@ -246,13 +246,13 @@ apoiar a próxima. Cada linha é uma entrega com `.exe` próprio.
 | V5.1.3 | Medição repetida no CI e tabela de luz por casa (sessão 1,16–1,23×) | a V5.1.0 deixou a sessão 7–13% mais lenta | ✅ entregue (28/11) |
 | — | Visão limitada pela luz | **feature futura** (decisão de 28/11): fazer simples, não agora | futuro |
 | ~~—~~ | ~~Temperatura só visual~~ | adiada: entra com custo térmico, corrente e sol vivo | ❌ fora da V5 |
-| V5.2.0 | Biomassa: entidade, liberação na morte, gravidade de curto alcance, fusão, comer por contato, controles, telemetria | a maior mudança de regra | ⏭️ próxima (proposta em revisão) |
-| V5.2.1 | Livro-caixa de energia (se aprovado) | valida a biomassa | *a decidir* |
-| V5.3.0 | Genealogia e ramos no motor; Indivíduo com mãe e filhos | aprovado; base da aba | pendente |
-| V5.3.1 | Aba Linhagens (lista, árvore, detalhe, destacar na arena) | precisa da genealogia | pendente |
-| V5.3.2 | Gráfico de rio na Demografia | aprovado; precisa da amostragem por ramo | pendente |
-| V5.4.0 | Pacote genoma: mutação adaptativa (em matriz), longevidade no genoma, canais químicos | uma migração só; depois da genealogia | pendente |
-| V5.5.0 | Mais mapas embutidos (os de sol e construção já entraram na V5.1.1) | por último, com todas as regras calibradas | pendente |
+| — | Biomassa e fitoplâncton em colônia | **passam para a V6 - Fitoplâncton e biomassa** (decisão de 28/11). Ver `PROPOSTA_V6_FITOPLANCTON_E_BIOMASSA.md` | → V6 |
+| — | Livro-caixa de energia | vai junto com a biomassa | → V6 |
+| — | Genealogia, aba Linhagens, gráfico de rio | aprovados, sem versão (V7 não decidida) | backlog |
+| — | Pacote genoma: mutação na mutação (por trecho do genoma), longevidade, canais químicos | sem versão (V7 não decidida) | backlog |
+| — | Mais mapas embutidos (os de sol e construção já entraram na V5.1.1) | sem versão | backlog |
+
+**A V5 se encerra na V5.1.3** (decisão de 28/11/2026).
 
 ## Documentos corrigidos em 22/11/2026
 

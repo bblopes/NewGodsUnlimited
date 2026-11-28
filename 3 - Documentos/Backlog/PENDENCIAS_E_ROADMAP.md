@@ -3,7 +3,14 @@
 Levantamento de 21/11/2026 de tudo que os documentos marcam como pendente,
 conferido contra o código. Agrupado por tema, na ordem de dependência sugerida.
 
-## V5 — funções novas
+## V6 — Fitoplâncton e biomassa (planejada, 28/11/2026)
+
+Fitoplâncton em colônias com membrana (perfurar custa energia, fissão pela
+distância, fito morto vira biomassa presa) e a biomassa. Visão, cronograma e
+perguntas em [PROPOSTA_V6_FITOPLANCTON_E_BIOMASSA.md](../Propostas/PROPOSTA_V6_FITOPLANCTON_E_BIOMASSA.md).
+POC da aparência em `Propostas/poc/`. A V7 não está decidida.
+
+## V5 — funções novas (encerrada na V5.1.3)
 
 O plano da V5, em paralelo com a otimização da V4, está em
 [V5_FUNCOES_NOVAS.md](V5_FUNCOES_NOVAS.md), com o cronograma proposto. Ele
