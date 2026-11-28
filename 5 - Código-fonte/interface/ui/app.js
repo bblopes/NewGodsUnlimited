@@ -57,7 +57,7 @@ let CATALOG = { version: 0, bank_path: '', bank_error: null, options: [
 // Topologia da rede: vem do motor (INFO.topology); estes são os valores da V5.0.0.
 let TOPO = { external: 27, internal_start: 27, timer_start: 43, motor_start: 46, slot_count: 57, age_slot: 26 };
 const neuralOption = key => CATALOG.options.find(o => o.key === key) || CATALOG.options[0];
-const ENV_LABELS = { min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir' };
+const ENV_LABELS = { min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', membrane_knee: 'Joelho da membrana', membrane_decay: 'Desgaste da membrana', membrane_regen: 'Regeneração do trecho', membrane_tension: 'Tensão da membrana', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir' };
 const SLOT_NAMES = ['V<', 'V>', 'V^', 'Vv', 'Cx', 'Cy', 'En', '+1', 'Ct', 'PG', 'PGx', 'PGy', 'P1', 'P1x', 'P1y', 'P2', 'P2x', 'P2y', 'P3', 'P3x', 'P3y', 'Fx', 'Fy', 'PF', 'PFx', 'PFy', 'Id',
   'I0', 'I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7', 'I8', 'I9', 'I10', 'I11', 'I12', 'I13', 'I14', 'I15', 'T1', 'T2', 'T3',
   '←', '→', '↑', '↓', 'Rep', 'Fag', 'EG', 'E1', 'E2', 'E3', 'Doar'];
@@ -90,7 +90,7 @@ const getF = path => { if (!path.includes('.')) return S[path]; const [g, k] = p
 const setF = (path, v) => { const [g, k] = path.split('.'); S[g][k] = v; };
 const isDirty = path => { const [g, k] = path.split('.'); if (g === 'env') return S.env[k] !== S.envApplied[k]; if (g === 'init') return S.init[k] !== S.initApplied[k]; return false; };
 const envPending = () => Object.keys(S.env).filter(k => S.env[k] !== S.envApplied[k]);
-const BIO_KEYS = ['min_repro', 'limit', 'mental', 'emission', 'lifetime', 'phyto_gen', 'phyto_limit', 'phyto_flip', 'food_energy'];
+const BIO_KEYS = ['min_repro', 'limit', 'mental', 'emission', 'lifetime', 'phyto_gen', 'phyto_limit', 'phyto_flip', 'food_energy', 'membrane_knee', 'membrane_decay', 'membrane_regen', 'membrane_tension'];
 const bioPending = () => envPending().filter(k => BIO_KEYS.includes(k));
 const physPending = () => envPending().filter(k => !BIO_KEYS.includes(k));
 const initPending = () => Object.keys(S.init).filter(k => S.init[k] !== S.initApplied[k]);
@@ -272,7 +272,11 @@ function tabBiologia() {
       ${slider('env.phyto_limit', 'Limite do fito', 10, 500, 1, 'energia', '<span>estoque em que ele se divide (a área dobra)</span>')}
       ${slider('env.phyto_flip', 'Chance de flip por bit', 0, 20, 0.1, '%', '<span>mutação do genoma do fito em cada divisão</span>', 100, 1)}
       ${slider('env.food_energy', 'Energia por fito', 1, 500, 1, 'energia', '<span>valor do fito cheio; recém-dividido vale metade</span>')}
-      <div class="hint">Cor do fito: verde = estoque (faz filhos), marrom = membrana, amarelo = coesão. Coesão (amarelo) deixa as ligações da colônia mais fortes; membrana passa a valer na V6.0.3.</div>
+      ${slider('env.membrane_knee', 'Joelho da membrana', 10, 2000, 10, 'pontos', '<span>depois dele, engrossar rende cada vez menos</span>')}
+      ${slider('env.membrane_decay', 'Desgaste da membrana', 0, 1, 0.01, '%/tick', '<span>sustentação: a reserva perde isso por tick</span>', 100, 2)}
+      ${slider('env.membrane_regen', 'Regeneração do trecho', 0, 2, 0.01, 'pontos/tick', '<span>manutenção: um trecho atacado volta para a grossura da colônia</span>', 1, 2)}
+      ${slider('env.membrane_tension', 'Tensão da membrana', 0, 0.2, 0.005, '', '<span>fecha reentrâncias; fitos de coesão alta cedem menos</span>', 1, 3)}
+      <div class="hint">Cor do fito: verde = estoque (faz filhos), marrom = membrana, amarelo = coesão. Coesão (amarelo) deixa as ligações mais fortes e a borda mais rígida; membrana (marrom) engrossa a membrana da colônia toda.</div>
     `)}`;
   return head('Biologia', 'Células e fitoplâncton · valem ao aplicar', `<span data-pending="bio">${pendingPill(bioPending())}</span>`) + `<div class="side-body">${body}</div>`;
 }
@@ -546,6 +550,7 @@ function demoCharts(big) {
     card('Mortalidade', 'eventos / 1k ticks', lineChart(rt, [{ d: rate(w, 'deaths_starvation'), c: 'var(--dg)' }, { d: rate(w, 'deaths_age'), c: 'var(--mu)' }, { d: rate(w, 'deaths_phagocytosis'), c: '#b48cf0' }], { h }), lg([['var(--dg)', 'fome'], ['var(--mu)', 'idade'], ['#b48cf0', 'fagocitose']])),
     card('Energia atual', 'distribuição', histogram(h)),
     ...ledgerCards(w, ticks, h, card, lg),
+    ...(last.membrane_max ? [card('Membrana das colônias', `média ${fmt(last.membrane_mean)} · maior ${fmt(last.membrane_max)} pontos`, lineChart(ticks, [{ d: w.map(s => s.membrane_max ?? 0), c: '#b8ef7a' }, { d: w.map(s => s.membrane_mean ?? 0), c: 'var(--mu)' }], { h }), lg([['#b8ef7a', 'maior grossura'], ['var(--mu)', 'grossura média (por fito)']]))] : []),
     ...(last.phyto_colonies ? [card('Colônias de fitoplâncton', `${fmt(last.phyto_colonies)} colônias · maior ${fmt(last.phyto_colony_max)} · média ${fmt(last.phyto_colony_mean, 1)}`, lineChart(ticks, [{ d: w.map(s => s.phyto_colony_max ?? 0), c: 'var(--ok)' }, { d: w.map(s => s.phyto_colony_mean ?? 0), c: 'var(--mu)' }], { h }), lg([['var(--ok)', 'maior colônia (fitos)'], ['var(--mu)', 'tamanho médio']]))] : []),
     ...(last.phyto_gene_stock != null && last.phyto_gene_stock > 0 ? [card('Genoma do fitoplâncton', `estoque ${fmt(last.phyto_gene_stock * 100)}% · membrana ${fmt(last.phyto_gene_membrane * 100)}% · coesão ${fmt(last.phyto_gene_cohesion * 100)}%`, lineChart(ticks, [{ d: w.map(s => (s.phyto_gene_stock ?? 0) * 100), c: '#2fa84f' }, { d: w.map(s => (s.phyto_gene_membrane ?? 0) * 100), c: '#8c5a2d' }, { d: w.map(s => (s.phyto_gene_cohesion ?? 0) * 100), c: '#e1c83c' }, { d: w.map(s => (s.phyto_stock ?? 0) * 100), c: 'var(--mu)' }], { h }), lg([['#2fa84f', 'estoque %'], ['#8c5a2d', 'membrana %'], ['#e1c83c', 'coesão %'], ['var(--mu)', 'estoque cheio %']]))] : []),
   ].join('');
@@ -577,6 +582,30 @@ function ledgerCards(w, ticks, h, card, lg) {
     card('Livro-caixa', `ROI ${fmt(roi, 2)}×`, table),
     card('Energia: entra × sai', 'por célula por tick', lineChart(ticks.slice(1), [{ d: inS, c: 'var(--ok)' }, { d: outS, c: 'var(--dg)' }], { h }), lg([['var(--ok)', 'comida (fito + presas)'], ['var(--dg)', 'gastos']])),
   ];
+}
+let memCv = null;
+function drawMembranes(cw, ch, d) {
+  if (!memCv) memCv = document.createElement('canvas');
+  const pw = Math.round(cw * d), ph = Math.round(ch * d);
+  if (memCv.width !== pw || memCv.height !== ph) { memCv.width = pw; memCv.height = ph; }
+  const m = memCv.getContext('2d'); m.setTransform(1, 0, 0, 1, 0, 0); m.clearRect(0, 0, pw, ph); m.setTransform(d, 0, 0, d, 0, 0);
+  const groups = new Map(), col = F.food_colony, th = F.food_membrane || [];
+  for (let i = 0; i < col.length; i++) { let g = groups.get(col[i]); if (!g) groups.set(col[i], g = []); g.push(i); }
+  const rIn = 27 * view.s, light = document.documentElement.dataset.theme === 'light';
+  const edge = light ? 'rgba(90,170,40,.9)' : 'rgba(184,239,122,.9)', inner = light ? 'rgba(120,190,90,.14)' : 'rgba(120,200,110,.12)';
+  for (const idx of groups.values()) {
+    const sx = [], sy = []; let visible = false;
+    for (const i of idx) { const [x, y] = toScreen(F.food[i * 2], F.food[i * 2 + 1]); sx.push(x); sy.push(y); if (x > -60 && y > -60 && x < cw + 60 && y < ch + 60) visible = true; }
+    if (!visible) continue;
+    m.globalCompositeOperation = 'source-over'; m.fillStyle = edge; m.beginPath();
+    idx.forEach((i, k) => { const t = th[i]; const w = (t >= 0 ? 1.5 + Math.min(10, t / 25) : 0) * view.s * 4; m.moveTo(sx[k] + rIn + w, sy[k]); m.arc(sx[k], sy[k], rIn + w, 0, 6.2832); });
+    m.fill();
+    m.globalCompositeOperation = 'destination-out'; m.beginPath();
+    idx.forEach((i, k) => { m.moveTo(sx[k] + rIn, sy[k]); m.arc(sx[k], sy[k], rIn, 0, 6.2832); });
+    m.fill();
+    m.globalCompositeOperation = 'source-over'; m.fillStyle = inner; m.fill();
+  }
+  ctx.drawImage(memCv, 0, 0, cw, ch);
 }
 function lineChart(ticks, series, { h = 96, step }) {
   const w = 320, pad = 4, all = series.flatMap(s => s.d).concat(step || []).filter(Number.isFinite);
@@ -1056,6 +1085,9 @@ function draw() {
   if (MAP) { ctx.imageSmoothingEnabled = false; ctx.drawImage(wallCv, x0, y0, ww, hh); }
   if (S.layers.flow) drawFlow();
   // fitoplâncton
+  // V6.0.3: membrana. Camada própria: borda (círculos maiores nos nós),
+  // miolo recortado e preenchido translúcido, colônia por colônia.
+  if (F.food_colony && F.food_colony.length && S.layers.membrane !== false) drawMembranes(cw, ch, d);
   // V6.0.2: ligações entre fitos da mesma colônia
   const links = F.food_links;
   if (links && links.length) {

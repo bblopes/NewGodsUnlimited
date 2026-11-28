@@ -235,6 +235,7 @@ pub fn ler_run(base: &Path, arquivo: &str) -> io::Result<(CabecalhoDaRun, World)
     let mundo = match cabecalho.formato {
         0 | 1 => World::read_checkpoint_pre_phyto_energy(&mut leitor)?,
         2 => World::read_checkpoint_pre_phyto_colony(&mut leitor)?,
+        3 => World::read_checkpoint_pre_phyto_membrane(&mut leitor)?,
         _ => World::read_checkpoint(&mut leitor)?,
     };
     Ok((cabecalho, mundo))
