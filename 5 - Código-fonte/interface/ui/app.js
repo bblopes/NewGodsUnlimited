@@ -272,7 +272,7 @@ function tabBiologia() {
       ${slider('env.phyto_limit', 'Limite do fito', 10, 500, 1, 'energia', '<span>estoque em que ele se divide (a área dobra)</span>')}
       ${slider('env.phyto_flip', 'Chance de flip por bit', 0, 20, 0.1, '%', '<span>mutação do genoma do fito em cada divisão</span>', 100, 1)}
       ${slider('env.food_energy', 'Energia por fito', 1, 500, 1, 'energia', '<span>valor do fito cheio; recém-dividido vale metade</span>')}
-      <div class="hint">Cor do fito: verde = estoque (faz filhos), marrom = membrana, amarelo = coesão. Membrana e coesão passam a ter efeito com as colônias (V6.0.2+).</div>
+      <div class="hint">Cor do fito: verde = estoque (faz filhos), marrom = membrana, amarelo = coesão. Coesão (amarelo) deixa as ligações da colônia mais fortes; membrana passa a valer na V6.0.3.</div>
     `)}`;
   return head('Biologia', 'Células e fitoplâncton · valem ao aplicar', `<span data-pending="bio">${pendingPill(bioPending())}</span>`) + `<div class="side-body">${body}</div>`;
 }
@@ -546,6 +546,7 @@ function demoCharts(big) {
     card('Mortalidade', 'eventos / 1k ticks', lineChart(rt, [{ d: rate(w, 'deaths_starvation'), c: 'var(--dg)' }, { d: rate(w, 'deaths_age'), c: 'var(--mu)' }, { d: rate(w, 'deaths_phagocytosis'), c: '#b48cf0' }], { h }), lg([['var(--dg)', 'fome'], ['var(--mu)', 'idade'], ['#b48cf0', 'fagocitose']])),
     card('Energia atual', 'distribuição', histogram(h)),
     ...ledgerCards(w, ticks, h, card, lg),
+    ...(last.phyto_colonies ? [card('Colônias de fitoplâncton', `${fmt(last.phyto_colonies)} colônias · maior ${fmt(last.phyto_colony_max)} · média ${fmt(last.phyto_colony_mean, 1)}`, lineChart(ticks, [{ d: w.map(s => s.phyto_colony_max ?? 0), c: 'var(--ok)' }, { d: w.map(s => s.phyto_colony_mean ?? 0), c: 'var(--mu)' }], { h }), lg([['var(--ok)', 'maior colônia (fitos)'], ['var(--mu)', 'tamanho médio']]))] : []),
     ...(last.phyto_gene_stock != null && last.phyto_gene_stock > 0 ? [card('Genoma do fitoplâncton', `estoque ${fmt(last.phyto_gene_stock * 100)}% · membrana ${fmt(last.phyto_gene_membrane * 100)}% · coesão ${fmt(last.phyto_gene_cohesion * 100)}%`, lineChart(ticks, [{ d: w.map(s => (s.phyto_gene_stock ?? 0) * 100), c: '#2fa84f' }, { d: w.map(s => (s.phyto_gene_membrane ?? 0) * 100), c: '#8c5a2d' }, { d: w.map(s => (s.phyto_gene_cohesion ?? 0) * 100), c: '#e1c83c' }, { d: w.map(s => (s.phyto_stock ?? 0) * 100), c: 'var(--mu)' }], { h }), lg([['#2fa84f', 'estoque %'], ['#8c5a2d', 'membrana %'], ['#e1c83c', 'coesão %'], ['var(--mu)', 'estoque cheio %']]))] : []),
   ].join('');
 }
@@ -1055,6 +1056,18 @@ function draw() {
   if (MAP) { ctx.imageSmoothingEnabled = false; ctx.drawImage(wallCv, x0, y0, ww, hh); }
   if (S.layers.flow) drawFlow();
   // fitoplâncton
+  // V6.0.2: ligações entre fitos da mesma colônia
+  const links = F.food_links;
+  if (links && links.length) {
+    ctx.strokeStyle = 'rgba(184,239,122,.55)'; ctx.lineWidth = Math.max(0.6, 2.2 * view.s); ctx.beginPath();
+    for (let k = 0; k < links.length; k += 2) {
+      const a = links[k] * 2, b = links[k + 1] * 2;
+      const [ax, ay] = toScreen(F.food[a], F.food[a + 1]), [bx, by] = toScreen(F.food[b], F.food[b + 1]);
+      if ((ax < -40 && bx < -40) || (ay < -40 && by < -40) || (ax > cw + 40 && bx > cw + 40) || (ay > ch + 40 && by > ch + 40)) continue;
+      ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
+    }
+    ctx.stroke();
+  }
   ctx.fillStyle = 'rgba(140,210,140,.85)';
   const fr = Math.max(1.1, 5 * view.s), style = F.food_style;
   for (let i = 0; i < F.food.length; i += 2) {

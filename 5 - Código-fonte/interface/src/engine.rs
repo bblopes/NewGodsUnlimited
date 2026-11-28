@@ -485,6 +485,8 @@ pub struct Frame {
     /// marrom = membrana, amarelo = coesão); bits 24–31 = quão cheio está o
     /// estoque (0–255; a área dobra no 255).
     pub food_style: Vec<u32>,
+    /// V6.0.2: ligações entre fitos, em pares de índices de `food` (a0, b0, a1, b1, …).
+    pub food_links: Vec<u32>,
     pub chem: Option<ChemLayer>,
     pub detail: Option<CellDetail>,
     pub map_version: u64,
@@ -590,6 +592,10 @@ pub struct Sample {
     pub phyto_gene_stock: f32,
     pub phyto_gene_membrane: f32,
     pub phyto_gene_cohesion: f32,
+    /// V6.0.2: colônias de fitoplâncton (número, maior, tamanho médio).
+    pub phyto_colonies: usize,
+    pub phyto_colony_max: usize,
+    pub phyto_colony_mean: f32,
 }
 
 impl Sample {
@@ -1498,7 +1504,7 @@ impl WorkerState {
                     .map(|log| log.1.clone())
                     .unwrap_or_default();
                 let cabecalho = CabecalhoDaRun {
-                    formato: 2,
+                    formato: 3,
                     nome: name.clone(),
                     env: self.env.clone(),
                     init: self.init.clone(),
@@ -1923,10 +1929,20 @@ impl WorkerState {
         frame.food.reserve(world.food.len() * 2);
         frame.food_style.reserve(world.food.len());
         let stock_limit = world.phytoplankton_stock_limit;
-        for particle in &world.food {
+        let index_of: HashMap<u32, u32> =
+            world.food.iter().enumerate().map(|(index, particle)| (particle.id, index as u32)).collect();
+        for (index, particle) in world.food.iter().enumerate() {
             frame.food.push(particle.position.x);
             frame.food.push(particle.position.y);
             frame.food_style.push(phyto_style(particle, stock_limit));
+            for link in particle.linked_ids() {
+                if *link > particle.id {
+                    if let Some(&other) = index_of.get(link) {
+                        frame.food_links.push(index as u32);
+                        frame.food_links.push(other);
+                    }
+                }
+            }
         }
         if let Some(display) = self.chem {
             let max = world.pheromones.display_max(display);
@@ -2430,6 +2446,7 @@ fn capture_sample(world: &World) -> Sample {
     let population = world.organisms.len();
     let ledger = world.ledger;
     let energy_total: f64 = world.organisms.iter().map(|organism| organism.energy as f64).sum();
+    let colonies = world.phytoplankton_colony_stats();
     let phyto = {
         let mut sums = [0.0f64; 4];
         for particle in &world.food {
@@ -2499,6 +2516,9 @@ fn capture_sample(world: &World) -> Sample {
         phyto_gene_stock: phyto[1],
         phyto_gene_membrane: phyto[2],
         phyto_gene_cohesion: phyto[3],
+        phyto_colonies: colonies.0,
+        phyto_colony_max: colonies.1,
+        phyto_colony_mean: colonies.2,
     }
 }
 

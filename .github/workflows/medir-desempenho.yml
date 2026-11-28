@@ -109,7 +109,7 @@ jobs:
             $tps = [double]([regex]::Match($texto, 'mediana ([0-9.]+) ticks/s').Groups[1].Value)
             $hash = [regex]::Match($texto, 'estado ([0-9a-f]{16})').Groups[1].Value
             $comp = [regex]::Match($texto, 'comportamento ([0-9a-f]{16})').Groups[1].Value
-            return @{ tps = $tps; hash = $hash; comp = $comp }
+            return @{ tps = $tps; hash = $hash; comp = $comp; texto = $texto }
           }
           # A main já entende --sensores-completos (V3.0.4+)? Então as duas
           # calculam só os sensores lidos e se compara normal × normal. Antes
@@ -129,7 +129,11 @@ jobs:
             for ($i = 1; $i -le $rodadas; $i++) {
               if ($i % 2 -eq 1) { $a = Medir $ref $c "ref$i"; $b = Medir $novo $c "novo$i" }
               else { $b = Medir $novo $c "novo$i"; $a = Medir $ref $c "ref$i" }
-              if (-not $r1) { $r1 = $a; $n1 = $b }
+              if (-not $r1) {
+                $r1 = $a; $n1 = $b
+                # Relatório completo da 1ª rodada (perfil por etapa, população final).
+                Write-Host "`n===== $($c.nome) · REFERÊNCIA =====`n$($a.texto)`n===== $($c.nome) · ALVO =====`n$($b.texto)"
+              }
               $refs += $a.tps; $novos += $b.tps; $ganhos += ($b.tps / $a.tps)
             }
             $u1 = Medir $novo $c 'novo-1thread' @('--threads','1')

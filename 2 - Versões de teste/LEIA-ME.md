@@ -40,6 +40,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 
 | Arquivo | O que validar | Data |
 | --- | --- | --- |
+| `V6 - Fitoplâncton e biomassa/V6.0.2/` | Colônias: filho nasce ligado à mãe, molas e coesão, fissão quando a ligação estica demais, colônias não se misturam, PF por colônia | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.1/` | Fito com energia e genoma de bits: engorda pela luz e se divide no limite, cor pelo genoma, vale conforme o tamanho, vida pelo gene | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.0/` | Livro-caixa de energia das células: de onde a energia vem e para onde vai, ROI, na Telemetria e no RESUMO.md das gravações | 28/11/2026 |
 | `V5 - Funções novas/V5.1.0/` | Sol contínuo: malha de luz, luz basal, intensidade, limiar, escala e pincel de luz | 22/11/2026 |
