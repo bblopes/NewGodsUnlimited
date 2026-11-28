@@ -693,6 +693,33 @@ impl FlatGrid {
     }
 }
 
+/// Resultado das forças de um fito (sem alocar): força somada, rupturas e
+/// ligações novas vistas pelo lado de menor id.
+#[derive(Clone, Copy, Default)]
+struct ColonyForce {
+    force: Vec2,
+    broken: [u32; PHYTOPLANKTON_MAX_LINKS],
+    broken_count: u8,
+    links: [u32; PHYTOPLANKTON_MAX_LINKS],
+    link_count: u8,
+}
+
+impl ColonyForce {
+    fn push_broken(&mut self, index: u32) {
+        if (self.broken_count as usize) < PHYTOPLANKTON_MAX_LINKS {
+            self.broken[self.broken_count as usize] = index;
+            self.broken_count += 1;
+        }
+    }
+
+    fn push_link(&mut self, index: u32) {
+        if (self.link_count as usize) < PHYTOPLANKTON_MAX_LINKS {
+            self.links[self.link_count as usize] = index;
+            self.link_count += 1;
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 struct PhytoScratch {
     grid: FlatGrid,
@@ -2997,21 +3024,22 @@ impl World {
             return;
         }
         let mut scratch = std::mem::take(&mut self.phyto_scratch);
-        scratch.grid.build(self.food.iter().map(|particle| particle.position), PHYTOPLANKTON_SPACING * 2.0);
-        scratch.force.clear();
-        scratch.force.resize(count, Vec2::ZERO);
-        scratch.broken.clear();
-        scratch.new_links.clear();
-        let reach = PHYTOPLANKTON_SPACING * 2.0;
-        for i in 0..count {
-            let a = self.food[i];
+        let reach = PHYTOPLANKTON_SPACING * 1.6;
+        scratch.grid.build(self.food.iter().map(|particle| particle.position), reach);
+        // Cada fito soma as próprias forças (o par é visto dos dois lados), em
+        // paralelo e sem escrever em nada compartilhado: o resultado não
+        // depende do número de threads. Rupturas e ligações novas são
+        // anotadas só pelo lado de menor id.
+        let food = &self.food;
+        let grid = &scratch.grid;
+        let world = &*self;
+        let results: Vec<ColonyForce> = map_indices(count, 1_024, 256, |i| {
+            let a = food[i];
+            let mut out = ColonyForce::default();
             let a_pin = a.channel_fractions()[2];
             for &link in a.linked_ids() {
-                if link <= a.id {
-                    continue;
-                }
-                let Some(j) = self.phytoplankton_index(link) else { continue };
-                let b = self.food[j];
+                let Some(j) = world.phytoplankton_index(link) else { continue };
+                let b = food[j];
                 let delta = b.position - a.position;
                 let distance = delta.length().max(0.01);
                 let stored = ((a.cohesion + b.cohesion) / PHYTOPLANKTON_COHESION_REFERENCE).min(1.5);
@@ -3022,32 +3050,30 @@ impl World {
                     * (1.0 + 0.8 * stored.min(1.0))
                     * (0.8 + 0.4 * pin / 3.0);
                 if distance > rupture {
-                    scratch.broken.push((i, j));
+                    if a.id < b.id {
+                        out.push_broken(j as u32);
+                    }
                     continue;
                 }
                 let pull = (stiffness * (distance - PHYTOPLANKTON_SPACING)).clamp(-1.5, 1.5);
-                let direction = delta / distance;
-                scratch.force[i] += direction * pull;
-                scratch.force[j] -= direction * pull;
+                out.force += delta / distance * pull;
             }
-            let food = &self.food;
-            let force = &mut scratch.force;
-            let new_links = &mut scratch.new_links;
-            scratch.grid.for_each_near(a.position, |j| {
-                if j <= i {
+            let reach_squared = reach * reach;
+            grid.for_each_near(a.position, |j| {
+                if j == i {
                     return;
                 }
                 let b = &food[j];
                 let delta = b.position - a.position;
-                let distance = delta.length();
-                if distance >= reach || distance < 1e-4 {
+                let distance_squared = delta.length_squared();
+                if distance_squared >= reach_squared || distance_squared < 1e-8 {
                     return;
                 }
-                let direction = delta / distance;
+                let distance = distance_squared.sqrt();
                 let push = if a.colony == b.colony {
                     let linked = a.is_linked_to(b.id);
-                    if distance < PHYTOPLANKTON_SPACING * 1.25 && !linked {
-                        new_links.push((i, j));
+                    if !linked && distance < PHYTOPLANKTON_SPACING * 1.25 && a.id < b.id {
+                        out.push_link(j as u32);
                     }
                     if distance < PHYTOPLANKTON_SPACING * 0.95 {
                         -(PHYTOPLANKTON_SPACING * 0.95 - distance) * 0.25
@@ -3056,14 +3082,24 @@ impl World {
                     } else {
                         0.0
                     }
-                } else if distance < PHYTOPLANKTON_SPACING * 1.6 {
-                    -(PHYTOPLANKTON_SPACING * 1.6 - distance) * 0.3
                 } else {
-                    0.0
+                    -(reach - distance) * 0.3
                 };
-                force[i] += direction * push;
-                force[j] -= direction * push;
+                out.force += delta / distance * push;
             });
+            out
+        });
+        scratch.force.clear();
+        scratch.broken.clear();
+        scratch.new_links.clear();
+        for (i, result) in results.iter().enumerate() {
+            scratch.force.push(result.force);
+            for &j in &result.broken[..result.broken_count as usize] {
+                scratch.broken.push((i, j as usize));
+            }
+            for &j in &result.links[..result.link_count as usize] {
+                scratch.new_links.push((i, j as usize));
+            }
         }
         if !scratch.broken.is_empty() {
             self.colony_dirty = true;
