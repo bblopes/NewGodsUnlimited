@@ -205,6 +205,7 @@ const PHYTOPLANKTON_SPRING: f32 = 0.035;
 const PHYTOPLANKTON_RUPTURE: f32 = 1.6;
 const PHYTOPLANKTON_COHESION_REFERENCE: f32 = 20.0;
 const PHYTOPLANKTON_COHESION_DECAY: f32 = 1.0 / 1_500.0;
+const COLONY_REFRESH_TICKS: u64 = 32;
 const CELL_FLOW_COUPLING: f32 = 1.0;
 /// Vantagem geométrica mínima para uma célula conseguir fagocitar outra.
 const PHAGOCYTOSIS_MIN_RADIUS_RATIO: f32 = 1.10;
@@ -553,6 +554,8 @@ pub struct Phytoplankton {
     /// Vaga densa da colônia (só para somar o PF por colônia; não vai no
     /// checkpoint e é refeita quando as colônias mudam).
     slot: u32,
+    /// Empurrão das molas neste tick, aplicado junto com a corrente.
+    push: Vec2,
 }
 
 impl Phytoplankton {
@@ -572,6 +575,7 @@ impl Phytoplankton {
             links: [0; PHYTOPLANKTON_MAX_LINKS],
             link_count: 0,
             slot: 0,
+            push: Vec2::ZERO,
         }
     }
 
@@ -977,6 +981,8 @@ pub struct World {
     next_colony_id: u32,
     /// V6.0.2: algo pode ter partido uma colônia; refazer na limpeza.
     colony_dirty: bool,
+    /// V6.0.2: há fito sem colônia de verdade (id novo); refazer já.
+    colony_relabel_now: bool,
     /// V6.0.2: número de vagas densas de colônia (para o PF).
     colony_slots: u32,
     /// V6.0.2: memória reaproveitada entre ticks (não vai no checkpoint).
@@ -1058,6 +1064,7 @@ impl World {
             next_phyto_id: 0,
             next_colony_id: 0,
             colony_dirty: true,
+            colony_relabel_now: true,
             colony_slots: 0,
             phyto_scratch: PhytoScratch::default(),
             energy_capacity: MAX_ENERGY,
@@ -1308,7 +1315,8 @@ impl World {
             let previous_position = particle.position;
             // V6.0.1: fito gordo (perto de se dividir) anda um pouco mais devagar.
             let coupling = FOOD_FLOW_COUPLING / (1.0 + 0.5 * particle.fullness(stock_limit));
-            particle.position += flow.sample_with_map(particle.position, Some(map)) * coupling;
+            particle.position += flow.sample_with_map(particle.position, Some(map)) * coupling + particle.push;
+            particle.push = Vec2::ZERO;
             particle.position.x = particle
                 .position
                 .x
@@ -1488,8 +1496,11 @@ impl World {
             .map(|(winner, expired)| winner.is_none() && !expired);
         self.food.retain(|_| keep.next().unwrap_or(false));
         // V6.0.2: ligações com quem morreu somem; grupos separados viram
-        // colônias novas (fissão).
-        self.update_phytoplankton_colonies();
+        // colônias novas (fissão). Refeito a cada 32 ticks: partir uma colônia
+        // é lento, e refazer todo tick custava caro.
+        if self.tick % COLONY_REFRESH_TICKS == 0 || self.colony_relabel_now {
+            self.update_phytoplankton_colonies();
+        }
         observer.end(TickPhase::FoodCleanup);
 
         // ── Etapa 13: dividir células aptas e criar descendentes ─────────
@@ -2110,6 +2121,7 @@ impl World {
             next_phyto_id: 0,
             next_colony_id: 0,
             colony_dirty: true,
+            colony_relabel_now: true,
             colony_slots: 0,
             phyto_scratch: PhytoScratch::default(),
             energy_capacity,
@@ -2960,6 +2972,7 @@ impl World {
                 particle.link_count = 0;
                 particle.links = [0; PHYTOPLANKTON_MAX_LINKS];
                 self.colony_dirty = true;
+                self.colony_relabel_now = true;
             }
         }
     }
@@ -3071,17 +3084,9 @@ impl World {
                 self.food[j].add_link(a);
             }
         }
-        let clearance = self.pheromones.wall_clearance();
-        let map = &self.map;
+        // O empurrão é aplicado junto com a corrente (uma checagem de parede só).
         for (particle, &push) in self.food.iter_mut().zip(&scratch.force) {
-            if push == Vec2::ZERO {
-                continue;
-            }
-            let previous = particle.position;
-            let mut position = previous + push;
-            position.x = position.x.clamp(FOOD_RADIUS, WORLD_WIDTH - FOOD_RADIUS);
-            position.y = position.y.clamp(FOOD_RADIUS, WORLD_HEIGHT - FOOD_RADIUS);
-            particle.position = map.constrain_to_walls_fast(position, previous, FOOD_RADIUS, clearance);
+            particle.push = push;
         }
         self.phyto_scratch = scratch;
     }
@@ -3096,6 +3101,7 @@ impl World {
         if !self.colony_dirty || count == 0 {
             return;
         }
+        self.colony_relabel_now = false;
         self.colony_dirty = false;
         for i in 0..count {
             let mut particle = self.food[i];
@@ -3178,7 +3184,9 @@ impl World {
     /// V6.0.2: uma fonte de PF por colônia, no centro dela, com a força de
     /// todos os fitos dela. As vagas densas evitam tabela de espalhamento.
     fn phytoplankton_colony_sources(&mut self) -> Vec<(Vec2, f32)> {
-        self.update_phytoplankton_colonies();
+        if self.colony_relabel_now || self.colony_slots == 0 {
+            self.update_phytoplankton_colonies();
+        }
         let slots = self.colony_slots as usize;
         let mut sums = std::mem::take(&mut self.phyto_scratch.sums);
         sums.clear();
@@ -4842,6 +4850,15 @@ mod tests {
         assert_eq!(mutate_phytoplankton_genome(0x1234_5678, 0.0, &mut state), 0x1234_5678);
     }
 
+    /// Molas de um tick, aplicadas direto (no tick elas vão junto com a corrente).
+    fn settle(world: &mut World) {
+        world.apply_phytoplankton_colony_forces();
+        for particle in &mut world.food {
+            particle.position += particle.push;
+            particle.push = Vec2::ZERO;
+        }
+    }
+
     fn linked_pair(world: &mut World, distance: f32, colonies: (u32, u32), linked: bool) {
         let mut a = Phytoplankton::new(vec2(3_000.0, 3_000.0), 0);
         let mut b = Phytoplankton::new(vec2(3_000.0 + distance, 3_000.0), 0);
@@ -4863,7 +4880,7 @@ mod tests {
         let mut world = World::new_with_map(90, 0, MapDefinition::empty());
         linked_pair(&mut world, PHYTOPLANKTON_SPACING * 1.4, (1, 1), true);
         for _ in 0..400 {
-            world.apply_phytoplankton_colony_forces();
+            settle(&mut world);
         }
         let distance = world.food[0].position.distance(world.food[1].position);
         assert!((distance - PHYTOPLANKTON_SPACING).abs() < 2.0, "distância {distance}");
@@ -4885,7 +4902,7 @@ mod tests {
         let mut world = World::new_with_map(92, 0, MapDefinition::empty());
         linked_pair(&mut world, PHYTOPLANKTON_SPACING * 0.9, (1, 2), false);
         for _ in 0..50 {
-            world.apply_phytoplankton_colony_forces();
+            settle(&mut world);
         }
         assert!(!world.food[0].is_linked_to(2));
         assert!(world.food[0].position.distance(world.food[1].position) > PHYTOPLANKTON_SPACING);
