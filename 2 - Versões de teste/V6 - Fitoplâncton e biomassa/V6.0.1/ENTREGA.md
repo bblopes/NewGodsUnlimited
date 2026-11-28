@@ -39,7 +39,25 @@ passa a ser o teto do gene. Runs salvas antes da V6.0.1 carregam com o fito
 neutro (4 bits em cada gene).
 
 ## Medição
-*(preenchida com o CI desta entrega)*
+**V6.0.0 (main) × V6.0.1** (5 rodadas alternadas, mesma máquina, mediana):
+
+| Caso | Ganho | Faixa | Estado igual | Comportamento igual |
+|---|---:|---|---|---|
+| Realista (100 células) | 0,98× | 0,69–1,18× | não (regra nova) | não (regra nova) |
+| Estresse (300 células) | 1,02× | 0,92–1,52× | não (regra nova) | não (regra nova) |
+| Sessão (100 células) | **0,62×** | 0,35–0,65× | não (regra nova) | não (regra nova) |
+| Sessão (200 células) | **0,59×** | 0,57–0,61× | não (regra nova) | não (regra nova) |
+
+**Resultado honesto:** o hash muda de propósito, porque a reprodução do fito
+é outra. Realista e estresse ficam iguais. A **sessão ficou ~40% mais lenta**:
+com a divisão pelo estoque, o fito ocupa o espaço com sol de forma mais
+regular, e a evolução favorece quem põe mais energia no estoque (membrana e
+coesão ainda não servem para nada). O resultado é mais fitoplâncton vivo, e
+o PF dele é o que mais pesa no tick. Isso se corrige de dois jeitos: pela
+regra (as colônias da V6.0.2/V6.0.3 dão valor à membrana e à coesão) e pela
+otimização (PF por colônia, na V6.2). Os 74 testes passam, 3 deles novos:
+divisão no limite com herança do genoma, genes e vida, e checkpoint com
+estoque e genoma.
 
 ## Como testar
 1. Abrir a V6.0.1 e começar uma sessão. O fito aparece colorido e com
