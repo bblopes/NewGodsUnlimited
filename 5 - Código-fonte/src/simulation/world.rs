@@ -176,6 +176,15 @@ pub const DEFAULT_PHYTOPLANKTON_REPRODUCTION_PER_TICK: f32 = 0.002;
 /// a cada tick. O limite de densidade local continua evitando crescimento
 /// sem controle.
 pub const MAX_PHYTOPLANKTON_REPRODUCTION_PER_TICK: f32 = 0.02;
+/// V6.0.1: energia que um fito gera por tick em luz plena ("geração no sol").
+/// Com o limite de 92 e metade da energia no estoque, ele se divide a cada
+/// ~2.500 ticks no sol, o mesmo ritmo da taxa 0,0004 de antes.
+pub const DEFAULT_PHYTOPLANKTON_GENERATION: f32 = 0.074;
+pub const MAX_PHYTOPLANKTON_GENERATION: f32 = 0.3;
+/// Estoque em que o fito se divide (o dobro da área).
+pub const DEFAULT_PHYTOPLANKTON_STOCK_LIMIT: f32 = 92.0;
+/// Chance de cada bit do genoma do fito virar no nascimento.
+pub const DEFAULT_PHYTOPLANKTON_BIT_FLIP: f32 = 0.02;
 /// A luz prolonga a vida, mas não congela o envelhecimento. A intensidade
 /// contínua futura poderá interpolar este bônus entre 1× e este valor.
 pub const SUNLIT_PHYTOPLANKTON_LIFESPAN_MULTIPLIER: f32 = 1.5;
@@ -442,6 +451,8 @@ enum CheckpointFormat {
     /// V19 (até a V4): 56 slots, antes do sensor de idade relativa no slot
     /// 26. Internos e motores são deslocados em +1 ao carregar.
     PreAgeSensor,
+    /// V20 (V5.0.0 a V6.0.0): fitoplâncton sem estoque de energia nem genoma.
+    PrePhytoEnergy,
     Current,
 }
 
@@ -507,6 +518,72 @@ impl SunSettings {
 pub struct Phytoplankton {
     pub position: Vec2,
     pub age_ticks: u32,
+    /// Energia guardada no canal Estoque (V6.0.1). Ao chegar no limite do
+    /// fito (o dobro da área), ele se divide e cada metade fica com metade.
+    pub stock: f32,
+    /// Genoma de 4 genes de 8 bits: byte 0 = Estoque, 1 = Membrana,
+    /// 2 = Coesão, 3 = Longevidade. A intensidade de cada gene é a soma dos
+    /// bits ligados. Membrana e coesão só passam a ter efeito com as colônias.
+    pub genome: u32,
+}
+
+impl Phytoplankton {
+    /// Genoma "neutro" (4 bits ligados em cada gene): usado ao carregar runs
+    /// anteriores à V6.0.1.
+    pub const NEUTRAL_GENOME: u32 = 0x0F0F_0F0F;
+
+    pub fn new(position: Vec2, age_ticks: u32) -> Self {
+        Self { position, age_ticks, stock: 0.0, genome: Self::NEUTRAL_GENOME }
+    }
+
+    /// Intensidade do gene `index` (0..=3), entre ~0,06 e ~0,94.
+    #[inline]
+    pub fn gene(&self, index: u32) -> f32 {
+        (((self.genome >> (index * 8)) & 0xFF).count_ones() as f32 + 0.5) / 9.0
+    }
+
+    /// Fração da energia gerada que vai para Estoque, Membrana e Coesão.
+    #[inline]
+    pub fn channel_fractions(&self) -> [f32; 3] {
+        let stock = self.gene(0);
+        let membrane = self.gene(1);
+        let cohesion = self.gene(2);
+        let total = stock + membrane + cohesion;
+        [stock / total, membrane / total, cohesion / total]
+    }
+
+    /// Fração da vida máxima dada pelo gene de longevidade (0,4 a 1,0).
+    #[inline]
+    pub fn lifespan_factor(&self) -> f32 {
+        0.4 + 0.6 * ((self.genome >> 24) & 0xFF).count_ones() as f32 / 8.0
+    }
+
+    /// Tamanho relativo pelo estoque: a área dobra ao chegar no limite.
+    #[inline]
+    pub fn fullness(&self, stock_limit: f32) -> f32 {
+        (self.stock / stock_limit.max(1.0)).clamp(0.0, 1.0)
+    }
+}
+
+/// Genoma aleatório de fito (cada bit com 50%).
+fn random_phytoplankton_genome(random_state: &mut u64) -> u32 {
+    let low = (next_random_unit_from(random_state) * 65_536.0) as u32 & 0xFFFF;
+    let high = (next_random_unit_from(random_state) * 65_536.0) as u32 & 0xFFFF;
+    low | (high << 16)
+}
+
+/// Filho herda o genoma; cada bit tem `flip` de chance de virar.
+fn mutate_phytoplankton_genome(genome: u32, flip: f32, random_state: &mut u64) -> u32 {
+    let mut child = genome;
+    if flip <= 0.0 {
+        return child;
+    }
+    for bit in 0..32 {
+        if next_random_unit_from(random_state) < flip {
+            child ^= 1 << bit;
+        }
+    }
+    child
 }
 
 /// Corpo físico da célula e os seus estados de decisão.
@@ -752,6 +829,10 @@ pub struct World {
     /// Probabilidade configurável de uma partícula iluminada se duplicar em
     /// um tick. Fica no mundo porque é uma regra física viva, não apenas UI.
     pub phytoplankton_reproduction_rate: f32,
+    /// V6.0.1: estoque em que o fito se divide. Não vai no checkpoint.
+    pub phytoplankton_stock_limit: f32,
+    /// V6.0.1: chance de flip por bit no genoma do fito. Não vai no checkpoint.
+    pub phytoplankton_bit_flip: f32,
     pub energy_capacity: f32,
     pub food: Vec<Phytoplankton>,
     pub organisms: Vec<Organism>,
@@ -823,7 +904,9 @@ impl World {
             sun: SunSettings::default(),
             light_table: LightTable::default(),
             reproduction_minimum: MAX_ENERGY,
-            phytoplankton_reproduction_rate: DEFAULT_PHYTOPLANKTON_REPRODUCTION_PER_TICK,
+            phytoplankton_reproduction_rate: DEFAULT_PHYTOPLANKTON_GENERATION,
+            phytoplankton_stock_limit: DEFAULT_PHYTOPLANKTON_STOCK_LIMIT,
+            phytoplankton_bit_flip: DEFAULT_PHYTOPLANKTON_BIT_FLIP,
             energy_capacity: MAX_ENERGY,
             food: Vec::new(),
             organisms: Vec::new(),
@@ -1064,10 +1147,12 @@ impl World {
         let map = &self.map;
         let light_table = &self.light_table;
         let clearance = self.pheromones.wall_clearance();
+        let stock_limit = self.phytoplankton_stock_limit;
         let mut food_expired: Vec<bool> = map_mut(&mut self.food, 2_048, 1_024, |particle| {
             let previous_position = particle.position;
-            particle.position +=
-                flow.sample_with_map(particle.position, Some(map)) * FOOD_FLOW_COUPLING;
+            // V6.0.1: fito gordo (perto de se dividir) anda um pouco mais devagar.
+            let coupling = FOOD_FLOW_COUPLING / (1.0 + 0.5 * particle.fullness(stock_limit));
+            particle.position += flow.sample_with_map(particle.position, Some(map)) * coupling;
             particle.position.x = particle
                 .position
                 .x
@@ -1211,13 +1296,18 @@ impl World {
             })
         };
 
-        for index in winners.iter().flatten() {
+        // V6.0.1: o fito vale conforme o tamanho: de metade (recém-dividido)
+        // ao valor cheio da comida (pronto para se dividir).
+        let stock_limit = self.phytoplankton_stock_limit;
+        for (food_index, winner) in winners.iter().enumerate() {
+            let Some(index) = winner else { continue };
+            let value = food_energy * (0.5 + 0.5 * self.food[food_index].fullness(stock_limit));
             let organism = &mut self.organisms[*index];
             let before = organism.energy;
-            organism.energy = (organism.energy + food_energy).min(reproduction_limit);
+            organism.energy = (organism.energy + value).min(reproduction_limit);
             let gained = organism.energy as f64 - before as f64;
             self.ledger.food += gained;
-            self.ledger.food_cap_loss += food_energy as f64 - gained;
+            self.ledger.food_cap_loss += value as f64 - gained;
         }
         self.clamp_organisms_to_physical_bounds();
         observer.end(TickPhase::Feeding);
@@ -1280,6 +1370,8 @@ impl World {
             write_f32(writer, food.position.x)?;
             write_f32(writer, food.position.y)?;
             write_u32(writer, food.age_ticks)?;
+            write_f32(writer, food.stock)?;
+            write_u32(writer, food.genome)?;
         }
         write_u32(writer, self.organisms.len() as u32)?;
         for organism in &self.organisms {
@@ -1354,6 +1446,11 @@ impl World {
 
     /// Restaura a V19 (56 slots, até a V4) e abre o slot 26 do sensor de
     /// idade, deslocando internos e motores em +1 sem mudar a fiação efetiva.
+    pub fn read_checkpoint_pre_phyto_energy(reader: &mut impl Read) -> io::Result<Self> {
+        Self::read_checkpoint_with_format(reader, CheckpointFormat::PrePhytoEnergy)
+    }
+
+    /// Restaura a V19 (56 slots, até a V4).
     pub fn read_checkpoint_pre_age_sensor(reader: &mut impl Read) -> io::Result<Self> {
         Self::read_checkpoint_with_format(reader, CheckpointFormat::PreAgeSensor)
     }
@@ -1444,6 +1541,7 @@ impl World {
             | CheckpointFormat::PreNeuralNodeActivity
             | CheckpointFormat::PreFoodPheromone
             | CheckpointFormat::PreAgeSensor
+            | CheckpointFormat::PrePhytoEnergy
             | CheckpointFormat::Current => (
                 read_u64(reader)?,
                 read_u64(reader)?,
@@ -1475,6 +1573,7 @@ impl World {
                 | CheckpointFormat::PreNeuralNodeActivity
                 | CheckpointFormat::PreFoodPheromone
                 | CheckpointFormat::PreAgeSensor
+                | CheckpointFormat::PrePhytoEnergy
                 | CheckpointFormat::Current
         ) {
             read_f32(reader)?
@@ -1490,6 +1589,7 @@ impl World {
                 | CheckpointFormat::PreNeuralNodeActivity
                 | CheckpointFormat::PreFoodPheromone
                 | CheckpointFormat::PreAgeSensor
+                | CheckpointFormat::PrePhytoEnergy
                 | CheckpointFormat::Current
         ) {
             MapDefinition::read_from(reader)?
@@ -1524,6 +1624,7 @@ impl World {
                             | CheckpointFormat::PreNeuralNodeActivity
                             | CheckpointFormat::PreFoodPheromone
                             | CheckpointFormat::PreAgeSensor
+                            | CheckpointFormat::PrePhytoEnergy
                             | CheckpointFormat::Current
                     ) {
                         1.0
@@ -1531,7 +1632,14 @@ impl World {
                         2.0
                     },
                 age_ticks: read_u32(reader)?,
+                stock: 0.0,
+                genome: Phytoplankton::NEUTRAL_GENOME,
             });
+            if checkpoint_format == CheckpointFormat::Current {
+                let particle = food.last_mut().expect("acabou de entrar");
+                particle.stock = read_f32(reader)?;
+                particle.genome = read_u32(reader)?;
+            }
         }
         let organism_count = read_count(reader, 1_000_000)?;
         let mut organisms = Vec::with_capacity(organism_count);
@@ -1547,6 +1655,7 @@ impl World {
                         | CheckpointFormat::PreNeuralNodeActivity
                         | CheckpointFormat::PreFoodPheromone
                         | CheckpointFormat::PreAgeSensor
+                        | CheckpointFormat::PrePhytoEnergy
                         | CheckpointFormat::Current
                 ) {
                     1.0
@@ -1563,6 +1672,7 @@ impl World {
                     | CheckpointFormat::PreNeuralNodeActivity
                     | CheckpointFormat::PreFoodPheromone
                     | CheckpointFormat::PreAgeSensor
+                    | CheckpointFormat::PrePhytoEnergy
                     | CheckpointFormat::Current
             ) {
                 LongevityGene::from_allele(read_u16(reader)?)
@@ -1585,6 +1695,7 @@ impl World {
                     | CheckpointFormat::PreNeuralNodeActivity
                     | CheckpointFormat::PreFoodPheromone
                     | CheckpointFormat::PreAgeSensor
+                    | CheckpointFormat::PrePhytoEnergy
                     | CheckpointFormat::Current
             ) {
                 vec2(read_f32(reader)?, read_f32(reader)?)
@@ -1610,6 +1721,7 @@ impl World {
                         | CheckpointFormat::PreNeuralNodeActivity
                         | CheckpointFormat::PreFoodPheromone
                         | CheckpointFormat::PreAgeSensor
+                        | CheckpointFormat::PrePhytoEnergy
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -1627,6 +1739,7 @@ impl World {
                         | CheckpointFormat::PreNeuralNodeActivity
                         | CheckpointFormat::PreFoodPheromone
                         | CheckpointFormat::PreAgeSensor
+                        | CheckpointFormat::PrePhytoEnergy
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -1644,6 +1757,7 @@ impl World {
                         | CheckpointFormat::PreNeuralNodeActivity
                         | CheckpointFormat::PreFoodPheromone
                         | CheckpointFormat::PreAgeSensor
+                        | CheckpointFormat::PrePhytoEnergy
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -1661,6 +1775,7 @@ impl World {
                         | CheckpointFormat::PreNeuralNodeActivity
                         | CheckpointFormat::PreFoodPheromone
                         | CheckpointFormat::PreAgeSensor
+                        | CheckpointFormat::PrePhytoEnergy
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -1678,6 +1793,7 @@ impl World {
                         | CheckpointFormat::PreNeuralNodeActivity
                         | CheckpointFormat::PreFoodPheromone
                         | CheckpointFormat::PreAgeSensor
+                        | CheckpointFormat::PrePhytoEnergy
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -1693,6 +1809,7 @@ impl World {
                         | CheckpointFormat::PreNeuralNodeActivity
                         | CheckpointFormat::PreFoodPheromone
                         | CheckpointFormat::PreAgeSensor
+                        | CheckpointFormat::PrePhytoEnergy
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -1707,7 +1824,7 @@ impl World {
                 Genome::from_legacy_v1_bytes(bits)
             } else if matches!(
                 checkpoint_format,
-                CheckpointFormat::Current | CheckpointFormat::PreAgeSensor
+                CheckpointFormat::Current | CheckpointFormat::PrePhytoEnergy | CheckpointFormat::PreAgeSensor
             ) {
                 let mut bits = [0u8; crate::simulation::genome::GENOME_BYTES];
                 reader.read_exact(&mut bits)?;
@@ -1740,7 +1857,7 @@ impl World {
             };
             // Todo formato anterior à V5.0.0 usa a topologia de 56 slots: o
             // sensor de idade abre o slot 26 e desloca internos e motores.
-            let genome = if checkpoint_format == CheckpointFormat::Current {
+            let genome = if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PrePhytoEnergy) {
                 genome
             } else {
                 genome.with_age_sensor_slot()
@@ -1786,7 +1903,9 @@ impl World {
             sun: SunSettings::default(),
             light_table: LightTable::default(),
             reproduction_minimum: MAX_ENERGY,
-            phytoplankton_reproduction_rate: DEFAULT_PHYTOPLANKTON_REPRODUCTION_PER_TICK,
+            phytoplankton_reproduction_rate: DEFAULT_PHYTOPLANKTON_GENERATION,
+            phytoplankton_stock_limit: DEFAULT_PHYTOPLANKTON_STOCK_LIMIT,
+            phytoplankton_bit_flip: DEFAULT_PHYTOPLANKTON_BIT_FLIP,
             energy_capacity,
             food,
             organisms,
@@ -1815,9 +1934,15 @@ impl World {
     }
 
     /// Atualiza a regra de reprodução do fitoplâncton sem reiniciar o mundo.
+    /// V6.0.1: a "taxa" passou a ser a energia gerada por tick em luz plena
+    /// (geração no sol). O fito se divide quando o estoque chega no limite.
     pub fn set_phytoplankton_reproduction_rate(&mut self, rate: f32) {
-        self.phytoplankton_reproduction_rate =
-            rate.clamp(0.0, MAX_PHYTOPLANKTON_REPRODUCTION_PER_TICK);
+        self.phytoplankton_reproduction_rate = rate.clamp(0.0, MAX_PHYTOPLANKTON_GENERATION);
+    }
+
+    pub fn set_phytoplankton_genetics(&mut self, stock_limit: f32, bit_flip: f32) {
+        self.phytoplankton_stock_limit = stock_limit.clamp(10.0, 1_000.0);
+        self.phytoplankton_bit_flip = bit_flip.clamp(0.0, 0.5);
     }
 
     pub fn energy_distribution(&self, bucket_count: usize) -> (Vec<usize>, f32) {
@@ -2585,10 +2710,9 @@ impl World {
         let position = self
             .map
             .random_free_point(|| next_random_unit_from(random_state), FOOD_RADIUS);
-        self.food.push(Phytoplankton {
-            position,
-            age_ticks: 0,
-        });
+        let genome = random_phytoplankton_genome(random_state);
+        let stock = next_random_unit_from(random_state) * self.phytoplankton_stock_limit * 0.5;
+        self.food.push(Phytoplankton { position, age_ticks: 0, stock, genome });
         true
     }
 
@@ -2614,13 +2738,24 @@ impl World {
 
         let initial_count = self.food.len();
         let mut births = Vec::new();
+        let stock_limit = self.phytoplankton_stock_limit.max(1.0);
+        let bit_flip = self.phytoplankton_bit_flip;
         for index in 0..initial_count {
             let parent_position = self.food[index].position;
-            // Tabela: `taxa × luz`, negativo onde a luz não deixa (V5.1.3).
-            let chance = light_table.chance(map, parent_position);
-            if chance < 0.0 || next_random_unit_from(random_state) >= chance {
+            // V6.0.1: a tabela guarda `geração × luz` (negativo onde a luz não
+            // deixa). O fito guarda a parte do Estoque; ao chegar no limite,
+            // tenta se dividir. Membrana e coesão ainda não têm efeito.
+            let generation = light_table.chance(map, parent_position);
+            if generation <= 0.0 {
                 continue;
             }
+            let parent = &mut self.food[index];
+            parent.stock += parent.channel_fractions()[0] * generation;
+            if parent.stock < stock_limit {
+                continue;
+            }
+            parent.stock = stock_limit;
+            let parent_genome = parent.genome;
             let angle = next_random_unit_from(random_state) * std::f32::consts::TAU;
             let distance =
                 PHYTOPLANKTON_REPRODUCTION_RADIUS * (0.35 + next_random_unit_from(random_state) * 0.65);
@@ -2637,9 +2772,13 @@ impl World {
                 continue;
             }
             *density.entry(cell).or_default() += 1;
+            let half = self.food[index].stock * 0.5;
+            self.food[index].stock = half;
             births.push(Phytoplankton {
                 position,
                 age_ticks: 0,
+                stock: half,
+                genome: mutate_phytoplankton_genome(parent_genome, bit_flip, random_state),
             });
         }
         self.food.extend(births);
@@ -2833,7 +2972,7 @@ fn read_sensors(
 ) -> io::Result<SensorInput> {
     if matches!(
         checkpoint_format,
-        CheckpointFormat::Current | CheckpointFormat::PreAgeSensor
+        CheckpointFormat::Current | CheckpointFormat::PrePhytoEnergy | CheckpointFormat::PreAgeSensor
     ) {
         return Ok(SensorInput {
             vision_left: read_f32(reader)?,
@@ -2862,7 +3001,7 @@ fn read_sensors(
             food_pheromone_intensity: read_f32(reader)?,
             food_pheromone_gradient_x: read_f32(reader)?,
             food_pheromone_gradient_y: read_f32(reader)?,
-            age: if checkpoint_format == CheckpointFormat::Current {
+            age: if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PrePhytoEnergy) {
                 read_f32(reader)?
             } else {
                 0.0
@@ -3136,14 +3275,15 @@ impl LightTable {
 
     #[inline]
     fn expired(&self, map: &MapDefinition, particle: &Phytoplankton) -> bool {
-        if particle.age_ticks < self.min_lifetime {
+        // O gene de longevidade dá de 40% a 100% da vida da casa.
+        if particle.age_ticks < self.min_lifetime * 2 / 5 {
             return false;
         }
         let lifetime = match map.cell_index(particle.position) {
             Some(index) => self.lifetime[index],
             None => self.outside_lifetime,
         };
-        particle.age_ticks >= lifetime
+        particle.age_ticks as f32 >= lifetime as f32 * particle.lifespan_factor()
     }
 
     /// `taxa × luz` no ponto, ou negativo se a luz não deixa multiplicar.
@@ -3169,7 +3309,7 @@ fn phytoplankton_expired(
     let sunlight = sun.light(map, particle.position);
     let lifespan_multiplier = 1.0 + (SUNLIT_PHYTOPLANKTON_LIFESPAN_MULTIPLIER - 1.0) * sunlight;
     let lifetime = (lifetime_ticks as f32 * lifespan_multiplier).ceil() as u32;
-    particle.age_ticks >= lifetime
+    particle.age_ticks as f32 >= lifetime as f32 * particle.lifespan_factor()
 }
 
 fn phytoplankton_density_cell(position: Vec2) -> (i32, i32) {
@@ -3596,13 +3736,13 @@ mod tests {
         let mut start = World::new(85, 600);
         // Fitoplâncton suficiente para os caminhos paralelos do alimento.
         for index in 0..6_000 {
-            start.food.push(Phytoplankton {
-                position: vec2(
+            start.food.push(Phytoplankton::new(
+                vec2(
                     40.0 + (index as f32 * 0.618_034).fract() * (WORLD_WIDTH - 80.0),
                     40.0 + (index as f32 * 0.414_214).fract() * (WORLD_HEIGHT - 80.0),
                 ),
-                age_ticks: 0,
-            });
+                0,
+            ));
         }
         let flow = FlowField::new(85);
         let run = |threads: usize| {
@@ -3818,7 +3958,7 @@ mod tests {
                     let x = ((seed >> 33) as f32 / (1u64 << 31) as f32) * (WORLD_WIDTH + 400.0) - 200.0;
                     let y = ((seed >> 11 & 0xFFFF_FFFF) as f32 / (1u64 << 32) as f32) * (WORLD_HEIGHT + 400.0) - 200.0;
                     let position = vec2(x, y);
-                    let particle = Phytoplankton { position, age_ticks: step % 3_000 };
+                    let particle = Phytoplankton::new(position, step % 3_000);
                     assert_eq!(
                         table.expired(&map, &particle),
                         phytoplankton_expired(&particle, &map, &sun, lifetime_ticks)
@@ -4045,14 +4185,8 @@ mod tests {
         ]);
         let mut world = World::new_with_map(79, 0, map);
         world.food = vec![
-            Phytoplankton {
-                position: vec2(1_000.0, 1_000.0),
-                age_ticks: 0,
-            },
-            Phytoplankton {
-                position: vec2(6_000.0, 1_000.0),
-                age_ticks: 0,
-            },
+            Phytoplankton::new(vec2(1_000.0, 1_000.0), 0),
+            Phytoplankton::new(vec2(6_000.0, 1_000.0), 0),
         ];
 
         world.tick(
@@ -4094,12 +4228,10 @@ mod tests {
             vec2(0.0, WORLD_HEIGHT),
         ]);
         let mut world = World::new_with_map(80, 0, map);
-        world.food = vec![Phytoplankton {
-            position: vec2(1_000.0, 1_000.0),
-            age_ticks: 0,
-        }];
+        world.food = vec![Phytoplankton::new(vec2(1_000.0, 1_000.0), 0)];
 
-        for _ in 0..600 {
+        // V6.0.1: o fito engorda pela luz e se divide no limite do estoque.
+        for _ in 0..12_000 {
             world.reproduce_sunlit_phytoplankton();
         }
 
@@ -4122,10 +4254,7 @@ mod tests {
             vec2(0.0, WORLD_HEIGHT),
         ]);
         let mut world = World::new_with_map(81, 0, map);
-        world.food = vec![Phytoplankton {
-            position: vec2(1_000.0, 1_000.0),
-            age_ticks: 0,
-        }];
+        world.food = vec![Phytoplankton::new(vec2(1_000.0, 1_000.0), 0)];
         world.set_phytoplankton_reproduction_rate(0.0);
 
         for _ in 0..600 {
@@ -4133,6 +4262,60 @@ mod tests {
         }
 
         assert_eq!(world.food.len(), 1);
+    }
+
+    #[test]
+    fn phytoplankton_divides_at_the_stock_limit_and_children_inherit_the_genome() {
+        let mut map = MapDefinition::empty();
+        map.set_sunlight_polygon(&[
+            Vec2::ZERO,
+            vec2(WORLD_WIDTH, 0.0),
+            vec2(WORLD_WIDTH, WORLD_HEIGHT),
+            vec2(0.0, WORLD_HEIGHT),
+        ]);
+        let mut world = World::new_with_map(82, 0, map);
+        world.set_phytoplankton_genetics(DEFAULT_PHYTOPLANKTON_STOCK_LIMIT, 0.0);
+        let mut parent = Phytoplankton::new(vec2(1_000.0, 1_000.0), 0);
+        parent.genome = 0x00_00_00_FF; // só estoque
+        parent.stock = DEFAULT_PHYTOPLANKTON_STOCK_LIMIT - 0.001;
+        world.food = vec![parent];
+        let mut ticks = 0;
+        while world.food.len() == 1 && ticks < 50 {
+            world.reproduce_sunlit_phytoplankton();
+            ticks += 1;
+        }
+        assert_eq!(world.food.len(), 2);
+        assert_eq!(world.food[1].genome, parent.genome, "sem flip, o filho é igual");
+        let total = world.food[0].stock + world.food[1].stock;
+        assert!((total - DEFAULT_PHYTOPLANKTON_STOCK_LIMIT).abs() < 1e-3);
+        assert!((world.food[0].stock - world.food[1].stock).abs() < 1e-6);
+    }
+
+    #[test]
+    fn phytoplankton_genes_split_the_energy_and_set_the_lifespan() {
+        let mut particle = Phytoplankton::new(Vec2::ZERO, 0);
+        let [stock, membrane, cohesion] = particle.channel_fractions();
+        assert!((stock - membrane).abs() < 1e-6 && (membrane - cohesion).abs() < 1e-6);
+        particle.genome = 0xFF_00_00_FF;
+        assert!(particle.channel_fractions()[0] > 0.8);
+        assert_eq!(particle.lifespan_factor(), 1.0);
+        particle.genome = 0x00_00_00_00;
+        assert!((particle.lifespan_factor() - 0.4).abs() < 1e-6);
+        let mut state = 7_u64;
+        let flipped = mutate_phytoplankton_genome(0, 1.0, &mut state);
+        assert_eq!(flipped, u32::MAX);
+        assert_eq!(mutate_phytoplankton_genome(0x1234_5678, 0.0, &mut state), 0x1234_5678);
+    }
+
+    #[test]
+    fn checkpoint_keeps_phytoplankton_stock_and_genome() {
+        let mut world = World::new(83, 2);
+        world.food = vec![Phytoplankton { position: vec2(500.0, 500.0), age_ticks: 3, stock: 41.5, genome: 0xDEAD_BEEF }];
+        let mut bytes = Vec::new();
+        world.write_checkpoint(&mut bytes).unwrap();
+        let restored = World::read_checkpoint(&mut bytes.as_slice()).unwrap();
+        assert_eq!(restored.food[0].genome, 0xDEAD_BEEF);
+        assert_eq!(restored.food[0].stock, 41.5);
     }
 
     #[test]

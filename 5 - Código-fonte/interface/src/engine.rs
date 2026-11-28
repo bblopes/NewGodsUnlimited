@@ -28,8 +28,10 @@ use new_gods_unlimited::simulation::genome::{
 };
 use new_gods_unlimited::simulation::pheromone::{PheromoneDisplay, FIELD_HEIGHT, FIELD_WIDTH};
 use new_gods_unlimited::simulation::world::{
-    AntiCrammingConfig, EnergyLedger, SunSettings, World, CELL_RADIUS,
-    DEFAULT_MENTAL_ENERGY_COST, DEFAULT_PHYTOPLANKTON_REPRODUCTION_PER_TICK, FOOD_ENERGY,
+    AntiCrammingConfig, EnergyLedger, Phytoplankton, SunSettings, World, CELL_RADIUS,
+    DEFAULT_MENTAL_ENERGY_COST, DEFAULT_PHYTOPLANKTON_BIT_FLIP, DEFAULT_PHYTOPLANKTON_GENERATION,
+    DEFAULT_PHYTOPLANKTON_REPRODUCTION_PER_TICK, DEFAULT_PHYTOPLANKTON_STOCK_LIMIT, FOOD_ENERGY,
+    MAX_PHYTOPLANKTON_GENERATION,
     MAX_ENERGY, MAX_EXCLUSION_DISTANCE, MAX_PHYTOPLANKTON_REPRODUCTION_PER_TICK,
     MIN_EXCLUSION_DISTANCE,
 };
@@ -98,6 +100,27 @@ pub struct EnvSettings {
     pub sun_basal: f32,
     #[serde(default)]
     pub sun_threshold: f32,
+    /// V6.0.1: energia que o fito gera por tick em luz plena.
+    #[serde(default = "default_phyto_gen")]
+    pub phyto_gen: f32,
+    /// V6.0.1: estoque em que o fito se divide (o dobro da área).
+    #[serde(default = "default_phyto_limit")]
+    pub phyto_limit: f32,
+    /// V6.0.1: chance de cada bit do genoma do fito virar no nascimento.
+    #[serde(default = "default_phyto_flip")]
+    pub phyto_flip: f32,
+}
+
+fn default_phyto_gen() -> f32 {
+    DEFAULT_PHYTOPLANKTON_GENERATION
+}
+
+fn default_phyto_limit() -> f32 {
+    DEFAULT_PHYTOPLANKTON_STOCK_LIMIT
+}
+
+fn default_phyto_flip() -> f32 {
+    DEFAULT_PHYTOPLANKTON_BIT_FLIP
 }
 
 fn default_sun_intensity() -> f32 {
@@ -127,6 +150,9 @@ impl Default for EnvSettings {
             sun_intensity: default_sun_intensity(),
             sun_basal: default_sun_basal(),
             sun_threshold: 0.0,
+            phyto_gen: default_phyto_gen(),
+            phyto_limit: default_phyto_limit(),
+            phyto_flip: default_phyto_flip(),
         }
     }
 }
@@ -145,6 +171,9 @@ impl EnvSettings {
         self.sun_intensity = self.sun_intensity.clamp(0.0, 1.0);
         self.sun_basal = self.sun_basal.clamp(0.0, 0.1);
         self.sun_threshold = self.sun_threshold.clamp(0.0, 1.0);
+        self.phyto_gen = self.phyto_gen.clamp(0.0, MAX_PHYTOPLANKTON_GENERATION);
+        self.phyto_limit = self.phyto_limit.clamp(10.0, 1_000.0);
+        self.phyto_flip = self.phyto_flip.clamp(0.0, 0.5);
         self.ac_distance = self
             .ac_distance
             .clamp(MIN_EXCLUSION_DISTANCE, MAX_EXCLUSION_DISTANCE);
@@ -446,6 +475,10 @@ pub struct Frame {
     pub crowded: Vec<u8>,
     /// x0, y0, x1, y1, ...
     pub food: Vec<f32>,
+    /// V6.0.1: um por fito. Bits 0–23 = cor pelo genoma (verde = estoque,
+    /// marrom = membrana, amarelo = coesão); bits 24–31 = quão cheio está o
+    /// estoque (0–255; a área dobra no 255).
+    pub food_style: Vec<u32>,
     pub chem: Option<ChemLayer>,
     pub detail: Option<CellDetail>,
     pub map_version: u64,
@@ -545,6 +578,12 @@ pub struct Sample {
     pub ledger_error: f64,
     /// Alimento por fito no momento da amostra (para "ticks pagos por fito").
     pub food_energy: f32,
+    /// V6.0.1: média do genoma do fitoplâncton (fração da energia em cada
+    /// canal) e do estoque relativo ao limite.
+    pub phyto_stock: f32,
+    pub phyto_gene_stock: f32,
+    pub phyto_gene_membrane: f32,
+    pub phyto_gene_cohesion: f32,
 }
 
 impl Sample {
@@ -681,6 +720,7 @@ pub struct EngineInfo {
     pub min_exclusion: f32,
     pub max_exclusion: f32,
     pub max_phyto_rate: f32,
+    pub max_phyto_gen: f32,
     pub speeds: Vec<f32>,
     pub env: EnvSettings,
     pub init: InitSettings,
@@ -992,6 +1032,7 @@ impl Engine {
             min_exclusion: MIN_EXCLUSION_DISTANCE,
             max_exclusion: MAX_EXCLUSION_DISTANCE,
             max_phyto_rate: MAX_PHYTOPLANKTON_REPRODUCTION_PER_TICK,
+            max_phyto_gen: MAX_PHYTOPLANKTON_GENERATION,
             speeds: SPEED_MULTIPLIERS.to_vec(),
             env: EnvSettings::default(),
             init: InitSettings::default(),
@@ -1061,7 +1102,8 @@ fn make_world(
             organism.position = Vec2::new(WORLD_WIDTH * 0.5, WORLD_HEIGHT * 0.5);
         }
     }
-    world.set_phytoplankton_reproduction_rate(env.phyto_rate);
+    world.set_phytoplankton_reproduction_rate(env.phyto_gen);
+    world.set_phytoplankton_genetics(env.phyto_limit, env.phyto_flip);
     world.sun = env.sun();
     world.set_anti_cramming(env.anti_cramming());
     world.reproduction_minimum = env.min_repro;
@@ -1186,7 +1228,8 @@ impl WorkerState {
                 let anterior = serde_json::to_value(&self.env).unwrap_or_default();
                 self.env = env.sanitized();
                 self.flow = self.env.flow_field(self.init.seed());
-                self.world.set_phytoplankton_reproduction_rate(self.env.phyto_rate);
+                self.world.set_phytoplankton_reproduction_rate(self.env.phyto_gen);
+                self.world.set_phytoplankton_genetics(self.env.phyto_limit, self.env.phyto_flip);
                 self.world.sun = self.env.sun();
                 self.world.set_anti_cramming(self.env.anti_cramming());
                 self.world.reproduction_minimum = self.env.min_repro;
@@ -1449,7 +1492,7 @@ impl WorkerState {
                     .map(|log| log.1.clone())
                     .unwrap_or_default();
                 let cabecalho = CabecalhoDaRun {
-                    formato: 1,
+                    formato: 2,
                     nome: name.clone(),
                     env: self.env.clone(),
                     init: self.init.clone(),
@@ -1468,7 +1511,8 @@ impl WorkerState {
                     self.init = cabecalho.init;
                     self.run_id = cabecalho.run_id;
                     self.flow = self.env.flow_field(self.init.seed());
-                    self.world.set_phytoplankton_reproduction_rate(self.env.phyto_rate);
+                    self.world.set_phytoplankton_reproduction_rate(self.env.phyto_gen);
+                    self.world.set_phytoplankton_genetics(self.env.phyto_limit, self.env.phyto_flip);
                     self.world.sun = self.env.sun();
                 self.world.sun = self.env.sun();
                     self.world.set_anti_cramming(self.env.anti_cramming());
@@ -1871,9 +1915,12 @@ impl WorkerState {
             frame.crowded.push(organism.crowding_violation as u8);
         }
         frame.food.reserve(world.food.len() * 2);
+        frame.food_style.reserve(world.food.len());
+        let stock_limit = world.phytoplankton_stock_limit;
         for particle in &world.food {
             frame.food.push(particle.position.x);
             frame.food.push(particle.position.y);
+            frame.food_style.push(phyto_style(particle, stock_limit));
         }
         if let Some(display) = self.chem {
             let max = world.pheromones.display_max(display);
@@ -2362,10 +2409,33 @@ fn binary_entropy(probability: f32) -> f32 {
     }
 }
 
+/// Cor do fito pela mistura dos genes: verde (estoque, fotossintetizante),
+/// marrom (membrana, cascudo) e amarelo (coesão, "alfinete").
+fn phyto_style(particle: &Phytoplankton, stock_limit: f32) -> u32 {
+    let [e, m, c] = particle.channel_fractions();
+    let r = (e * 47.0 + m * 140.0 + c * 230.0).clamp(0.0, 255.0) as u32;
+    let g = (e * 178.0 + m * 92.0 + c * 200.0).clamp(0.0, 255.0) as u32;
+    let b = (e * 79.0 + m * 45.0 + c * 50.0).clamp(0.0, 255.0) as u32;
+    let full = (particle.fullness(stock_limit) * 255.0) as u32;
+    (full << 24) | (r << 16) | (g << 8) | b
+}
+
 fn capture_sample(world: &World) -> Sample {
     let population = world.organisms.len();
     let ledger = world.ledger;
     let energy_total: f64 = world.organisms.iter().map(|organism| organism.energy as f64).sum();
+    let phyto = {
+        let mut sums = [0.0f64; 4];
+        for particle in &world.food {
+            let [e, m, c] = particle.channel_fractions();
+            sums[0] += particle.fullness(world.phytoplankton_stock_limit) as f64;
+            sums[1] += e as f64;
+            sums[2] += m as f64;
+            sums[3] += c as f64;
+        }
+        let n = world.food.len().max(1) as f64;
+        sums.map(|value| (value / n) as f32)
+    };
     let max_generation = world
         .organisms
         .iter()
@@ -2419,6 +2489,10 @@ fn capture_sample(world: &World) -> Sample {
         energy_total,
         ledger_error: ledger.balance() - energy_total,
         food_energy: FOOD_ENERGY,
+        phyto_stock: phyto[0],
+        phyto_gene_stock: phyto[1],
+        phyto_gene_membrane: phyto[2],
+        phyto_gene_cohesion: phyto[3],
     }
 }
 
