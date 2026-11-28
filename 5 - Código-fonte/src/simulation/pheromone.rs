@@ -274,13 +274,20 @@ impl PheromoneField {
 
     /// PF: fitoplâncton agregado na malha e espalhado uma vez por célula.
     pub fn deposit_phytoplankton(&mut self, phytoplankton: &[Phytoplankton], map: &MapDefinition) {
+        let sources: Vec<(Vec2, f32)> =
+            phytoplankton.iter().map(|particle| (particle.position, 1.0)).collect();
+        self.deposit_phytoplankton_sources(&sources, map);
+    }
+
+    /// V6.0.2: PF por colônia. Cada fonte é (centro da colônia, nº de fitos).
+    pub fn deposit_phytoplankton_sources(&mut self, sources: &[(Vec2, f32)], map: &MapDefinition) {
         // A população de fitoplâncton pode ser muito maior do que a de
         // células. Agregamos primeiro as partículas na própria malha química
         // (O(n)); em seguida cada célula ocupada é espalhada uma vez. O custo
         // de gerar PF fica limitado a 128×72 fontes, não a n×121 gaussianas.
         let mut food_sources = vec![0.0; FIELD_WIDTH * FIELD_HEIGHT];
-        for particle in phytoplankton {
-            food_sources[self.nearest_index(particle.position)] += FOOD_PHEROMONE_PPM;
+        for &(position, weight) in sources {
+            food_sources[self.nearest_index(position)] += FOOD_PHEROMONE_PPM * weight;
         }
         self.prepare_geometry(map);
         // As tabelas são preenchidas sob demanda: isso fica sequencial, e na

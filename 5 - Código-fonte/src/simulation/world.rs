@@ -196,6 +196,15 @@ pub const SUNLIT_PHYTOPLANKTON_LIFESPAN_MULTIPLIER: f32 = 1.5;
 const PHYTOPLANKTON_REPRODUCTION_RADIUS: f32 = 70.0;
 const PHYTOPLANKTON_DENSITY_CELL_SIZE: f32 = 120.0;
 const MAX_PHYTOPLANKTON_PER_DENSITY_CELL: usize = 6;
+/// V6.0.2: colônias. Distância de repouso entre fitos ligados. O limite de
+/// densidade (6 por casa de 120) continua valendo, então o espaçamento fica
+/// perto do natural dessa densidade e a população total não cresce.
+pub const PHYTOPLANKTON_SPACING: f32 = 36.0;
+pub const PHYTOPLANKTON_MAX_LINKS: usize = 6;
+const PHYTOPLANKTON_SPRING: f32 = 0.035;
+const PHYTOPLANKTON_RUPTURE: f32 = 1.6;
+const PHYTOPLANKTON_COHESION_REFERENCE: f32 = 20.0;
+const PHYTOPLANKTON_COHESION_DECAY: f32 = 1.0 / 1_500.0;
 const CELL_FLOW_COUPLING: f32 = 1.0;
 /// Vantagem geométrica mínima para uma célula conseguir fagocitar outra.
 const PHAGOCYTOSIS_MIN_RADIUS_RATIO: f32 = 1.10;
@@ -458,6 +467,8 @@ enum CheckpointFormat {
     PreAgeSensor,
     /// V20 (V5.0.0 a V6.0.0): fitoplâncton sem estoque de energia nem genoma.
     PrePhytoEnergy,
+    /// V21 (V6.0.1): fito com estoque e genoma, ainda sem colônia.
+    PrePhytoColony,
     Current,
 }
 
@@ -530,6 +541,15 @@ pub struct Phytoplankton {
     /// 2 = Coesão, 3 = Longevidade. A intensidade de cada gene é a soma dos
     /// bits ligados. Membrana e coesão só passam a ter efeito com as colônias.
     pub genome: u32,
+    /// V6.0.2: identificador estável (0 = ainda sem; recebe um no próximo tick).
+    pub id: u32,
+    /// V6.0.2: colônia = grupo de fitos ligados entre si (a família).
+    pub colony: u32,
+    /// V6.0.2: energia acumulada no canal Coesão (deixa as ligações mais fortes).
+    pub cohesion: f32,
+    /// V6.0.2: ids dos fitos ligados a este (os primeiros `link_count`).
+    pub links: [u32; PHYTOPLANKTON_MAX_LINKS],
+    pub link_count: u8,
 }
 
 impl Phytoplankton {
@@ -538,7 +558,45 @@ impl Phytoplankton {
     pub const NEUTRAL_GENOME: u32 = 0x0F0F_0F0F;
 
     pub fn new(position: Vec2, age_ticks: u32) -> Self {
-        Self { position, age_ticks, stock: 0.0, genome: Self::NEUTRAL_GENOME }
+        Self {
+            position,
+            age_ticks,
+            stock: 0.0,
+            genome: Self::NEUTRAL_GENOME,
+            id: 0,
+            colony: 0,
+            cohesion: 0.0,
+            links: [0; PHYTOPLANKTON_MAX_LINKS],
+            link_count: 0,
+        }
+    }
+
+    #[inline]
+    pub fn linked_ids(&self) -> &[u32] {
+        &self.links[..self.link_count as usize]
+    }
+
+    #[inline]
+    pub fn is_linked_to(&self, id: u32) -> bool {
+        self.linked_ids().contains(&id)
+    }
+
+    fn add_link(&mut self, id: u32) -> bool {
+        if self.link_count as usize >= PHYTOPLANKTON_MAX_LINKS || self.is_linked_to(id) {
+            return false;
+        }
+        self.links[self.link_count as usize] = id;
+        self.link_count += 1;
+        true
+    }
+
+    fn remove_link(&mut self, id: u32) {
+        let count = self.link_count as usize;
+        if let Some(position) = self.links[..count].iter().position(|&link| link == id) {
+            self.links[position] = self.links[count - 1];
+            self.links[count - 1] = 0;
+            self.link_count -= 1;
+        }
     }
 
     /// Intensidade do gene `index` (0..=3), entre ~0,06 e ~0,94.
@@ -838,6 +896,10 @@ pub struct World {
     pub phytoplankton_stock_limit: f32,
     /// V6.0.1: chance de flip por bit no genoma do fito. Não vai no checkpoint.
     pub phytoplankton_bit_flip: f32,
+    /// V6.0.2: próximos ids de fito e de colônia (0 = recalcular pelo maior
+    /// id existente; não vão no checkpoint).
+    next_phyto_id: u32,
+    next_colony_id: u32,
     pub energy_capacity: f32,
     pub food: Vec<Phytoplankton>,
     pub organisms: Vec<Organism>,
@@ -912,6 +974,8 @@ impl World {
             phytoplankton_reproduction_rate: DEFAULT_PHYTOPLANKTON_GENERATION,
             phytoplankton_stock_limit: DEFAULT_PHYTOPLANKTON_STOCK_LIMIT,
             phytoplankton_bit_flip: DEFAULT_PHYTOPLANKTON_BIT_FLIP,
+            next_phyto_id: 0,
+            next_colony_id: 0,
             energy_capacity: MAX_ENERGY,
             food: Vec::new(),
             organisms: Vec::new(),
@@ -1118,7 +1182,8 @@ impl World {
         self.pheromones.deposit_organisms(&self.organisms, &self.map);
         observer.end(TickPhase::Pheromones);
         observer.begin(TickPhase::PheromonesFood);
-        self.pheromones.deposit_phytoplankton(&self.food, &self.map);
+        let colony_sources = self.phytoplankton_colony_sources();
+        self.pheromones.deposit_phytoplankton_sources(&colony_sources, &self.map);
         observer.end(TickPhase::PheromonesFood);
 
         // ── Etapas 4 e 5: perceber e decidir ─────────────────────────────
@@ -1149,6 +1214,8 @@ impl World {
             lifetime_ticks,
             self.phytoplankton_reproduction_rate,
         );
+        // V6.0.2: molas e encostos entre fitos antes da corrente.
+        self.apply_phytoplankton_colony_forces();
         let map = &self.map;
         let light_table = &self.light_table;
         let clearance = self.pheromones.wall_clearance();
@@ -1327,6 +1394,9 @@ impl World {
             .zip(food_expired.iter())
             .map(|(winner, expired)| winner.is_none() && !expired);
         self.food.retain(|_| keep.next().unwrap_or(false));
+        // V6.0.2: ligações com quem morreu somem; grupos separados viram
+        // colônias novas (fissão).
+        self.update_phytoplankton_colonies();
         observer.end(TickPhase::FoodCleanup);
 
         // ── Etapa 13: dividir células aptas e criar descendentes ─────────
@@ -1377,6 +1447,13 @@ impl World {
             write_u32(writer, food.age_ticks)?;
             write_f32(writer, food.stock)?;
             write_u32(writer, food.genome)?;
+            write_u32(writer, food.id)?;
+            write_u32(writer, food.colony)?;
+            write_f32(writer, food.cohesion)?;
+            write_u32(writer, food.link_count as u32)?;
+            for link in food.links {
+                write_u32(writer, link)?;
+            }
         }
         write_u32(writer, self.organisms.len() as u32)?;
         for organism in &self.organisms {
@@ -1451,6 +1528,10 @@ impl World {
 
     /// Restaura a V19 (56 slots, até a V4) e abre o slot 26 do sensor de
     /// idade, deslocando internos e motores em +1 sem mudar a fiação efetiva.
+    pub fn read_checkpoint_pre_phyto_colony(reader: &mut impl Read) -> io::Result<Self> {
+        Self::read_checkpoint_with_format(reader, CheckpointFormat::PrePhytoColony)
+    }
+
     pub fn read_checkpoint_pre_phyto_energy(reader: &mut impl Read) -> io::Result<Self> {
         Self::read_checkpoint_with_format(reader, CheckpointFormat::PrePhytoEnergy)
     }
@@ -1547,6 +1628,7 @@ impl World {
             | CheckpointFormat::PreFoodPheromone
             | CheckpointFormat::PreAgeSensor
             | CheckpointFormat::PrePhytoEnergy
+            | CheckpointFormat::PrePhytoColony
             | CheckpointFormat::Current => (
                 read_u64(reader)?,
                 read_u64(reader)?,
@@ -1579,6 +1661,7 @@ impl World {
                 | CheckpointFormat::PreFoodPheromone
                 | CheckpointFormat::PreAgeSensor
                 | CheckpointFormat::PrePhytoEnergy
+                | CheckpointFormat::PrePhytoColony
                 | CheckpointFormat::Current
         ) {
             read_f32(reader)?
@@ -1595,6 +1678,7 @@ impl World {
                 | CheckpointFormat::PreFoodPheromone
                 | CheckpointFormat::PreAgeSensor
                 | CheckpointFormat::PrePhytoEnergy
+                | CheckpointFormat::PrePhytoColony
                 | CheckpointFormat::Current
         ) {
             MapDefinition::read_from(reader)?
@@ -1630,6 +1714,7 @@ impl World {
                             | CheckpointFormat::PreFoodPheromone
                             | CheckpointFormat::PreAgeSensor
                             | CheckpointFormat::PrePhytoEnergy
+                            | CheckpointFormat::PrePhytoColony
                             | CheckpointFormat::Current
                     ) {
                         1.0
@@ -1637,13 +1722,22 @@ impl World {
                         2.0
                     },
                 age_ticks: read_u32(reader)?,
-                stock: 0.0,
-                genome: Phytoplankton::NEUTRAL_GENOME,
+                ..Phytoplankton::new(Vec2::ZERO, 0)
             });
-            if checkpoint_format == CheckpointFormat::Current {
+            if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PrePhytoColony) {
                 let particle = food.last_mut().expect("acabou de entrar");
                 particle.stock = read_f32(reader)?;
                 particle.genome = read_u32(reader)?;
+            }
+            if checkpoint_format == CheckpointFormat::Current {
+                let particle = food.last_mut().expect("acabou de entrar");
+                particle.id = read_u32(reader)?;
+                particle.colony = read_u32(reader)?;
+                particle.cohesion = read_f32(reader)?;
+                particle.link_count = (read_u32(reader)? as usize).min(PHYTOPLANKTON_MAX_LINKS) as u8;
+                for link in &mut particle.links {
+                    *link = read_u32(reader)?;
+                }
             }
         }
         let organism_count = read_count(reader, 1_000_000)?;
@@ -1661,6 +1755,7 @@ impl World {
                         | CheckpointFormat::PreFoodPheromone
                         | CheckpointFormat::PreAgeSensor
                         | CheckpointFormat::PrePhytoEnergy
+                        | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::Current
                 ) {
                     1.0
@@ -1678,6 +1773,7 @@ impl World {
                     | CheckpointFormat::PreFoodPheromone
                     | CheckpointFormat::PreAgeSensor
                     | CheckpointFormat::PrePhytoEnergy
+                    | CheckpointFormat::PrePhytoColony
                     | CheckpointFormat::Current
             ) {
                 LongevityGene::from_allele(read_u16(reader)?)
@@ -1701,6 +1797,7 @@ impl World {
                     | CheckpointFormat::PreFoodPheromone
                     | CheckpointFormat::PreAgeSensor
                     | CheckpointFormat::PrePhytoEnergy
+                    | CheckpointFormat::PrePhytoColony
                     | CheckpointFormat::Current
             ) {
                 vec2(read_f32(reader)?, read_f32(reader)?)
@@ -1727,6 +1824,7 @@ impl World {
                         | CheckpointFormat::PreFoodPheromone
                         | CheckpointFormat::PreAgeSensor
                         | CheckpointFormat::PrePhytoEnergy
+                        | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -1745,6 +1843,7 @@ impl World {
                         | CheckpointFormat::PreFoodPheromone
                         | CheckpointFormat::PreAgeSensor
                         | CheckpointFormat::PrePhytoEnergy
+                        | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -1763,6 +1862,7 @@ impl World {
                         | CheckpointFormat::PreFoodPheromone
                         | CheckpointFormat::PreAgeSensor
                         | CheckpointFormat::PrePhytoEnergy
+                        | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -1781,6 +1881,7 @@ impl World {
                         | CheckpointFormat::PreFoodPheromone
                         | CheckpointFormat::PreAgeSensor
                         | CheckpointFormat::PrePhytoEnergy
+                        | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -1799,6 +1900,7 @@ impl World {
                         | CheckpointFormat::PreFoodPheromone
                         | CheckpointFormat::PreAgeSensor
                         | CheckpointFormat::PrePhytoEnergy
+                        | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -1815,6 +1917,7 @@ impl World {
                         | CheckpointFormat::PreFoodPheromone
                         | CheckpointFormat::PreAgeSensor
                         | CheckpointFormat::PrePhytoEnergy
+                        | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -1829,7 +1932,7 @@ impl World {
                 Genome::from_legacy_v1_bytes(bits)
             } else if matches!(
                 checkpoint_format,
-                CheckpointFormat::Current | CheckpointFormat::PrePhytoEnergy | CheckpointFormat::PreAgeSensor
+                CheckpointFormat::Current | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy | CheckpointFormat::PreAgeSensor
             ) {
                 let mut bits = [0u8; crate::simulation::genome::GENOME_BYTES];
                 reader.read_exact(&mut bits)?;
@@ -1862,7 +1965,7 @@ impl World {
             };
             // Todo formato anterior à V5.0.0 usa a topologia de 56 slots: o
             // sensor de idade abre o slot 26 e desloca internos e motores.
-            let genome = if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PrePhytoEnergy) {
+            let genome = if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy) {
                 genome
             } else {
                 genome.with_age_sensor_slot()
@@ -1911,6 +2014,8 @@ impl World {
             phytoplankton_reproduction_rate: DEFAULT_PHYTOPLANKTON_GENERATION,
             phytoplankton_stock_limit: DEFAULT_PHYTOPLANKTON_STOCK_LIMIT,
             phytoplankton_bit_flip: DEFAULT_PHYTOPLANKTON_BIT_FLIP,
+            next_phyto_id: 0,
+            next_colony_id: 0,
             energy_capacity,
             food,
             organisms,
@@ -2717,11 +2822,255 @@ impl World {
             .random_free_point(|| next_random_unit_from(random_state), FOOD_RADIUS);
         let genome = random_phytoplankton_genome(random_state);
         let stock = next_random_unit_from(random_state) * self.phytoplankton_stock_limit * 0.5;
-        self.food.push(Phytoplankton { position, age_ticks: 0, stock, genome });
+        let (id, colony) = self.allocate_phytoplankton_ids(true);
+        self.food.push(Phytoplankton { position, age_ticks: 0, stock, genome, id, colony, ..Phytoplankton::new(position, 0) });
         true
     }
 
+    /// Garante o contador de ids (recalcula pelo maior id existente quando
+    /// zerado, por exemplo depois de carregar um checkpoint) e devolve um id
+    /// de fito novo e, se pedido, uma colônia nova.
+    fn allocate_phytoplankton_ids(&mut self, new_colony: bool) -> (u32, u32) {
+        if self.next_phyto_id == 0 || self.next_colony_id == 0 {
+            self.next_phyto_id = self.food.iter().map(|p| p.id).max().unwrap_or(0) + 1;
+            self.next_colony_id = self.food.iter().map(|p| p.colony).max().unwrap_or(0) + 1;
+        }
+        let id = self.next_phyto_id;
+        self.next_phyto_id += 1;
+        let colony = if new_colony {
+            self.next_colony_id += 1;
+            self.next_colony_id - 1
+        } else {
+            0
+        };
+        (id, colony)
+    }
+
+    /// Dá id e colônia própria a quem ainda não tem (fitos criados com
+    /// `Phytoplankton::new` ou vindos de runs anteriores à V6.0.2).
+    fn ensure_phytoplankton_ids(&mut self) {
+        if self.next_phyto_id == 0 || self.next_colony_id == 0 {
+            self.allocate_phytoplankton_ids(false);
+            self.next_phyto_id -= 1;
+        }
+        for index in 0..self.food.len() {
+            if self.food[index].id == 0 {
+                let (id, colony) = self.allocate_phytoplankton_ids(true);
+                let particle = &mut self.food[index];
+                particle.id = id;
+                particle.colony = colony;
+                particle.link_count = 0;
+                particle.links = [0; PHYTOPLANKTON_MAX_LINKS];
+            }
+        }
+    }
+
+    /// V6.0.2: forças entre fitos. Ligados: mola (empurra perto, puxa longe,
+    /// rompe além da ruptura). Mesma colônia sem ligação: atração fraca e
+    /// ligação nova quando encostam. Colônias diferentes só se empurram:
+    /// encostam e não se misturam. Sequencial: o resultado não depende de
+    /// threads.
+    fn apply_phytoplankton_colony_forces(&mut self) {
+        self.ensure_phytoplankton_ids();
+        let count = self.food.len();
+        if count == 0 {
+            return;
+        }
+        let index_of: GridMap<u32, usize> =
+            self.food.iter().enumerate().map(|(index, particle)| (particle.id, index)).collect();
+        let mut grid: GridMap<(i32, i32), Vec<usize>> = GridMap::default();
+        for (index, particle) in self.food.iter().enumerate() {
+            grid.entry(colony_grid_cell(particle.position)).or_default().push(index);
+        }
+        let mut force = vec![Vec2::ZERO; count];
+        let mut broken: Vec<(usize, usize)> = Vec::new();
+        let mut new_links: Vec<(usize, usize)> = Vec::new();
+        let reach = PHYTOPLANKTON_SPACING * 2.0;
+        for i in 0..count {
+            let a = self.food[i];
+            let a_pin = a.channel_fractions()[2];
+            for &link in a.linked_ids() {
+                let Some(&j) = index_of.get(&link) else { continue };
+                if self.food[j].id <= a.id {
+                    continue;
+                }
+                let b = self.food[j];
+                let delta = b.position - a.position;
+                let distance = delta.length().max(0.01);
+                let stored = ((a.cohesion + b.cohesion) / PHYTOPLANKTON_COHESION_REFERENCE).min(1.5);
+                let pin = 1.0 + 2.0 * (a_pin + b.channel_fractions()[2]);
+                let stiffness = PHYTOPLANKTON_SPRING * (1.0 + stored) * pin;
+                let rupture = PHYTOPLANKTON_SPACING
+                    * PHYTOPLANKTON_RUPTURE
+                    * (1.0 + 0.8 * stored.min(1.0))
+                    * (0.8 + 0.4 * pin / 3.0);
+                if distance > rupture {
+                    broken.push((i, j));
+                    continue;
+                }
+                let pull = (stiffness * (distance - PHYTOPLANKTON_SPACING)).clamp(-1.5, 1.5);
+                let direction = delta / distance;
+                force[i] += direction * pull;
+                force[j] -= direction * pull;
+            }
+            let (cx, cy) = colony_grid_cell(a.position);
+            for gy in cy - 1..=cy + 1 {
+                for gx in cx - 1..=cx + 1 {
+                    let Some(list) = grid.get(&(gx, gy)) else { continue };
+                    for &j in list {
+                        if j <= i {
+                            continue;
+                        }
+                        let b = &self.food[j];
+                        let delta = b.position - a.position;
+                        let distance = delta.length();
+                        if distance >= reach || distance < 1e-4 {
+                            continue;
+                        }
+                        let direction = delta / distance;
+                        let push = if a.colony == b.colony {
+                            let linked = a.is_linked_to(b.id);
+                            if distance < PHYTOPLANKTON_SPACING * 1.25 && !linked {
+                                new_links.push((i, j));
+                            }
+                            if distance < PHYTOPLANKTON_SPACING * 0.95 {
+                                -(PHYTOPLANKTON_SPACING * 0.95 - distance) * 0.25
+                            } else if !linked {
+                                0.004 * (1.0 + (a.cohesion + b.cohesion) / PHYTOPLANKTON_COHESION_REFERENCE)
+                            } else {
+                                0.0
+                            }
+                        } else if distance < PHYTOPLANKTON_SPACING * 1.6 {
+                            -(PHYTOPLANKTON_SPACING * 1.6 - distance) * 0.3
+                        } else {
+                            0.0
+                        };
+                        force[i] += direction * push;
+                        force[j] -= direction * push;
+                    }
+                }
+            }
+        }
+        for (i, j) in broken {
+            let (a, b) = (self.food[i].id, self.food[j].id);
+            self.food[i].remove_link(b);
+            self.food[j].remove_link(a);
+        }
+        for (i, j) in new_links {
+            if self.food[i].link_count as usize >= PHYTOPLANKTON_MAX_LINKS
+                || self.food[j].link_count as usize >= PHYTOPLANKTON_MAX_LINKS
+            {
+                continue;
+            }
+            let (a, b) = (self.food[i].id, self.food[j].id);
+            if self.food[i].add_link(b) {
+                self.food[j].add_link(a);
+            }
+        }
+        let clearance = self.pheromones.wall_clearance();
+        let map = &self.map;
+        for (particle, push) in self.food.iter_mut().zip(force) {
+            if push == Vec2::ZERO {
+                continue;
+            }
+            let previous = particle.position;
+            let mut position = previous + push;
+            position.x = position.x.clamp(FOOD_RADIUS, WORLD_WIDTH - FOOD_RADIUS);
+            position.y = position.y.clamp(FOOD_RADIUS, WORLD_HEIGHT - FOOD_RADIUS);
+            particle.position = map.constrain_to_walls_fast(position, previous, FOOD_RADIUS, clearance);
+        }
+    }
+
+    /// V6.0.2: limpa ligações com fitos que morreram e refaz as colônias como
+    /// grupos ligados. Um grupo que se separou (fissão) ganha colônia nova; o
+    /// primeiro pedaço (pela ordem da lista) mantém o número antigo.
+    fn update_phytoplankton_colonies(&mut self) {
+        let count = self.food.len();
+        if count == 0 {
+            return;
+        }
+        let index_of: GridMap<u32, usize> =
+            self.food.iter().enumerate().map(|(index, particle)| (particle.id, index)).collect();
+        for particle in &mut self.food {
+            let alive: Vec<u32> =
+                particle.linked_ids().iter().copied().filter(|id| index_of.contains_key(id)).collect();
+            particle.links = [0; PHYTOPLANKTON_MAX_LINKS];
+            particle.link_count = alive.len() as u8;
+            particle.links[..alive.len()].copy_from_slice(&alive);
+        }
+        let mut parent: Vec<usize> = (0..count).collect();
+        fn find(parent: &mut [usize], mut x: usize) -> usize {
+            while parent[x] != x {
+                parent[x] = parent[parent[x]];
+                x = parent[x];
+            }
+            x
+        }
+        for i in 0..count {
+            for &link in self.food[i].linked_ids() {
+                let j = index_of[&link];
+                let (ri, rj) = (find(&mut parent, i), find(&mut parent, j));
+                if ri != rj {
+                    parent[ri.max(rj)] = ri.min(rj);
+                }
+            }
+        }
+        let mut claimed: GridMap<u32, ()> = GridMap::default();
+        let mut label_of_root: GridMap<usize, u32> = GridMap::default();
+        for i in 0..count {
+            let root = find(&mut parent, i);
+            let label = match label_of_root.get(&root) {
+                Some(&label) => label,
+                None => {
+                    let old = self.food[i].colony;
+                    let label = if claimed.insert(old, ()).is_none() {
+                        old
+                    } else {
+                        self.allocate_phytoplankton_ids(true).1
+                    };
+                    label_of_root.insert(root, label);
+                    label
+                }
+            };
+            self.food[i].colony = label;
+        }
+    }
+
+    /// V6.0.2: uma fonte de PF por colônia, no centro dela, com a força de
+    /// todos os fitos dela.
+    fn phytoplankton_colony_sources(&self) -> Vec<(Vec2, f32)> {
+        let mut order: Vec<u32> = Vec::new();
+        let mut sums: GridMap<u32, (Vec2, f32)> = GridMap::default();
+        for particle in &self.food {
+            let entry = sums.entry(particle.colony).or_insert_with(|| {
+                order.push(particle.colony);
+                (Vec2::ZERO, 0.0)
+            });
+            entry.0 += particle.position;
+            entry.1 += 1.0;
+        }
+        order
+            .into_iter()
+            .map(|colony| {
+                let (sum, count) = sums[&colony];
+                (sum / count, count)
+            })
+            .collect()
+    }
+
+    /// Número de colônias, tamanho da maior e tamanho médio (V6.0.2).
+    pub fn phytoplankton_colony_stats(&self) -> (usize, usize, f32) {
+        let mut sizes: GridMap<u32, usize> = GridMap::default();
+        for particle in &self.food {
+            *sizes.entry(particle.colony).or_default() += 1;
+        }
+        let largest = sizes.values().copied().max().unwrap_or(0);
+        let mean = if sizes.is_empty() { 0.0 } else { self.food.len() as f32 / sizes.len() as f32 };
+        (sizes.len(), largest, mean)
+    }
+
     fn reproduce_sunlit_phytoplankton(&mut self) {
+        self.ensure_phytoplankton_ids();
         // No tick a tabela já está pronta; chamada avulsa (testes) a prepara.
         let lifetime = self.light_table.key.map_or(0, |key| key.2);
         self.light_table.ensure(
@@ -2744,6 +3093,12 @@ impl World {
         let initial_count = self.food.len();
         let mut births = Vec::new();
         let stock_limit = self.phytoplankton_stock_limit.max(1.0);
+        // V6.0.2: posições ocupadas, para o filho só nascer num lugar livre.
+        let mut occupancy: GridMap<(i32, i32), Vec<Vec2>> = GridMap::default();
+        for particle in &self.food {
+            occupancy.entry(spacing_cell(particle.position)).or_default().push(particle.position);
+        }
+        let next_id = &mut self.next_phyto_id;
         let bit_flip = self.phytoplankton_bit_flip;
         for index in 0..initial_count {
             let parent_position = self.food[index].position;
@@ -2751,11 +3106,15 @@ impl World {
             // deixa). O fito guarda a parte do Estoque; ao chegar no limite,
             // tenta se dividir. Membrana e coesão ainda não têm efeito.
             let generation = light_table.chance(map, parent_position);
+            let parent = &mut self.food[index];
+            // V6.0.2: a coesão acumulada se desgasta devagar.
+            parent.cohesion -= parent.cohesion * PHYTOPLANKTON_COHESION_DECAY;
             if generation <= 0.0 {
                 continue;
             }
-            let parent = &mut self.food[index];
-            let gain = parent.channel_fractions()[0] * generation;
+            let [stock_share, _, cohesion_share] = parent.channel_fractions();
+            parent.cohesion += cohesion_share * generation;
+            let gain = stock_share * generation;
             let was_full = parent.stock >= stock_limit;
             parent.stock += gain;
             if parent.stock < stock_limit {
@@ -2769,30 +3128,51 @@ impl World {
                 continue;
             }
             let parent_genome = parent.genome;
+            // V6.0.2: o filho nasce encostado (a um espaçamento) e ligado à mãe.
             let angle = next_random_unit_from(random_state) * std::f32::consts::TAU;
-            let distance =
-                PHYTOPLANKTON_REPRODUCTION_RADIUS * (0.35 + next_random_unit_from(random_state) * 0.65);
+            let distance = PHYTOPLANKTON_SPACING;
             let mut position = parent_position + vec2(angle.cos(), angle.sin()) * distance;
             position.x = position.x.clamp(FOOD_RADIUS, WORLD_WIDTH - FOOD_RADIUS);
             position.y = position.y.clamp(FOOD_RADIUS, WORLD_HEIGHT - FOOD_RADIUS);
             position =
                 map.constrain_to_walls_fast(position, parent_position, FOOD_RADIUS, clearance);
             let cell = phytoplankton_density_cell(position);
-            if light_table.chance(map, position) < 0.0
+            let spot = spacing_cell(position);
+            let crowded = (spot.0 - 1..=spot.0 + 1).any(|x| {
+                (spot.1 - 1..=spot.1 + 1).any(|y| {
+                    occupancy.get(&(x, y)).is_some_and(|list: &Vec<Vec2>| {
+                        list.iter().any(|other| other.distance(position) < PHYTOPLANKTON_SPACING * 0.8)
+                    })
+                })
+            });
+            if crowded
+                || light_table.chance(map, position) < 0.0
                 || density.get(&cell).copied().unwrap_or_default()
                     >= MAX_PHYTOPLANKTON_PER_DENSITY_CELL
             {
                 continue;
             }
             *density.entry(cell).or_default() += 1;
+            occupancy.entry(spot).or_default().push(position);
             let half = self.food[index].stock * 0.5;
             self.food[index].stock = half;
-            births.push(Phytoplankton {
+            let child_id = *next_id;
+            *next_id += 1;
+            let parent = &mut self.food[index];
+            let linked = parent.add_link(child_id);
+            let mut child = Phytoplankton {
                 position,
                 age_ticks: 0,
                 stock: half,
                 genome: mutate_phytoplankton_genome(parent_genome, bit_flip, random_state),
-            });
+                id: child_id,
+                colony: parent.colony,
+                ..Phytoplankton::new(position, 0)
+            };
+            if linked {
+                child.add_link(parent.id);
+            }
+            births.push(child);
         }
         self.food.extend(births);
     }
@@ -2985,7 +3365,7 @@ fn read_sensors(
 ) -> io::Result<SensorInput> {
     if matches!(
         checkpoint_format,
-        CheckpointFormat::Current | CheckpointFormat::PrePhytoEnergy | CheckpointFormat::PreAgeSensor
+        CheckpointFormat::Current | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy | CheckpointFormat::PreAgeSensor
     ) {
         return Ok(SensorInput {
             vision_left: read_f32(reader)?,
@@ -3014,7 +3394,7 @@ fn read_sensors(
             food_pheromone_intensity: read_f32(reader)?,
             food_pheromone_gradient_x: read_f32(reader)?,
             food_pheromone_gradient_y: read_f32(reader)?,
-            age: if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PrePhytoEnergy) {
+            age: if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy) {
                 read_f32(reader)?
             } else {
                 0.0
@@ -3323,6 +3703,20 @@ fn phytoplankton_expired(
     let lifespan_multiplier = 1.0 + (SUNLIT_PHYTOPLANKTON_LIFESPAN_MULTIPLIER - 1.0) * sunlight;
     let lifetime = (lifetime_ticks as f32 * lifespan_multiplier).ceil() as u32;
     particle.age_ticks as f32 >= lifetime as f32 * particle.lifespan_factor()
+}
+
+fn spacing_cell(position: Vec2) -> (i32, i32) {
+    (
+        (position.x / PHYTOPLANKTON_SPACING).floor() as i32,
+        (position.y / PHYTOPLANKTON_SPACING).floor() as i32,
+    )
+}
+
+fn colony_grid_cell(position: Vec2) -> (i32, i32) {
+    (
+        (position.x / (PHYTOPLANKTON_SPACING * 2.0)).floor() as i32,
+        (position.y / (PHYTOPLANKTON_SPACING * 2.0)).floor() as i32,
+    )
 }
 
 fn phytoplankton_density_cell(position: Vec2) -> (i32, i32) {
@@ -4320,10 +4714,107 @@ mod tests {
         assert_eq!(mutate_phytoplankton_genome(0x1234_5678, 0.0, &mut state), 0x1234_5678);
     }
 
+    fn linked_pair(world: &mut World, distance: f32, colonies: (u32, u32), linked: bool) {
+        let mut a = Phytoplankton::new(vec2(3_000.0, 3_000.0), 0);
+        let mut b = Phytoplankton::new(vec2(3_000.0 + distance, 3_000.0), 0);
+        a.id = 1;
+        b.id = 2;
+        a.colony = colonies.0;
+        b.colony = colonies.1;
+        if linked {
+            a.add_link(2);
+            b.add_link(1);
+        }
+        world.food = vec![a, b];
+        world.next_phyto_id = 3;
+        world.next_colony_id = 10;
+    }
+
+    #[test]
+    fn linked_phytoplankton_spring_back_to_the_spacing() {
+        let mut world = World::new_with_map(90, 0, MapDefinition::empty());
+        linked_pair(&mut world, PHYTOPLANKTON_SPACING * 1.4, (1, 1), true);
+        for _ in 0..400 {
+            world.apply_phytoplankton_colony_forces();
+        }
+        let distance = world.food[0].position.distance(world.food[1].position);
+        assert!((distance - PHYTOPLANKTON_SPACING).abs() < 2.0, "distância {distance}");
+        assert!(world.food[0].is_linked_to(2));
+    }
+
+    #[test]
+    fn stretched_link_breaks_and_the_colony_splits() {
+        let mut world = World::new_with_map(91, 0, MapDefinition::empty());
+        linked_pair(&mut world, PHYTOPLANKTON_SPACING * 4.0, (1, 1), true);
+        world.apply_phytoplankton_colony_forces();
+        world.update_phytoplankton_colonies();
+        assert!(!world.food[0].is_linked_to(2));
+        assert_ne!(world.food[0].colony, world.food[1].colony, "fissão: viram duas colônias");
+    }
+
+    #[test]
+    fn different_colonies_touch_but_never_link() {
+        let mut world = World::new_with_map(92, 0, MapDefinition::empty());
+        linked_pair(&mut world, PHYTOPLANKTON_SPACING * 0.9, (1, 2), false);
+        for _ in 0..50 {
+            world.apply_phytoplankton_colony_forces();
+        }
+        assert!(!world.food[0].is_linked_to(2));
+        assert!(world.food[0].position.distance(world.food[1].position) > PHYTOPLANKTON_SPACING);
+    }
+
+    #[test]
+    fn same_colony_neighbours_link_when_they_touch() {
+        let mut world = World::new_with_map(93, 0, MapDefinition::empty());
+        linked_pair(&mut world, PHYTOPLANKTON_SPACING * 1.1, (1, 1), false);
+        world.apply_phytoplankton_colony_forces();
+        assert!(world.food[0].is_linked_to(2) && world.food[1].is_linked_to(1));
+    }
+
+    #[test]
+    fn child_is_born_touching_and_linked_to_the_mother() {
+        let mut map = MapDefinition::empty();
+        map.set_sunlight_polygon(&[
+            Vec2::ZERO,
+            vec2(WORLD_WIDTH, 0.0),
+            vec2(WORLD_WIDTH, WORLD_HEIGHT),
+            vec2(0.0, WORLD_HEIGHT),
+        ]);
+        let mut world = World::new_with_map(94, 0, map);
+        let mut mother = Phytoplankton::new(vec2(2_000.0, 2_000.0), 0);
+        mother.genome = 0x00_00_00_FF;
+        mother.stock = DEFAULT_PHYTOPLANKTON_STOCK_LIMIT - 0.001;
+        world.food = vec![mother];
+        for _ in 0..20 {
+            if world.food.len() > 1 {
+                break;
+            }
+            world.reproduce_sunlit_phytoplankton();
+        }
+        assert_eq!(world.food.len(), 2);
+        let (m, c) = (world.food[0], world.food[1]);
+        assert_eq!(m.colony, c.colony);
+        assert!(m.is_linked_to(c.id) && c.is_linked_to(m.id));
+        assert!((m.position.distance(c.position) - PHYTOPLANKTON_SPACING).abs() < 1.0);
+    }
+
+    #[test]
+    fn checkpoint_keeps_links_and_colonies() {
+        let mut world = World::new_with_map(95, 0, MapDefinition::empty());
+        linked_pair(&mut world, PHYTOPLANKTON_SPACING, (7, 7), true);
+        world.food[0].cohesion = 3.5;
+        let mut bytes = Vec::new();
+        world.write_checkpoint(&mut bytes).unwrap();
+        let restored = World::read_checkpoint(&mut bytes.as_slice()).unwrap();
+        assert_eq!(restored.food[0].colony, 7);
+        assert!(restored.food[0].is_linked_to(2));
+        assert_eq!(restored.food[0].cohesion, 3.5);
+    }
+
     #[test]
     fn checkpoint_keeps_phytoplankton_stock_and_genome() {
         let mut world = World::new(83, 2);
-        world.food = vec![Phytoplankton { position: vec2(500.0, 500.0), age_ticks: 3, stock: 41.5, genome: 0xDEAD_BEEF }];
+        world.food = vec![Phytoplankton { position: vec2(500.0, 500.0), age_ticks: 3, stock: 41.5, genome: 0xDEAD_BEEF, ..Phytoplankton::new(Vec2::ZERO, 0) }];
         let mut bytes = Vec::new();
         world.write_checkpoint(&mut bytes).unwrap();
         let restored = World::read_checkpoint(&mut bytes.as_slice()).unwrap();
