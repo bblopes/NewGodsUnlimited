@@ -550,6 +550,9 @@ pub struct Phytoplankton {
     /// V6.0.2: ids dos fitos ligados a este (os primeiros `link_count`).
     pub links: [u32; PHYTOPLANKTON_MAX_LINKS],
     pub link_count: u8,
+    /// Vaga densa da colônia (só para somar o PF por colônia; não vai no
+    /// checkpoint e é refeita quando as colônias mudam).
+    slot: u32,
 }
 
 impl Phytoplankton {
@@ -568,6 +571,7 @@ impl Phytoplankton {
             cohesion: 0.0,
             links: [0; PHYTOPLANKTON_MAX_LINKS],
             link_count: 0,
+            slot: 0,
         }
     }
 
@@ -626,6 +630,77 @@ impl Phytoplankton {
     pub fn fullness(&self, stock_limit: f32) -> f32 {
         (self.stock / stock_limit.max(1.0)).clamp(0.0, 1.0)
     }
+}
+
+/// Grade plana de vizinhança (cabeça e próximo por casa). Reaproveita a
+/// memória entre ticks: montar custa O(n) e não aloca depois do primeiro uso.
+#[derive(Clone, Default)]
+struct FlatGrid {
+    cell: f32,
+    cols: i32,
+    rows: i32,
+    head: Vec<u32>,
+    next: Vec<u32>,
+}
+
+impl FlatGrid {
+    fn build(&mut self, positions: impl Iterator<Item = Vec2>, cell: f32) {
+        self.cell = cell;
+        self.cols = (WORLD_WIDTH / cell).ceil() as i32 + 1;
+        self.rows = (WORLD_HEIGHT / cell).ceil() as i32 + 1;
+        let cells = (self.cols * self.rows) as usize;
+        self.head.clear();
+        self.head.resize(cells, u32::MAX);
+        self.next.clear();
+        for (index, position) in positions.enumerate() {
+            let cell = self.cell_index(position);
+            self.next.push(self.head[cell]);
+            self.head[cell] = index as u32;
+        }
+    }
+
+    #[inline]
+    fn cell_xy(&self, position: Vec2) -> (i32, i32) {
+        (
+            ((position.x / self.cell).floor() as i32).clamp(0, self.cols - 1),
+            ((position.y / self.cell).floor() as i32).clamp(0, self.rows - 1),
+        )
+    }
+
+    #[inline]
+    fn cell_index(&self, position: Vec2) -> usize {
+        let (x, y) = self.cell_xy(position);
+        (y * self.cols + x) as usize
+    }
+
+    /// Chama `visit` para cada índice nas 3×3 casas em volta da posição.
+    #[inline]
+    fn for_each_near(&self, position: Vec2, mut visit: impl FnMut(usize)) {
+        let (cx, cy) = self.cell_xy(position);
+        for y in (cy - 1).max(0)..=(cy + 1).min(self.rows - 1) {
+            for x in (cx - 1).max(0)..=(cx + 1).min(self.cols - 1) {
+                let mut index = self.head[(y * self.cols + x) as usize];
+                while index != u32::MAX {
+                    visit(index as usize);
+                    index = self.next[index as usize];
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+struct PhytoScratch {
+    grid: FlatGrid,
+    spots: FlatGrid,
+    force: Vec<Vec2>,
+    broken: Vec<(usize, usize)>,
+    new_links: Vec<(usize, usize)>,
+    parent: Vec<u32>,
+    roots: Vec<(u32, u32)>,
+    slot_of_root: Vec<u32>,
+    label_of_root: Vec<u32>,
+    sums: Vec<(Vec2, f32)>,
 }
 
 /// Genoma aleatório de fito (cada bit com 50%).
@@ -900,6 +975,12 @@ pub struct World {
     /// id existente; não vão no checkpoint).
     next_phyto_id: u32,
     next_colony_id: u32,
+    /// V6.0.2: algo pode ter partido uma colônia; refazer na limpeza.
+    colony_dirty: bool,
+    /// V6.0.2: número de vagas densas de colônia (para o PF).
+    colony_slots: u32,
+    /// V6.0.2: memória reaproveitada entre ticks (não vai no checkpoint).
+    phyto_scratch: PhytoScratch,
     pub energy_capacity: f32,
     pub food: Vec<Phytoplankton>,
     pub organisms: Vec<Organism>,
@@ -976,6 +1057,9 @@ impl World {
             phytoplankton_bit_flip: DEFAULT_PHYTOPLANKTON_BIT_FLIP,
             next_phyto_id: 0,
             next_colony_id: 0,
+            colony_dirty: true,
+            colony_slots: 0,
+            phyto_scratch: PhytoScratch::default(),
             energy_capacity: MAX_ENERGY,
             food: Vec::new(),
             organisms: Vec::new(),
@@ -1389,6 +1473,15 @@ impl World {
         // A validade já foi anotada na etapa 6; aqui só se junta com quem
         // foi comido. É uma passada simples, barata demais para dividir.
         debug_assert_eq!(food_expired.len(), self.food.len());
+        // V6.0.2: se morre um fito com ligação, a colônia pode ter partido.
+        if self
+            .food
+            .iter()
+            .zip(winners.iter().zip(food_expired.iter()))
+            .any(|(particle, (winner, expired))| (winner.is_some() || *expired) && particle.link_count > 0)
+        {
+            self.colony_dirty = true;
+        }
         let mut keep = winners
             .iter()
             .zip(food_expired.iter())
@@ -2016,6 +2109,9 @@ impl World {
             phytoplankton_bit_flip: DEFAULT_PHYTOPLANKTON_BIT_FLIP,
             next_phyto_id: 0,
             next_colony_id: 0,
+            colony_dirty: true,
+            colony_slots: 0,
+            phyto_scratch: PhytoScratch::default(),
             energy_capacity,
             food,
             organisms,
@@ -2823,7 +2919,9 @@ impl World {
         let genome = random_phytoplankton_genome(random_state);
         let stock = next_random_unit_from(random_state) * self.phytoplankton_stock_limit * 0.5;
         let (id, colony) = self.allocate_phytoplankton_ids(true);
-        self.food.push(Phytoplankton { position, age_ticks: 0, stock, genome, id, colony, ..Phytoplankton::new(position, 0) });
+        let slot = self.colony_slots;
+        self.colony_slots += 1;
+        self.food.push(Phytoplankton { position, age_ticks: 0, stock, genome, id, colony, slot, ..Phytoplankton::new(position, 0) });
         true
     }
 
@@ -2861,39 +2959,45 @@ impl World {
                 particle.colony = colony;
                 particle.link_count = 0;
                 particle.links = [0; PHYTOPLANKTON_MAX_LINKS];
+                self.colony_dirty = true;
             }
         }
+    }
+
+    /// Índice do fito com este id. A lista fica em ordem crescente de id
+    /// (nascimentos e sementes entram no fim com ids novos; a remoção mantém a
+    /// ordem), então a busca é binária e não aloca nada.
+    #[inline]
+    fn phytoplankton_index(&self, id: u32) -> Option<usize> {
+        self.food.binary_search_by_key(&id, |particle| particle.id).ok()
     }
 
     /// V6.0.2: forças entre fitos. Ligados: mola (empurra perto, puxa longe,
     /// rompe além da ruptura). Mesma colônia sem ligação: atração fraca e
     /// ligação nova quando encostam. Colônias diferentes só se empurram:
     /// encostam e não se misturam. Sequencial: o resultado não depende de
-    /// threads.
+    /// threads. A vizinhança usa uma grade plana reaproveitada (sem alocar).
     fn apply_phytoplankton_colony_forces(&mut self) {
         self.ensure_phytoplankton_ids();
         let count = self.food.len();
         if count == 0 {
             return;
         }
-        let index_of: GridMap<u32, usize> =
-            self.food.iter().enumerate().map(|(index, particle)| (particle.id, index)).collect();
-        let mut grid: GridMap<(i32, i32), Vec<usize>> = GridMap::default();
-        for (index, particle) in self.food.iter().enumerate() {
-            grid.entry(colony_grid_cell(particle.position)).or_default().push(index);
-        }
-        let mut force = vec![Vec2::ZERO; count];
-        let mut broken: Vec<(usize, usize)> = Vec::new();
-        let mut new_links: Vec<(usize, usize)> = Vec::new();
+        let mut scratch = std::mem::take(&mut self.phyto_scratch);
+        scratch.grid.build(self.food.iter().map(|particle| particle.position), PHYTOPLANKTON_SPACING * 2.0);
+        scratch.force.clear();
+        scratch.force.resize(count, Vec2::ZERO);
+        scratch.broken.clear();
+        scratch.new_links.clear();
         let reach = PHYTOPLANKTON_SPACING * 2.0;
         for i in 0..count {
             let a = self.food[i];
             let a_pin = a.channel_fractions()[2];
             for &link in a.linked_ids() {
-                let Some(&j) = index_of.get(&link) else { continue };
-                if self.food[j].id <= a.id {
+                if link <= a.id {
                     continue;
                 }
+                let Some(j) = self.phytoplankton_index(link) else { continue };
                 let b = self.food[j];
                 let delta = b.position - a.position;
                 let distance = delta.length().max(0.01);
@@ -2905,58 +3009,58 @@ impl World {
                     * (1.0 + 0.8 * stored.min(1.0))
                     * (0.8 + 0.4 * pin / 3.0);
                 if distance > rupture {
-                    broken.push((i, j));
+                    scratch.broken.push((i, j));
                     continue;
                 }
                 let pull = (stiffness * (distance - PHYTOPLANKTON_SPACING)).clamp(-1.5, 1.5);
                 let direction = delta / distance;
-                force[i] += direction * pull;
-                force[j] -= direction * pull;
+                scratch.force[i] += direction * pull;
+                scratch.force[j] -= direction * pull;
             }
-            let (cx, cy) = colony_grid_cell(a.position);
-            for gy in cy - 1..=cy + 1 {
-                for gx in cx - 1..=cx + 1 {
-                    let Some(list) = grid.get(&(gx, gy)) else { continue };
-                    for &j in list {
-                        if j <= i {
-                            continue;
-                        }
-                        let b = &self.food[j];
-                        let delta = b.position - a.position;
-                        let distance = delta.length();
-                        if distance >= reach || distance < 1e-4 {
-                            continue;
-                        }
-                        let direction = delta / distance;
-                        let push = if a.colony == b.colony {
-                            let linked = a.is_linked_to(b.id);
-                            if distance < PHYTOPLANKTON_SPACING * 1.25 && !linked {
-                                new_links.push((i, j));
-                            }
-                            if distance < PHYTOPLANKTON_SPACING * 0.95 {
-                                -(PHYTOPLANKTON_SPACING * 0.95 - distance) * 0.25
-                            } else if !linked {
-                                0.004 * (1.0 + (a.cohesion + b.cohesion) / PHYTOPLANKTON_COHESION_REFERENCE)
-                            } else {
-                                0.0
-                            }
-                        } else if distance < PHYTOPLANKTON_SPACING * 1.6 {
-                            -(PHYTOPLANKTON_SPACING * 1.6 - distance) * 0.3
-                        } else {
-                            0.0
-                        };
-                        force[i] += direction * push;
-                        force[j] -= direction * push;
-                    }
+            let food = &self.food;
+            let force = &mut scratch.force;
+            let new_links = &mut scratch.new_links;
+            scratch.grid.for_each_near(a.position, |j| {
+                if j <= i {
+                    return;
                 }
-            }
+                let b = &food[j];
+                let delta = b.position - a.position;
+                let distance = delta.length();
+                if distance >= reach || distance < 1e-4 {
+                    return;
+                }
+                let direction = delta / distance;
+                let push = if a.colony == b.colony {
+                    let linked = a.is_linked_to(b.id);
+                    if distance < PHYTOPLANKTON_SPACING * 1.25 && !linked {
+                        new_links.push((i, j));
+                    }
+                    if distance < PHYTOPLANKTON_SPACING * 0.95 {
+                        -(PHYTOPLANKTON_SPACING * 0.95 - distance) * 0.25
+                    } else if !linked {
+                        0.004 * (1.0 + (a.cohesion + b.cohesion) / PHYTOPLANKTON_COHESION_REFERENCE)
+                    } else {
+                        0.0
+                    }
+                } else if distance < PHYTOPLANKTON_SPACING * 1.6 {
+                    -(PHYTOPLANKTON_SPACING * 1.6 - distance) * 0.3
+                } else {
+                    0.0
+                };
+                force[i] += direction * push;
+                force[j] -= direction * push;
+            });
         }
-        for (i, j) in broken {
+        if !scratch.broken.is_empty() {
+            self.colony_dirty = true;
+        }
+        for &(i, j) in &scratch.broken {
             let (a, b) = (self.food[i].id, self.food[j].id);
             self.food[i].remove_link(b);
             self.food[j].remove_link(a);
         }
-        for (i, j) in new_links {
+        for &(i, j) in &scratch.new_links {
             if self.food[i].link_count as usize >= PHYTOPLANKTON_MAX_LINKS
                 || self.food[j].link_count as usize >= PHYTOPLANKTON_MAX_LINKS
             {
@@ -2969,7 +3073,7 @@ impl World {
         }
         let clearance = self.pheromones.wall_clearance();
         let map = &self.map;
-        for (particle, push) in self.food.iter_mut().zip(force) {
+        for (particle, &push) in self.food.iter_mut().zip(&scratch.force) {
             if push == Vec2::ZERO {
                 continue;
             }
@@ -2979,83 +3083,119 @@ impl World {
             position.y = position.y.clamp(FOOD_RADIUS, WORLD_HEIGHT - FOOD_RADIUS);
             particle.position = map.constrain_to_walls_fast(position, previous, FOOD_RADIUS, clearance);
         }
+        self.phyto_scratch = scratch;
     }
 
     /// V6.0.2: limpa ligações com fitos que morreram e refaz as colônias como
     /// grupos ligados. Um grupo que se separou (fissão) ganha colônia nova; o
-    /// primeiro pedaço (pela ordem da lista) mantém o número antigo.
+    /// primeiro pedaço (pela ordem da lista) mantém o número antigo. Só roda
+    /// quando algo pode ter partido uma colônia (ligação rompida ou fito
+    /// ligado que morreu). Também refaz as "vagas" densas usadas pelo PF.
     fn update_phytoplankton_colonies(&mut self) {
         let count = self.food.len();
-        if count == 0 {
+        if !self.colony_dirty || count == 0 {
             return;
         }
-        let index_of: GridMap<u32, usize> =
-            self.food.iter().enumerate().map(|(index, particle)| (particle.id, index)).collect();
-        for particle in &mut self.food {
-            let alive: Vec<u32> =
-                particle.linked_ids().iter().copied().filter(|id| index_of.contains_key(id)).collect();
-            particle.links = [0; PHYTOPLANKTON_MAX_LINKS];
-            particle.link_count = alive.len() as u8;
-            particle.links[..alive.len()].copy_from_slice(&alive);
+        self.colony_dirty = false;
+        for i in 0..count {
+            let mut particle = self.food[i];
+            let mut k = 0;
+            while k < particle.link_count as usize {
+                if self.phytoplankton_index(particle.links[k]).is_none() {
+                    particle.remove_link(particle.links[k]);
+                } else {
+                    k += 1;
+                }
+            }
+            self.food[i].links = particle.links;
+            self.food[i].link_count = particle.link_count;
         }
-        let mut parent: Vec<usize> = (0..count).collect();
-        fn find(parent: &mut [usize], mut x: usize) -> usize {
-            while parent[x] != x {
-                parent[x] = parent[parent[x]];
-                x = parent[x];
+        let mut scratch = std::mem::take(&mut self.phyto_scratch);
+        let parent = &mut scratch.parent;
+        parent.clear();
+        parent.extend(0..count as u32);
+        fn find(parent: &mut [u32], mut x: usize) -> usize {
+            while parent[x] as usize != x {
+                parent[x] = parent[parent[x] as usize];
+                x = parent[x] as usize;
             }
             x
         }
         for i in 0..count {
             for &link in self.food[i].linked_ids() {
-                let j = index_of[&link];
-                let (ri, rj) = (find(&mut parent, i), find(&mut parent, j));
-                if ri != rj {
-                    parent[ri.max(rj)] = ri.min(rj);
+                if let Some(j) = self.phytoplankton_index(link) {
+                    let (ri, rj) = (find(parent, i), find(parent, j));
+                    if ri != rj {
+                        parent[ri.max(rj)] = ri.min(rj) as u32;
+                    }
                 }
             }
         }
-        let mut claimed: GridMap<u32, ()> = GridMap::default();
-        let mut label_of_root: GridMap<usize, u32> = GridMap::default();
+        // Raízes na ordem da lista; cada colônia antiga fica com o primeiro
+        // pedaço que aparecer, os outros pedaços ganham número novo.
+        let roots = &mut scratch.roots;
+        roots.clear();
         for i in 0..count {
-            let root = find(&mut parent, i);
-            let label = match label_of_root.get(&root) {
-                Some(&label) => label,
-                None => {
-                    let old = self.food[i].colony;
-                    let label = if claimed.insert(old, ()).is_none() {
-                        old
-                    } else {
-                        self.allocate_phytoplankton_ids(true).1
-                    };
-                    label_of_root.insert(root, label);
-                    label
-                }
-            };
-            self.food[i].colony = label;
+            if find(parent, i) == i {
+                roots.push((self.food[i].colony, i as u32));
+            }
         }
+        roots.sort_unstable();
+        let slot_of_root = &mut scratch.slot_of_root;
+        slot_of_root.clear();
+        slot_of_root.resize(count, u32::MAX);
+        let label_of_root = &mut scratch.label_of_root;
+        label_of_root.clear();
+        label_of_root.resize(count, 0);
+        let mut previous_label = None;
+        let mut slots = 0u32;
+        let mut fresh = Vec::new();
+        for &(label, root) in roots.iter() {
+            let keep = previous_label != Some(label);
+            previous_label = Some(label);
+            slot_of_root[root as usize] = slots;
+            slots += 1;
+            if keep {
+                label_of_root[root as usize] = label;
+            } else {
+                fresh.push(root);
+            }
+        }
+        // Números novos em ordem de raiz, para não depender da ordenação.
+        fresh.sort_unstable();
+        for root in fresh {
+            label_of_root[root as usize] = self.allocate_phytoplankton_ids(true).1;
+        }
+        for i in 0..count {
+            let root = find(parent, i);
+            self.food[i].colony = label_of_root[root];
+            self.food[i].slot = slot_of_root[root];
+        }
+        self.colony_slots = slots;
+        self.phyto_scratch = scratch;
     }
 
     /// V6.0.2: uma fonte de PF por colônia, no centro dela, com a força de
-    /// todos os fitos dela.
-    fn phytoplankton_colony_sources(&self) -> Vec<(Vec2, f32)> {
-        let mut order: Vec<u32> = Vec::new();
-        let mut sums: GridMap<u32, (Vec2, f32)> = GridMap::default();
+    /// todos os fitos dela. As vagas densas evitam tabela de espalhamento.
+    fn phytoplankton_colony_sources(&mut self) -> Vec<(Vec2, f32)> {
+        self.update_phytoplankton_colonies();
+        let slots = self.colony_slots as usize;
+        let mut sums = std::mem::take(&mut self.phyto_scratch.sums);
+        sums.clear();
+        sums.resize(slots, (Vec2::ZERO, 0.0));
         for particle in &self.food {
-            let entry = sums.entry(particle.colony).or_insert_with(|| {
-                order.push(particle.colony);
-                (Vec2::ZERO, 0.0)
-            });
-            entry.0 += particle.position;
-            entry.1 += 1.0;
+            if let Some(entry) = sums.get_mut(particle.slot as usize) {
+                entry.0 += particle.position;
+                entry.1 += 1.0;
+            }
         }
-        order
-            .into_iter()
-            .map(|colony| {
-                let (sum, count) = sums[&colony];
-                (sum / count, count)
-            })
-            .collect()
+        let sources = sums
+            .iter()
+            .filter(|(_, count)| *count > 0.0)
+            .map(|&(sum, count)| (sum / count, count))
+            .collect();
+        self.phyto_scratch.sums = sums;
+        sources
     }
 
     /// Número de colônias, tamanho da maior e tamanho médio (V6.0.2).
@@ -3094,10 +3234,8 @@ impl World {
         let mut births = Vec::new();
         let stock_limit = self.phytoplankton_stock_limit.max(1.0);
         // V6.0.2: posições ocupadas, para o filho só nascer num lugar livre.
-        let mut occupancy: GridMap<(i32, i32), Vec<Vec2>> = GridMap::default();
-        for particle in &self.food {
-            occupancy.entry(spacing_cell(particle.position)).or_default().push(particle.position);
-        }
+        let mut spots = std::mem::take(&mut self.phyto_scratch.spots);
+        spots.build(self.food.iter().map(|particle| particle.position), PHYTOPLANKTON_SPACING);
         let next_id = &mut self.next_phyto_id;
         let bit_flip = self.phytoplankton_bit_flip;
         for index in 0..initial_count {
@@ -3137,14 +3275,17 @@ impl World {
             position =
                 map.constrain_to_walls_fast(position, parent_position, FOOD_RADIUS, clearance);
             let cell = phytoplankton_density_cell(position);
-            let spot = spacing_cell(position);
-            let crowded = (spot.0 - 1..=spot.0 + 1).any(|x| {
-                (spot.1 - 1..=spot.1 + 1).any(|y| {
-                    occupancy.get(&(x, y)).is_some_and(|list: &Vec<Vec2>| {
-                        list.iter().any(|other| other.distance(position) < PHYTOPLANKTON_SPACING * 0.8)
-                    })
-                })
-            });
+            let mut crowded = births
+                .iter()
+                .any(|born: &Phytoplankton| born.position.distance(position) < PHYTOPLANKTON_SPACING * 0.8);
+            if !crowded {
+                let food = &self.food;
+                spots.for_each_near(position, |other| {
+                    if food[other].position.distance(position) < PHYTOPLANKTON_SPACING * 0.8 {
+                        crowded = true;
+                    }
+                });
+            }
             if crowded
                 || light_table.chance(map, position) < 0.0
                 || density.get(&cell).copied().unwrap_or_default()
@@ -3153,7 +3294,6 @@ impl World {
                 continue;
             }
             *density.entry(cell).or_default() += 1;
-            occupancy.entry(spot).or_default().push(position);
             let half = self.food[index].stock * 0.5;
             self.food[index].stock = half;
             let child_id = *next_id;
@@ -3167,6 +3307,7 @@ impl World {
                 genome: mutate_phytoplankton_genome(parent_genome, bit_flip, random_state),
                 id: child_id,
                 colony: parent.colony,
+                slot: parent.slot,
                 ..Phytoplankton::new(position, 0)
             };
             if linked {
@@ -3175,6 +3316,7 @@ impl World {
             births.push(child);
         }
         self.food.extend(births);
+        self.phyto_scratch.spots = spots;
     }
 
     /// Cria um mundo cujos fundadores carregam exatamente os genomas dados,
@@ -3703,20 +3845,6 @@ fn phytoplankton_expired(
     let lifespan_multiplier = 1.0 + (SUNLIT_PHYTOPLANKTON_LIFESPAN_MULTIPLIER - 1.0) * sunlight;
     let lifetime = (lifetime_ticks as f32 * lifespan_multiplier).ceil() as u32;
     particle.age_ticks as f32 >= lifetime as f32 * particle.lifespan_factor()
-}
-
-fn spacing_cell(position: Vec2) -> (i32, i32) {
-    (
-        (position.x / PHYTOPLANKTON_SPACING).floor() as i32,
-        (position.y / PHYTOPLANKTON_SPACING).floor() as i32,
-    )
-}
-
-fn colony_grid_cell(position: Vec2) -> (i32, i32) {
-    (
-        (position.x / (PHYTOPLANKTON_SPACING * 2.0)).floor() as i32,
-        (position.y / (PHYTOPLANKTON_SPACING * 2.0)).floor() as i32,
-    )
 }
 
 fn phytoplankton_density_cell(position: Vec2) -> (i32, i32) {
