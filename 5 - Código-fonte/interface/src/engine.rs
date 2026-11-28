@@ -28,7 +28,7 @@ use new_gods_unlimited::simulation::genome::{
 };
 use new_gods_unlimited::simulation::pheromone::{PheromoneDisplay, FIELD_HEIGHT, FIELD_WIDTH};
 use new_gods_unlimited::simulation::world::{
-    AntiCrammingConfig, SunSettings, World, CELL_RADIUS,
+    AntiCrammingConfig, EnergyLedger, SunSettings, World, CELL_RADIUS,
     DEFAULT_MENTAL_ENERGY_COST, DEFAULT_PHYTOPLANKTON_REPRODUCTION_PER_TICK, FOOD_ENERGY,
     MAX_ENERGY, MAX_EXCLUSION_DISTANCE, MAX_PHYTOPLANKTON_REPRODUCTION_PER_TICK,
     MIN_EXCLUSION_DISTANCE,
@@ -520,6 +520,57 @@ pub struct Sample {
     pub phytoplankton: usize,
     /// Velocidade da simulação (ticks/s estimados pelo worker).
     pub tps: f32,
+    // ── Livro-caixa de energia das células (V6.0.0) ──────────────────────
+    // Totais acumulados desde o começo da run. Amostras antigas lêem 0.
+    pub ledger_opening: f64,
+    pub ledger_inserted: f64,
+    pub ledger_food: f64,
+    pub ledger_food_cap_loss: f64,
+    pub ledger_prey: f64,
+    pub ledger_prey_removed: f64,
+    pub ledger_donated: f64,
+    pub ledger_basal: f64,
+    pub ledger_swim: f64,
+    pub ledger_mental: f64,
+    pub ledger_pheromone: f64,
+    pub ledger_food_sensor: f64,
+    pub ledger_senescence: f64,
+    pub ledger_suction: f64,
+    pub ledger_donation_cost: f64,
+    pub ledger_death_age: f64,
+    pub ledger_death_starvation: f64,
+    /// Energia somada de todas as células no momento da amostra.
+    pub energy_total: f64,
+    /// Saldo das contas menos a energia real: precisa ficar perto de zero.
+    pub ledger_error: f64,
+    /// Alimento por fito no momento da amostra (para "ticks pagos por fito").
+    pub food_energy: f32,
+}
+
+impl Sample {
+    /// Devolve o livro-caixa guardado na amostra (para retomar uma run).
+    pub fn ledger(&self) -> Option<EnergyLedger> {
+        let ledger = EnergyLedger {
+            opening: self.ledger_opening,
+            inserted: self.ledger_inserted,
+            food: self.ledger_food,
+            food_cap_loss: self.ledger_food_cap_loss,
+            prey: self.ledger_prey,
+            prey_removed: self.ledger_prey_removed,
+            donated: self.ledger_donated,
+            basal: self.ledger_basal,
+            swim: self.ledger_swim,
+            mental: self.ledger_mental,
+            pheromone: self.ledger_pheromone,
+            food_sensor: self.ledger_food_sensor,
+            senescence: self.ledger_senescence,
+            suction: self.ledger_suction,
+            donation_cost: self.ledger_donation_cost,
+            death_age: self.ledger_death_age,
+            death_starvation: self.ledger_death_starvation,
+        };
+        (ledger != EnergyLedger::default()).then_some(ledger)
+    }
 }
 
 #[derive(Default, Serialize)]
@@ -1431,6 +1482,11 @@ impl WorkerState {
                     self.publish_flow(shared);
                     self.publish_map(shared);
                     self.epoch += 1;
+                    // Retoma o livro-caixa da última amostra salva. Runs antigas
+                    // não têm: fica o saldo inicial calculado ao carregar.
+                    if let Some(ledger) = cabecalho.telemetria.last().and_then(Sample::ledger) {
+                        self.world.ledger = ledger;
+                    }
                     if let Ok(mut log) = shared.telemetry.lock() {
                         log.0 = self.epoch;
                         log.1 = cabecalho.telemetria;
@@ -1650,6 +1706,7 @@ impl WorkerState {
                 let mut amostra = capture_sample(&self.world);
                 amostra.reproduction_minimum = self.env.min_repro;
                 amostra.tps = self.effective_tps;
+                amostra.food_energy = self.env.food_energy;
                 gravacao.amostra(&amostra);
                 let pasta = gravacao.pasta.display().to_string();
                 self.gravacao = Some(gravacao);
@@ -1975,6 +2032,7 @@ fn worker(
                     let mut sample = capture_sample(&state.world);
                     sample.reproduction_minimum = state.env.min_repro;
                     sample.tps = state.effective_tps;
+                    sample.food_energy = state.env.food_energy;
                     if let Some(gravacao) = state.gravacao.as_mut() {
                         gravacao.amostra(&sample);
                     }
@@ -2306,6 +2364,8 @@ fn binary_entropy(probability: f32) -> f32 {
 
 fn capture_sample(world: &World) -> Sample {
     let population = world.organisms.len();
+    let ledger = world.ledger;
+    let energy_total: f64 = world.organisms.iter().map(|organism| organism.energy as f64).sum();
     let max_generation = world
         .organisms
         .iter()
@@ -2339,6 +2399,26 @@ fn capture_sample(world: &World) -> Sample {
         tps: 0.0,
         genetic_diversity,
         reproduction_minimum: world.reproduction_minimum,
+        ledger_opening: ledger.opening,
+        ledger_inserted: ledger.inserted,
+        ledger_food: ledger.food,
+        ledger_food_cap_loss: ledger.food_cap_loss,
+        ledger_prey: ledger.prey,
+        ledger_prey_removed: ledger.prey_removed,
+        ledger_donated: ledger.donated,
+        ledger_basal: ledger.basal,
+        ledger_swim: ledger.swim,
+        ledger_mental: ledger.mental,
+        ledger_pheromone: ledger.pheromone,
+        ledger_food_sensor: ledger.food_sensor,
+        ledger_senescence: ledger.senescence,
+        ledger_suction: ledger.suction,
+        ledger_donation_cost: ledger.donation_cost,
+        ledger_death_age: ledger.death_age,
+        ledger_death_starvation: ledger.death_starvation,
+        energy_total,
+        ledger_error: ledger.balance() - energy_total,
+        food_energy: FOOD_ENERGY,
     }
 }
 

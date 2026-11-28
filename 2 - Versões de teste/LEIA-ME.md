@@ -11,6 +11,7 @@ grande mudança dela:
 | `V3 - Otimização/` | V3.x | **otimização**: motor mais rápido, com o mesmo resultado de simulação |
 | `V4 - Paralelismo/` | V4.x | **paralelismo**: partes pesadas do tick divididas entre os núcleos, com o mesmo resultado |
 | `V5 - Funções novas/` | V5.x | **funções novas**: mecânicas novas da simulação e da interface, em paralelo à V4 |
+| `V6 - Fitoplâncton e biomassa/` | V6.x | **fitoplâncton e biomassa**: fito com energia e genoma, colônias com membrana, biomassa; começa pelo livro-caixa de energia |
 
 ```text
 2 - Versões de teste/
@@ -39,6 +40,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 
 | Arquivo | O que validar | Data |
 | --- | --- | --- |
+| `V6 - Fitoplâncton e biomassa/V6.0.0/` | Livro-caixa de energia das células: de onde a energia vem e para onde vai, ROI, na Telemetria e no RESUMO.md das gravações | 28/11/2026 |
 | `V5 - Funções novas/V5.1.0/` | Sol contínuo: malha de luz, luz basal, intensidade, limiar, escala e pincel de luz | 22/11/2026 |
 | `V5 - Funções novas/V5.1.1/` | Presets de sol e de construção, combinação em mapas e mundos embutidos | 22/11/2026 |
 | `V5 - Funções novas/V5.1.2/` | Correntes Redemoinho e Circular | 22/11/2026 |

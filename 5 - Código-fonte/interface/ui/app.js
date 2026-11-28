@@ -542,7 +542,36 @@ function demoCharts(big) {
     card('Natalidade', 'eventos / 1k ticks', lineChart(rt, [{ d: rate(w, 'births_neural'), c: 'var(--ok)' }, { d: rate(w, 'births_limit'), c: 'var(--wa)' }], { h }), lg([['var(--ok)', 'decisão neural'], ['var(--wa)', 'limite energético']])),
     card('Mortalidade', 'eventos / 1k ticks', lineChart(rt, [{ d: rate(w, 'deaths_starvation'), c: 'var(--dg)' }, { d: rate(w, 'deaths_age'), c: 'var(--mu)' }, { d: rate(w, 'deaths_phagocytosis'), c: '#b48cf0' }], { h }), lg([['var(--dg)', 'fome'], ['var(--mu)', 'idade'], ['#b48cf0', 'fagocitose']])),
     card('Energia atual', 'distribuição', histogram(h)),
+    ...ledgerCards(w, ticks, h, card, lg),
   ].join('');
+}
+/* Livro-caixa de energia das células (V6.0.0): de onde vem e para onde vai. */
+const LEDGER_IN = [['ledger_food', 'comida (fito)'], ['ledger_prey', 'presas'], ['ledger_inserted', 'células inseridas']];
+const LEDGER_OUT = [['ledger_basal', 'basal'], ['ledger_swim', 'nado'], ['ledger_mental', 'mental'], ['ledger_pheromone', 'feromônio'], ['ledger_food_sensor', 'sensor de comida'], ['ledger_senescence', 'acréscimo pela idade'], ['ledger_suction', 'sucção'], ['ledger_donation_cost', 'taxa de doação']];
+const LEDGER_LOSS = [['ledger_prey_removed', 'presas removidas'], ['ledger_death_age', 'morte por idade'], ['ledger_death_starvation', 'morte por fome'], ['ledger_food_cap_loss', 'comida perdida no teto']];
+function ledgerCosts(s) { return LEDGER_OUT.reduce((t, [k]) => t + (s[k] ?? 0), 0); }
+function ledgerCards(w, ticks, h, card, lg) {
+  const a = w[0], b = w[w.length - 1];
+  if (!b || b.ledger_basal == null || (b.ledger_basal === 0 && b.ledger_food === 0)) {
+    return [card('Livro-caixa', 'sem dados', '<div class="empty">Esta run vem de uma versão anterior à V6.0.0: o livro-caixa começa a contar a partir de agora.</div>')];
+  }
+  const dt = Math.max(1, b.tick - a.tick), pop = Math.max(1, ((a.population ?? 0) + (b.population ?? 0)) / 2), per = dt * pop;
+  const d = k => (b[k] ?? 0) - (a[k] ?? 0);
+  const food = d('ledger_food') + d('ledger_prey'), costs = ledgerCosts(b) - ledgerCosts(a);
+  const roi = costs > 0 ? food / costs : 0, costTick = costs / per, fito = b.food_energy || 0;
+  const row = (sign, [k, label]) => `<tr><td>${sign} ${label}</td><td class="mono" style="text-align:right">${fmt(d(k) / per, 4)}</td></tr>`;
+  const table = `<table style="width:100%;border-collapse:collapse;font-size:12px">
+    <tr><th style="text-align:left;color:var(--mu);font-weight:500">por célula por tick</th><th></th></tr>
+    ${LEDGER_IN.map(x => row('➕', x)).join('')}${LEDGER_OUT.map(x => row('➖', x)).join('')}${LEDGER_LOSS.map(x => row('·', x)).join('')}
+  </table>
+  <div class="hint">ROI = comida ganha ÷ gastos de existir e agir. ${costTick > 0 && fito > 0 ? `Um fito (${fmt(fito)}) paga <b>${fmt(fito / costTick)}</b> ticks de vida de uma célula média.` : ''} Fechamento das contas: ${fmt(b.ledger_error ?? 0, 2)} (precisa ficar perto de zero).</div>`;
+  const perCell = (key) => { const out = []; for (let i = 1; i < w.length; i++) { const t = w[i].tick - w[i - 1].tick, p = Math.max(1, (w[i].population + w[i - 1].population) / 2); out.push(t > 0 ? key(w[i], w[i - 1]) / (t * p) : 0); } return out; };
+  const inS = perCell((x, y) => (x.ledger_food + x.ledger_prey) - (y.ledger_food + y.ledger_prey));
+  const outS = perCell((x, y) => ledgerCosts(x) - ledgerCosts(y));
+  return [
+    card('Livro-caixa', `ROI ${fmt(roi, 2)}×`, table),
+    card('Energia: entra × sai', 'por célula por tick', lineChart(ticks.slice(1), [{ d: inS, c: 'var(--ok)' }, { d: outS, c: 'var(--dg)' }], { h }), lg([['var(--ok)', 'comida (fito + presas)'], ['var(--dg)', 'gastos']])),
+  ];
 }
 function lineChart(ticks, series, { h = 96, step }) {
   const w = 320, pad = 4, all = series.flatMap(s => s.d).concat(step || []).filter(Number.isFinite);
