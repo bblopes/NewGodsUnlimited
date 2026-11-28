@@ -647,10 +647,7 @@ mod tests {
         for index in 0..900 {
             let fx = (index as f32 * 0.618_034).fract();
             let fy = (index as f32 * 0.414_214).fract();
-            world.food.push(Phytoplankton {
-                position: vec2(fx * WORLD_WIDTH, fy * WORLD_HEIGHT),
-                age_ticks: 0,
-            });
+            world.food.push(Phytoplankton::new(vec2(fx * WORLD_WIDTH, fy * WORLD_HEIGHT), 0));
         }
         let mut cached = PheromoneField::default();
         let mut reference = PheromoneField::default();
@@ -683,10 +680,7 @@ mod tests {
         for index in 0..3_000 {
             let fx = (index as f32 * 0.618_034).fract();
             let fy = (index as f32 * 0.414_214).fract();
-            world.food.push(Phytoplankton {
-                position: vec2(fx * WORLD_WIDTH, fy * WORLD_HEIGHT),
-                age_ticks: 0,
-            });
+            world.food.push(Phytoplankton::new(vec2(fx * WORLD_WIDTH, fy * WORLD_HEIGHT), 0));
         }
         let organisms = &world.organisms;
         let food = &world.food;
@@ -754,14 +748,8 @@ mod tests {
         let mut world = World::new(4_244, 1);
         world.food.clear();
         world.food.extend([
-            Phytoplankton {
-                position: vec2(1_000.0, 1_000.0),
-                age_ticks: 0,
-            },
-            Phytoplankton {
-                position: vec2(1_010.0, 1_005.0),
-                age_ticks: 0,
-            },
+            Phytoplankton::new(vec2(1_000.0, 1_000.0), 0),
+            Phytoplankton::new(vec2(1_010.0, 1_005.0), 0),
         ]);
         world.organisms[0].position = vec2(700.0, 1_000.0);
         let mut field = PheromoneField::default();

@@ -230,7 +230,12 @@ pub fn ler_run(base: &Path, arquivo: &str) -> io::Result<(CabecalhoDaRun, World)
     let mut json = vec![0u8; u32::from_le_bytes(tamanho) as usize];
     leitor.read_exact(&mut json)?;
     let cabecalho: CabecalhoDaRun = serde_json::from_slice(&json).map_err(io::Error::other)?;
-    let mundo = World::read_checkpoint(&mut leitor)?;
+    // Formato 1 (V5.0.3 a V6.0.0): fitoplâncton sem estoque nem genoma.
+    let mundo = if cabecalho.formato < 2 {
+        World::read_checkpoint_pre_phyto_energy(&mut leitor)?
+    } else {
+        World::read_checkpoint(&mut leitor)?
+    };
     Ok((cabecalho, mundo))
 }
 

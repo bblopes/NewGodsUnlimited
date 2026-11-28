@@ -57,7 +57,7 @@ let CATALOG = { version: 0, bank_path: '', bank_error: null, options: [
 // Topologia da rede: vem do motor (INFO.topology); estes são os valores da V5.0.0.
 let TOPO = { external: 27, internal_start: 27, timer_start: 43, motor_start: 46, slot_count: 57, age_slot: 26 };
 const neuralOption = key => CATALOG.options.find(o => o.key === key) || CATALOG.options[0];
-const ENV_LABELS = { min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir' };
+const ENV_LABELS = { min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir' };
 const SLOT_NAMES = ['V<', 'V>', 'V^', 'Vv', 'Cx', 'Cy', 'En', '+1', 'Ct', 'PG', 'PGx', 'PGy', 'P1', 'P1x', 'P1y', 'P2', 'P2x', 'P2y', 'P3', 'P3x', 'P3y', 'Fx', 'Fy', 'PF', 'PFx', 'PFy', 'Id',
   'I0', 'I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7', 'I8', 'I9', 'I10', 'I11', 'I12', 'I13', 'I14', 'I15', 'T1', 'T2', 'T3',
   '←', '→', '↑', '↓', 'Rep', 'Fag', 'EG', 'E1', 'E2', 'E3', 'Doar'];
@@ -90,7 +90,7 @@ const getF = path => { if (!path.includes('.')) return S[path]; const [g, k] = p
 const setF = (path, v) => { const [g, k] = path.split('.'); S[g][k] = v; };
 const isDirty = path => { const [g, k] = path.split('.'); if (g === 'env') return S.env[k] !== S.envApplied[k]; if (g === 'init') return S.init[k] !== S.initApplied[k]; return false; };
 const envPending = () => Object.keys(S.env).filter(k => S.env[k] !== S.envApplied[k]);
-const BIO_KEYS = ['min_repro', 'limit', 'mental', 'emission', 'lifetime', 'phyto_rate', 'food_energy'];
+const BIO_KEYS = ['min_repro', 'limit', 'mental', 'emission', 'lifetime', 'phyto_gen', 'phyto_limit', 'phyto_flip', 'food_energy'];
 const bioPending = () => envPending().filter(k => BIO_KEYS.includes(k));
 const physPending = () => envPending().filter(k => !BIO_KEYS.includes(k));
 const initPending = () => Object.keys(S.init).filter(k => S.init[k] !== S.initApplied[k]);
@@ -268,8 +268,11 @@ function tabBiologia() {
       <div class="readouts">${ro('No mapa', fmt(F?.food_count), '', 'food')}${ro('Vida sob sol', fmt(Math.round(S.env.lifetime * 1.5)) + ' ticks', '', 'lifeSun')}</div>
       ${slider('env.emission', 'Nascimento por abiogênese', 0, 1, 0.01, 'fito/tick')}
       ${slider('env.lifetime', 'Vida-base sem sol', 10, 6000, 10, 'ticks', '<span>sob sol recebe 1,5×</span>')}
-      ${slider('env.phyto_rate', 'Multiplicação sob luz', 0, 2, 0.01, '%/tick', '', 100, 3)}
-      ${slider('env.food_energy', 'Energia por fito', 1, 500, 1, 'energia')}
+      ${slider('env.phyto_gen', 'Geração no sol', 0, 5.5, 0.01, 'energia/tick', '<span>energia que o fito gera em luz plena; só a parte do estoque faz ele crescer (taxa antiga × 276)</span>', 1, 2)}
+      ${slider('env.phyto_limit', 'Limite do fito', 10, 500, 1, 'energia', '<span>estoque em que ele se divide (a área dobra)</span>')}
+      ${slider('env.phyto_flip', 'Chance de flip por bit', 0, 20, 0.1, '%', '<span>mutação do genoma do fito em cada divisão</span>', 100, 1)}
+      ${slider('env.food_energy', 'Energia por fito', 1, 500, 1, 'energia', '<span>valor do fito cheio; recém-dividido vale metade</span>')}
+      <div class="hint">Cor do fito: verde = estoque (faz filhos), marrom = membrana, amarelo = coesão. Membrana e coesão passam a ter efeito com as colônias (V6.0.2+).</div>
     `)}`;
   return head('Biologia', 'Células e fitoplâncton · valem ao aplicar', `<span data-pending="bio">${pendingPill(bioPending())}</span>`) + `<div class="side-body">${body}</div>`;
 }
@@ -543,6 +546,7 @@ function demoCharts(big) {
     card('Mortalidade', 'eventos / 1k ticks', lineChart(rt, [{ d: rate(w, 'deaths_starvation'), c: 'var(--dg)' }, { d: rate(w, 'deaths_age'), c: 'var(--mu)' }, { d: rate(w, 'deaths_phagocytosis'), c: '#b48cf0' }], { h }), lg([['var(--dg)', 'fome'], ['var(--mu)', 'idade'], ['#b48cf0', 'fagocitose']])),
     card('Energia atual', 'distribuição', histogram(h)),
     ...ledgerCards(w, ticks, h, card, lg),
+    ...(last.phyto_gene_stock != null && last.phyto_gene_stock > 0 ? [card('Genoma do fitoplâncton', `estoque ${fmt(last.phyto_gene_stock * 100)}% · membrana ${fmt(last.phyto_gene_membrane * 100)}% · coesão ${fmt(last.phyto_gene_cohesion * 100)}%`, lineChart(ticks, [{ d: w.map(s => (s.phyto_gene_stock ?? 0) * 100), c: '#2fa84f' }, { d: w.map(s => (s.phyto_gene_membrane ?? 0) * 100), c: '#8c5a2d' }, { d: w.map(s => (s.phyto_gene_cohesion ?? 0) * 100), c: '#e1c83c' }, { d: w.map(s => (s.phyto_stock ?? 0) * 100), c: 'var(--mu)' }], { h }), lg([['#2fa84f', 'estoque %'], ['#8c5a2d', 'membrana %'], ['#e1c83c', 'coesão %'], ['var(--mu)', 'estoque cheio %']]))] : []),
   ].join('');
 }
 /* Livro-caixa de energia das células (V6.0.0): de onde vem e para onde vai. */
@@ -1052,8 +1056,13 @@ function draw() {
   if (S.layers.flow) drawFlow();
   // fitoplâncton
   ctx.fillStyle = 'rgba(140,210,140,.85)';
-  const fr = Math.max(1.1, 5 * view.s);
-  for (let i = 0; i < F.food.length; i += 2) { const [sx, sy] = toScreen(F.food[i], F.food[i + 1]); if (sx < -4 || sy < -4 || sx > cw + 4 || sy > ch + 4) continue; ctx.fillRect(sx - fr, sy - fr, fr * 2, fr * 2); }
+  const fr = Math.max(1.1, 5 * view.s), style = F.food_style;
+  for (let i = 0; i < F.food.length; i += 2) {
+    const [sx, sy] = toScreen(F.food[i], F.food[i + 1]); if (sx < -4 || sy < -4 || sx > cw + 4 || sy > ch + 4) continue;
+    let r = fr;
+    if (style && style.length) { const v = style[i >> 1] >>> 0; ctx.fillStyle = '#' + (v & 0xFFFFFF).toString(16).padStart(6, '0'); r = fr * Math.sqrt(1 + (v >>> 24) / 255); }
+    ctx.fillRect(sx - r, sy - r, r * 2, r * 2);
+  }
   // células
   const selIdx = S.selected != null ? cellIndex(S.selected) : -1;
   for (let i = 0; i < F.ids.length; i++) {
