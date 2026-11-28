@@ -56,6 +56,11 @@ pré-calculando a luz efetiva na malha uma vez por mudança; fica anotado.
 66 testes passam, inclusive os novos do pincel (força e borda), da leitura de
 mapas antigos e da luz efetiva.
 
+**Remedição (28/11, V5.1.3):** 5 rodadas alternadas na mesma máquina,
+V5.0.3 × V5.1.0, mediana: realista 0,96×, estresse 0,99×, sessão 0,87× (100
+células) e 0,93× (200). A perda era real, mas de 7 a 13%, não 15%. A causa era
+mesmo a conta de luz por partícula. A V5.1.3 resolveu com uma tabela por casa.
+
 ## Como testar
 
 1. Em Física › Sol, ligue Ver intensidade e pinte dois ou três focos com

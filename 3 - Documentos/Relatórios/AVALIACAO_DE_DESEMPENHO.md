@@ -232,3 +232,22 @@ GitHub). O teto agora é a parte sequencial do tick.
 **Encerramento da V4 (22/11/2026):** fechada na V4.0.1. As regras mais
 leves para o fitoplâncton foram descartadas. O padrão da interface segue em
 1 thread; "Auto" usa todos os núcleos com o mesmo resultado.
+
+## 10. V5 — custo das funções novas
+
+**V5.1.0 (sol contínuo):** a luz passou a ser contínua (0–255) e cada
+fitoplâncton calculava a luz efetiva a cada tick. Remedido em 28/11 com 5
+rodadas alternadas (mediana): sessão 0,87–0,93× da V5.0.3; realista e
+estresse quase iguais.
+
+**V5.1.3 (tabela de luz):** a vida máxima e a chance de multiplicação passaram
+a ser calculadas por casa da malha (57.600 casas), refeitas só quando mapa,
+sol, vida-base ou taxa mudam; o fitoplâncton jovem pula a verificação. Sessão
+1,16–1,23× sobre a V5.1.2, estado idêntico. O workflow passou a medir 5
+rodadas alternadas e reportar a mediana com a faixa; uma rodada só chegava a
+variar ±10% (ex.: 0,89× sem nenhuma mudança na simulação).
+
+**Próximo candidato:** a corrente, também calculada por partícula a cada tick.
+Uma malha pré-calculada mudaria o resultado (interpolação), então precisa de
+decisão.
+

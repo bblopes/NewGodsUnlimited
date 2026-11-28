@@ -678,6 +678,10 @@ pub struct World {
     /// Luz basal, intensidade e limiar (V5.1). Não vai no checkpoint: a
     /// interface guarda nas configurações e reaplica.
     pub sun: SunSettings,
+    /// Vida máxima e chance de multiplicação do fitoplâncton por casa da
+    /// malha (V5.1.3). Refeita sozinha quando mapa, sol, vida-base ou taxa
+    /// mudam; não vai no checkpoint.
+    light_table: LightTable,
     /// Limiar atual para o motor neural poder reproduzir. É exposto para a
     /// demografia desenhar a referência correta de energia.
     pub reproduction_minimum: f32,
@@ -752,6 +756,7 @@ impl World {
             deaths_by_age_total: 0,
             phagocytosis_pulls: Vec::new(),
             sun: SunSettings::default(),
+            light_table: LightTable::default(),
             reproduction_minimum: MAX_ENERGY,
             phytoplankton_reproduction_rate: DEFAULT_PHYTOPLANKTON_REPRODUCTION_PER_TICK,
             energy_capacity: MAX_ENERGY,
@@ -985,8 +990,14 @@ impl World {
         // Na mesma passada já se anota se ela venceu o tempo de vida. Nada
         // muda posição ou idade do alimento até a etapa 12, então a resposta
         // é a mesma que a limpeza calcularia lá, sem outra passada paralela.
+        self.light_table.ensure(
+            &self.map,
+            &self.sun,
+            lifetime_ticks,
+            self.phytoplankton_reproduction_rate,
+        );
         let map = &self.map;
-        let sun = self.sun;
+        let light_table = &self.light_table;
         let clearance = self.pheromones.wall_clearance();
         let mut food_expired: Vec<bool> = map_mut(&mut self.food, 2_048, 1_024, |particle| {
             let previous_position = particle.position;
@@ -1009,16 +1020,17 @@ impl World {
             // A luz prolonga a vida, mas não suspende o envelhecimento: todo
             // fitoplâncton eventualmente sai do ciclo, até sob sol pleno.
             particle.age_ticks = particle.age_ticks.saturating_add(1);
-            phytoplankton_expired(particle, map, &sun, lifetime_ticks)
+            light_table.expired(map, particle)
         });
         self.reproduce_sunlit_phytoplankton();
         // Os nascidos agora entram no fim da lista; anotamos os deles também.
         let map = &self.map;
+        let light_table = &self.light_table;
         let born_from = food_expired.len();
         food_expired.extend(
             self.food[born_from..]
                 .iter()
-                .map(|particle| phytoplankton_expired(particle, map, &sun, lifetime_ticks)),
+                .map(|particle| light_table.expired(map, particle)),
         );
         observer.end(TickPhase::FoodMovement);
 
@@ -1675,6 +1687,7 @@ impl World {
             deaths_by_age_total,
             phagocytosis_pulls: Vec::new(),
             sun: SunSettings::default(),
+            light_table: LightTable::default(),
             reproduction_minimum: MAX_ENERGY,
             phytoplankton_reproduction_rate: DEFAULT_PHYTOPLANKTON_REPRODUCTION_PER_TICK,
             energy_capacity,
@@ -2470,11 +2483,18 @@ impl World {
     }
 
     fn reproduce_sunlit_phytoplankton(&mut self) {
+        // No tick a tabela já está pronta; chamada avulsa (testes) a prepara.
+        let lifetime = self.light_table.key.map_or(0, |key| key.2);
+        self.light_table.ensure(
+            &self.map,
+            &self.sun,
+            lifetime,
+            self.phytoplankton_reproduction_rate,
+        );
         let map = &self.map;
         let clearance = self.pheromones.wall_clearance();
         let random_state = &mut self.random_state;
-        let reproduction_rate = self.phytoplankton_reproduction_rate;
-        let sun = self.sun;
+        let light_table = &self.light_table;
         let mut density: GridMap<(i32, i32), usize> = GridMap::default();
         for particle in &self.food {
             *density
@@ -2486,10 +2506,9 @@ impl World {
         let mut births = Vec::new();
         for index in 0..initial_count {
             let parent_position = self.food[index].position;
-            let sunlight = sun.light(map, parent_position);
-            if !sun.allows_reproduction(sunlight)
-                || next_random_unit_from(random_state) >= reproduction_rate * sunlight
-            {
+            // Tabela: `taxa × luz`, negativo onde a luz não deixa (V5.1.3).
+            let chance = light_table.chance(map, parent_position);
+            if chance < 0.0 || next_random_unit_from(random_state) >= chance {
                 continue;
             }
             let angle = next_random_unit_from(random_state) * std::f32::consts::TAU;
@@ -2501,7 +2520,7 @@ impl World {
             position =
                 map.constrain_to_walls_fast(position, parent_position, FOOD_RADIUS, clearance);
             let cell = phytoplankton_density_cell(position);
-            if !sun.allows_reproduction(sun.light(map, position))
+            if light_table.chance(map, position) < 0.0
                 || density.get(&cell).copied().unwrap_or_default()
                     >= MAX_PHYTOPLANKTON_PER_DENSITY_CELL
             {
@@ -2932,6 +2951,100 @@ fn sensor_grid_cell(position: Vec2) -> (i32, i32) {
     )
 }
 
+/// Tabela de luz por casa da malha (V5.1.3). Guarda o resultado das mesmas
+/// contas de `phytoplankton_expired` e da multiplicação, então trocar a
+/// conta pela leitura da tabela não muda nada na simulação.
+#[derive(Clone, Default)]
+struct LightTable {
+    key: Option<(u64, SunSettingsKey, u32, u32)>,
+    /// Vida máxima em ticks em cada casa.
+    lifetime: Vec<u32>,
+    /// `taxa × luz` em cada casa; negativo onde a luz não deixa multiplicar.
+    chance: Vec<f32>,
+    /// Valores para posições fora do mundo (só a luz basal).
+    outside_lifetime: u32,
+    outside_chance: f32,
+    /// Menor vida da tabela: quem é mais novo que isso não pode morrer.
+    min_lifetime: u32,
+}
+
+/// Configuração do sol em bits, para comparar sem ambiguidade de float.
+type SunSettingsKey = (u32, u32, u32);
+
+fn sun_key(sun: &SunSettings) -> SunSettingsKey {
+    (sun.basal.to_bits(), sun.intensity.to_bits(), sun.threshold.to_bits())
+}
+
+fn lifetime_for_light(sunlight: f32, lifetime_ticks: u32) -> u32 {
+    let lifespan_multiplier = 1.0 + (SUNLIT_PHYTOPLANKTON_LIFESPAN_MULTIPLIER - 1.0) * sunlight;
+    (lifetime_ticks as f32 * lifespan_multiplier).ceil() as u32
+}
+
+fn chance_for_light(sun: &SunSettings, sunlight: f32, rate: f32) -> f32 {
+    if sun.allows_reproduction(sunlight) {
+        rate * sunlight
+    } else {
+        -1.0
+    }
+}
+
+impl LightTable {
+    fn ensure(&mut self, map: &MapDefinition, sun: &SunSettings, lifetime_ticks: u32, rate: f32) {
+        let key = (map.sun_revision(), sun_key(sun), lifetime_ticks, rate.to_bits());
+        if self.key == Some(key) {
+            return;
+        }
+        let cells = map.cell_count();
+        self.lifetime.clear();
+        self.chance.clear();
+        self.lifetime.reserve(cells);
+        self.chance.reserve(cells);
+        let basal = sun.basal.clamp(0.0, 1.0);
+        let intensity = sun.intensity.clamp(0.0, 1.0);
+        for &value in map.sunlight_values() {
+            // Mesma conta de `SunSettings::light` (e de `sunlight_intensity`).
+            let painted = value as f32 / 255.0;
+            let sunlight = (basal + (1.0 - basal) * intensity * painted).clamp(0.0, 1.0);
+            self.lifetime.push(lifetime_for_light(sunlight, lifetime_ticks));
+            self.chance.push(chance_for_light(sun, sunlight, rate));
+        }
+        let outside = (basal + (1.0 - basal) * intensity * 0.0).clamp(0.0, 1.0);
+        self.outside_lifetime = lifetime_for_light(outside, lifetime_ticks);
+        self.outside_chance = chance_for_light(sun, outside, rate);
+        self.min_lifetime = self
+            .lifetime
+            .iter()
+            .copied()
+            .min()
+            .unwrap_or(self.outside_lifetime)
+            .min(self.outside_lifetime);
+        self.key = Some(key);
+    }
+
+    #[inline]
+    fn expired(&self, map: &MapDefinition, particle: &Phytoplankton) -> bool {
+        if particle.age_ticks < self.min_lifetime {
+            return false;
+        }
+        let lifetime = match map.cell_index(particle.position) {
+            Some(index) => self.lifetime[index],
+            None => self.outside_lifetime,
+        };
+        particle.age_ticks >= lifetime
+    }
+
+    /// `taxa × luz` no ponto, ou negativo se a luz não deixa multiplicar.
+    #[inline]
+    fn chance(&self, map: &MapDefinition, position: Vec2) -> f32 {
+        match map.cell_index(position) {
+            Some(index) => self.chance[index],
+            None => self.outside_chance,
+        }
+    }
+}
+
+/// Conta direta, mantida como referência dos testes da `LightTable`.
+#[cfg(test)]
 /// O fitoplâncton já viveu tudo o que a luz do lugar permite? A luz alonga
 /// a vida (até `SUNLIT_PHYTOPLANKTON_LIFESPAN_MULTIPLIER`), mas não a suspende.
 fn phytoplankton_expired(
@@ -3534,6 +3647,57 @@ mod tests {
         assert!(world.organisms[0].external_force.length() < 0.000_1);
         assert!(world.organisms[0].energy < 60.0);
         assert!(outcome.protected_pairs.is_empty());
+    }
+
+    #[test]
+    fn light_table_matches_direct_light_math() {
+        let mut map = MapDefinition::empty();
+        map.paint_sunlight(vec2(4_000.0, 3_000.0), 1_500.0, 0.8, 0.3, false);
+        map.paint_sunlight(vec2(9_000.0, 5_000.0), 900.0, 0.4, 0.0, false);
+        let rate = 0.013;
+        for sun in [
+            SunSettings::default(),
+            SunSettings { basal: 0.03, intensity: 0.7, threshold: 0.2 },
+            SunSettings { basal: 0.0, intensity: 0.35, threshold: 0.0 },
+        ] {
+            for lifetime_ticks in [1_u32, 777, 1_800] {
+                let mut table = LightTable::default();
+                table.ensure(&map, &sun, lifetime_ticks, rate);
+                let mut seed = 12_345_u64;
+                for step in 0..4_000 {
+                    seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                    let x = ((seed >> 33) as f32 / (1u64 << 31) as f32) * (WORLD_WIDTH + 400.0) - 200.0;
+                    let y = ((seed >> 11 & 0xFFFF_FFFF) as f32 / (1u64 << 32) as f32) * (WORLD_HEIGHT + 400.0) - 200.0;
+                    let position = vec2(x, y);
+                    let particle = Phytoplankton { position, age_ticks: step % 3_000 };
+                    assert_eq!(
+                        table.expired(&map, &particle),
+                        phytoplankton_expired(&particle, &map, &sun, lifetime_ticks)
+                    );
+                    let light = sun.light(&map, position);
+                    let direct = if sun.allows_reproduction(light) { rate * light } else { -1.0 };
+                    assert_eq!(table.chance(&map, position).to_bits(), direct.to_bits());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn light_table_rebuilds_when_the_sun_changes() {
+        let mut map = MapDefinition::empty();
+        let spot = vec2(4_000.0, 3_000.0);
+        let mut table = LightTable::default();
+        let sun = SunSettings::default();
+        table.ensure(&map, &sun, 100, 0.01);
+        assert!(table.chance(&map, spot) < 0.0);
+        map.paint_sunlight(spot, 500.0, 1.0, 1.0, false);
+        table.ensure(&map, &sun, 100, 0.01);
+        assert!(table.chance(&map, spot) > 0.0);
+        let copy = map.clone();
+        assert_eq!(copy.sun_revision(), map.sun_revision());
+        let basal = SunSettings { basal: 0.05, ..sun };
+        table.ensure(&map, &basal, 100, 0.01);
+        assert!(table.chance(&map, vec2(11_000.0, 6_500.0)) > 0.0);
     }
 
     #[test]
