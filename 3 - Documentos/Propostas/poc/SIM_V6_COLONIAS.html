@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulador V6 · Colônias de fitoplâncton</title>
+<style>
+  :root { --bg:#0e1116; --fg:#d8dee9; --mut:#8a93a3; --panel:#161b22; --bd:#2a313c; --acc:#9be15d; --sun:rgba(255,214,90,.10); }
+  :root[data-theme=light] { --bg:#f4f1ea; --fg:#22262d; --mut:#5d6470; --panel:#ffffff; --bd:#d9d4c7; --acc:#3d8b1f; --sun:rgba(240,180,20,.16); }
+  * { box-sizing:border-box; }
+  html,body { margin:0; background:var(--bg); color:var(--fg); font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  .wrap { max-width:1280px; margin:0 auto; padding:14px; }
+  h1 { font-size:16px; margin:0 0 2px; }
+  .sub { color:var(--mut); margin:0 0 10px; }
+  .grid { display:grid; grid-template-columns: minmax(0,1fr) 300px; gap:12px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  canvas { width:100%; border:1px solid var(--bd); border-radius:8px; background:var(--panel); display:block; }
+  .card { background:var(--panel); border:1px solid var(--bd); border-radius:8px; padding:10px; margin-bottom:10px; }
+  .card h2 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--mut); margin:0 0 8px; font-weight:600; }
+  .bar { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0; align-items:center; }
+  button { background:var(--panel); color:var(--fg); border:1px solid var(--bd); border-radius:6px; padding:5px 9px; cursor:pointer; font:inherit; }
+  button:hover { border-color:var(--acc); }
+  button.on { outline:2px solid var(--acc); outline-offset:-1px; }
+  label.sl { display:grid; grid-template-columns: 1fr 64px; gap:2px 8px; align-items:center; margin:6px 0; }
+  label.sl span.v { text-align:right; font-variant-numeric:tabular-nums; color:var(--mut); }
+  label.sl input { grid-column: 1 / 3; width:100%; accent-color:var(--acc); }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  td, th { padding:2px 4px; text-align:right; border-bottom:1px solid var(--bd); }
+  td:first-child, th:first-child { text-align:left; }
+  th { color:var(--mut); font-weight:500; }
+  .leg { display:flex; gap:14px; flex-wrap:wrap; color:var(--mut); font-size:12px; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; vertical-align:-1px; margin-right:4px; }
+  .note { color:var(--mut); font-size:12px; }
+  .pos { color:var(--acc); } .neg { color:#e0625a; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Simulador V6 · Colônias de fitoplâncton com membrana</h1>
+  <p class="sub">Cada fito gera energia pela luz e a divide em três canais pelo genoma: <b>E</b> estoque (engorda e se divide no limite), <b>M</b> membrana (engrossa a membrana da colônia) e <b>C</b> coesão (ligações mais fortes). O filho nasce ligado ao pai; colônias não se misturam. A grossura é a reserva da colônia dividida pela borda. As células gastam energia para perfurar, e o painel mostra o ROI delas.</p>
+  <div class="grid">
+    <div>
+      <div class="bar">
+        <button id="bPause">Pausar</button>
+        <button id="bReset">Recomeçar (fundadores)</button>
+        <button id="bRef">Colônia de referência (100, metade contribui)</button>
+        <button id="bCells" class="on">Células</button>
+        <button id="bFlow" class="on">Corrente</button>
+        <button id="bGen">Cor por genoma</button>
+        <button id="bTheme">Tema dia/noite</button>
+      </div>
+      <canvas id="c" width="1000" height="620"></canvas>
+      <div class="bar leg">
+        <span><span class="dot" style="background:#2fa84f"></span>fito (tamanho = estoque)</span>
+        <span><span class="dot" style="background:#b8ef7a"></span>membrana (espessura = grossura; apaga onde foi perfurada)</span>
+        <span><span class="dot" style="background:#8a5a2b"></span>biomassa</span>
+        <span><span class="dot" style="background:#5b8def"></span>célula</span>
+        <span><span class="dot" style="background:#ffd65a"></span>sol</span>
+        <span>Cor por genoma: vermelho = E, verde = M, azul = C</span>
+        <span id="wake"></span>
+      </div>
+      <div class="card">
+        <h2>Livro-caixa das células</h2>
+        <table id="tCells"></table>
+        <p class="note">ROI = energia ganha ÷ (perfuração + metabolismo). O metabolismo segue a fórmula do motor: (basal + metade do motor) × tamanho^0,485 + sensor × tamanho². A comida vale 46 + estoque do fito (recomendação Q1).</p>
+      </div>
+    </div>
+    <div>
+      <div class="card">
+        <h2>Mundo</h2>
+        <table id="tWorld"></table>
+      </div>
+      <div class="card">
+        <h2>Genoma médio (fração da energia)</h2>
+        <table id="tGen"></table>
+        <p class="note">Borda = fito com até 3 ligações. Miolo = 4 ou mais.</p>
+      </div>
+      <div class="card">
+        <h2>Fitoplâncton</h2>
+        <div id="sl1"></div>
+      </div>
+      <div class="card">
+        <h2>Células e ambiente</h2>
+        <div id="sl2"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+'use strict';
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+const W = cv.width, H = cv.height;
+
+// ── Parâmetros (sliders) ──────────────────────────────────────────────
+const P = {
+  speed:   { v: 12,     min: 1,     max: 60,    step: 1,      lab: 'Ticks por quadro', grp: 2 },
+  L:       { v: 92,     min: 30,    max: 300,   step: 1,      lab: 'Limite do fito (estoque p/ dividir)', grp: 1 },
+  G:       { v: 0.074,  min: 0.005, max: 0.15,  step: 0.001,  lab: 'Geração no sol (G_sol / tick)', grp: 1 },
+  mut:     { v: 0.04,   min: 0,     max: 0.25,  step: 0.005,  lab: 'Taxa de mutação', grp: 1 },
+  delta:   { v: 0.001,  min: 0.0001,max: 0.004, step: 0.0001, lab: 'Desgaste da membrana δ / tick', grp: 1 },
+  k0:      { v: 0.035,  min: 0.005, max: 0.15,  step: 0.005,  lab: 'Coesão base (rigidez das ligações)', grp: 1 },
+  life:    { v: 6000,   min: 1500,  max: 15000, step: 100,    lab: 'Tempo de vida (×1,5 no sol)', grp: 1 },
+  drill:   { v: 2,      min: 0.25,  max: 10,    step: 0.25,   lab: 'Taxa de perfuração (energia / tick)', grp: 2 },
+  cellE:   { v: 3764,   min: 100,   max: 20000, step: 1,      lab: 'Energia da célula ao nascer', grp: 2 },
+  nCells:  { v: 2,      min: 0,     max: 6,     step: 1,      lab: 'Número de células', grp: 2 },
+  flow:    { v: 0.06,   min: 0,     max: 0.3,   step: 0.005,  lab: 'Intensidade da corrente', grp: 2 },
+};
+function mkSliders() {
+  for (const [k, p] of Object.entries(P)) {
+    const host = document.getElementById(p.grp === 1 ? 'sl1' : 'sl2');
+    const l = document.createElement('label'); l.className = 'sl';
+    l.innerHTML = `<span>${p.lab}</span><span class="v" id="v_${k}"></span><input type="range" min="${p.min}" max="${p.max}" step="${p.step}" value="${p.v}" id="s_${k}">`;
+    host.appendChild(l);
+    const inp = l.querySelector('input'), out = l.querySelector('.v');
+    const show = () => { out.textContent = fmt(p.v, p.step); };
+    inp.addEventListener('input', () => { p.v = +inp.value; show(); if (k === 'nCells') syncCells(); });
+    show();
+  }
+}
+function fmt(v, step) { return step >= 1 ? Math.round(v).toLocaleString('pt-BR') : v.toLocaleString('pt-BR', { maximumFractionDigits: step < 0.001 ? 4 : 3 }); }
+
+// ── Constantes da conta de referência ─────────────────────────────────
+const SP = 12;              // espaçamento entre fitos
+const R0 = SP * 1.6;        // ruptura base
+const CREF = 20;            // coesão de referência
+const DC = 1 / 1500;        // desgaste da coesão
+const NSEC = 16;            // trechos de borda por colônia
+const MAXLINK = 6;
+const CELL_R0 = 14;
+
+let seed = 12345;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const gauss = () => { let u = 0, v = 0; while (u === 0) u = rnd(); v = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(6.2832 * v); };
+
+// Sol: duas manchas de luz; fora delas, luz basal 0,1.
+const SUNS = [{ x: 500, y: 310, r: 230 }, { x: 860, y: 120, r: 110 }];
+function light(x, y) {
+  let L = 0.1;
+  for (const s of SUNS) { const d = Math.hypot(x - s.x, y - s.y) / s.r; if (d < 1) L = Math.max(L, 0.1 + 0.9 * Math.min(1, (1 - d) * 2.2)); }
+  return L;
+}
+function flowAt(x, y) {
+  if (!on.flow) return [0, 0];
+  const cx = W * 0.5, cy = H * 0.5, dx = x - cx, dy = y - cy, r = Math.hypot(dx, dy) + 40;
+  const s = P.flow.v * 140 / r;                 // redemoinho: mais rápido perto do centro → cisalhamento
+  return [-dy / r * s * 1.2 + Math.sin(y * 0.01 + tick * 0.0004) * P.flow.v * 0.25, dx / r * s * 1.2];
+}
+
+// ── Estado ────────────────────────────────────────────────────────────
+let fitos, byId, nextId, cols, nextCol, bio, cells, tick, paused = false, cellsAwake = false;
+const WAKE = 250;   // as células entram quando o mundo tem 250 fitos
+const on = { cells: true, flow: true, gen: false };
+
+function newFito(x, y, gE, gM, gC, col, stock) {
+  const f = { id: nextId++, x, y, stock: stock ?? P.L.v * 0.3, gE, gM, gC, c: 0, col, links: [], age: 0, life: P.life.v * (0.85 + rnd() * 0.3) };
+  fitos.push(f); byId.set(f.id, f); return f;
+}
+function newCol(M) { const c = { id: nextCol++, M: M || 0, R: new Float32Array(NSEC), n: 0, cx: 0, cy: 0, pcx: 0, pcy: 0, P: 1, g: 0, inflow: 0, dirty: false, born: tick }; cols.set(c.id, c); return c; }
+const fr = f => { const s = f.gE + f.gM + f.gC || 1; return [f.gE / s, f.gM / s, f.gC / s]; };
+
+function reset(mode) {
+  seed = 12345; fitos = []; byId = new Map(); nextId = 1; cols = new Map(); nextCol = 1; bio = []; cells = []; tick = 0; cellsAwake = mode === 'ref';
+  if (mode === 'ref') {
+    // Colônia de 100: metade com fM = 0,5, metade com fM ≈ 0; reserva já no regime M*.
+    const c = newCol(0);
+    const pts = hexDisk(420, 310, 100);
+    pts.forEach((p, i) => { const contrib = i % 2 === 0; newFito(p[0], p[1], contrib ? 0.35 : 0.9, contrib ? 0.5 : 0.0, contrib ? 0.15 : 0.1, c.id, rnd() * P.L.v); });
+    linkNear(c.id);
+    const inflow = 50 * 0.5 * P.G.v * 0.95; c.M = inflow / P.delta.v;
+    for (let i = 0; i < 4; i++) { const a = rnd() * 6.28; const cc = newCol(0); newFito(500 + Math.cos(a) * 170, 310 + Math.sin(a) * 150, rnd(), rnd(), rnd(), cc.id); }
+  } else {
+    // Fundadores: genomas aleatórios, no sol e na sombra.
+    const spots = [];
+    for (let i = 0; i < 24; i++) spots.push([30 + rnd() * (W - 60), 30 + rnd() * (H - 60)]);
+    for (const [x, y] of spots) { const c = newCol(0); newFito(x, y, 0.2 + rnd() * 0.8, rnd(), rnd(), c.id, rnd() * P.L.v); }
+  }
+  syncCells();
+}
+function hexDisk(cx, cy, n) {
+  const out = []; let ring = 0;
+  out.push([cx, cy]);
+  while (out.length < n) { ring++; for (let k = 0; k < 6 * ring && out.length < n; k++) { const a = k / (6 * ring) * 6.2832; out.push([cx + Math.cos(a) * ring * SP, cy + Math.sin(a) * ring * SP]); } }
+  return out;
+}
+function linkNear(colId) {
+  const ms = fitos.filter(f => f.col === colId);
+  for (const a of ms) for (const b of ms) if (a.id < b.id && Math.hypot(a.x - b.x, a.y - b.y) < SP * 1.3 && a.links.length < MAXLINK && b.links.length < MAXLINK) { a.links.push(b.id); b.links.push(a.id); }
+}
+function syncCells() {
+  const n = P.nCells.v | 0;
+  while (cells.length < n) cells.push(spawnCell(cells.length));
+  cells.length = n;
+}
+function spawnCell(i, keep) {
+  const side = (i % 4);
+  const pos = [[20, H * 0.5], [W - 20, H * 0.3], [W * 0.5, 20], [W * 0.5, H - 20]][side];
+  const c = keep || { name: 'Célula ' + (i + 1), gain: 0, drillSpent: 0, meta: 0, eaten: 0, deaths: 0, holes: 0 };
+  Object.assign(c, { x: pos[0], y: pos[1], e: P.cellE.v, state: 'caçando', target: null });
+  return c;
+}
+const cellR = e => CELL_R0 * Math.sqrt(1 + 3 * Math.max(0, e) / 2000);
+function cellMeta(e) { const s = cellR(e) / CELL_R0; return (0.03 + 0.1) * Math.pow(s, 0.485) + 0.006 * s * s; }
+
+// ── Grade de vizinhança ───────────────────────────────────────────────
+const GS = 24, GX = Math.ceil(W / GS) + 1, GY = Math.ceil(H / GS) + 1;
+let grid = [];
+function buildGrid() {
+  grid = new Array(GX * GY); for (let i = 0; i < grid.length; i++) grid[i] = [];
+  for (const f of fitos) { const i = Math.min(GX - 1, Math.max(0, (f.x / GS) | 0)), j = Math.min(GY - 1, Math.max(0, (f.y / GS) | 0)); grid[j * GX + i].push(f); }
+}
+function near(x, y, r, cb) {
+  const i0 = Math.max(0, ((x - r) / GS) | 0), i1 = Math.min(GX - 1, ((x + r) / GS) | 0), j0 = Math.max(0, ((y - r) / GS) | 0), j1 = Math.min(GY - 1, ((y + r) / GS) | 0);
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) for (const f of grid[j * GX + i]) cb(f);
+}
+
+// ── Um tick ───────────────────────────────────────────────────────────
+function step() {
+  tick++;
+  buildGrid();
+  // Forças
+  for (const f of fitos) { f.fx = 0; f.fy = 0; }
+  for (const f of fitos) {
+    for (const id of f.links) {
+      if (id < f.id) continue;
+      const o = byId.get(id); if (!o) continue;
+      const dx = o.x - f.x, dy = o.y - f.y, d = Math.hypot(dx, dy) || 0.01;
+      const cs = Math.min(1.5, (f.c + o.c) / CREF);
+      const k = P.k0.v * (1 + cs), rup = R0 * (1 + Math.min(1, cs) * 0.8);
+      if (d > rup) { breakLink(f, o); continue; }
+      const F = Math.max(-1.5, Math.min(1.5, k * (d - SP)));
+      f.fx += dx / d * F; f.fy += dy / d * F; o.fx -= dx / d * F; o.fy -= dy / d * F;
+    }
+    near(f.x, f.y, SP * 2, o => {
+      if (o.id <= f.id) return;
+      const dx = o.x - f.x, dy = o.y - f.y, d = Math.hypot(dx, dy) || 0.01;
+      let F = 0;
+      if (o.col === f.col) {
+        if (d < SP * 0.95) F = -(SP * 0.95 - d) * 0.25;          // sem sobrepor
+        else if (d < SP * 2 && !f.links.includes(o.id)) F = 0.004 * (1 + (f.c + o.c) / CREF); // "ímã" fraco
+        if (d < SP * 1.25 && f.links.length < MAXLINK && o.links.length < MAXLINK && !f.links.includes(o.id)) { f.links.push(o.id); o.links.push(f.id); }
+      } else if (d < SP * 1.6) F = -(SP * 1.6 - d) * 0.3;       // membranas encostam, não misturam
+      f.fx += dx / d * F; f.fy += dy / d * F; o.fx -= dx / d * F; o.fy -= dy / d * F;
+    });
+  }
+  // Movimento + energia
+  const births = [], deaths = [];
+  for (const c of cols.values()) c.inflow = 0;
+  for (const f of fitos) {
+    const [vx, vy] = flowAt(f.x, f.y);
+    const drag = 1 / (1 + 0.6 * f.stock / P.L.v);               // fito gordo, mais lento na corrente
+    f.x += vx * drag + f.fx + (rnd() - 0.5) * 0.08;
+    f.y += vy * drag + f.fy + (rnd() - 0.5) * 0.08;
+    f.x = Math.max(4, Math.min(W - 4, f.x)); f.y = Math.max(4, Math.min(H - 4, f.y));
+    const Lx = light(f.x, f.y), gen = P.G.v * Lx, [fE, fM, fC] = fr(f);
+    f.stock += fE * gen;
+    f.c += fC * gen - f.c * DC;
+    const col = cols.get(f.col); if (col) { col.M += fM * gen; col.inflow += fM * gen; }
+    f.age++;
+    if (f.age > f.life * (Lx >= 0.5 ? 1.5 : 1)) deaths.push(f);
+    else if (f.stock >= P.L.v && fitos.length + births.length < 1600) births.push(f);
+  }
+  for (const f of births) reproduce(f);
+  // semeadura mínima: se o mundo quase zerar, nasce um fundador no sol
+  if (tick % 500 === 0 && fitos.length < 30) { const a = rnd() * 6.28, r = rnd() * 200; const c = newCol(0); newFito(500 + Math.cos(a) * r, 310 + Math.sin(a) * r, 0.2 + rnd() * 0.8, rnd(), rnd(), c.id); }
+  for (const f of deaths) kill(f, true);
+  // Colônias: centro, borda, grossura, regeneração dos trechos
+  updateCols();
+  // Biomassa
+  for (const b of bio) {
+    const c = cols.get(b.col);
+    const [vx, vy] = flowAt(b.x, b.y);
+    if (c && c.n > 0) {
+      b.x += c.cx - c.pcx; b.y += c.cy - c.pcy;
+      const dx = b.x - c.cx, dy = b.y - c.cy, d = Math.hypot(dx, dy), lim = c.req * 0.75;
+      if (d > lim) { b.x -= dx / d * (d - lim) * 0.2; b.y -= dy / d * (d - lim) * 0.2; }
+      b.x += (rnd() - 0.5) * 0.1; b.y += (rnd() - 0.5) * 0.1;
+    } else { b.col = -1; b.x += vx * 0.5; b.y += vy * 0.5; b.e -= 0.002; }
+  }
+  bio = bio.filter(b => b.e > 0.5);
+  if (!cellsAwake && fitos.length >= WAKE) cellsAwake = true;
+  if (on.cells && cellsAwake) for (const c of cells) cellStep(c);
+}
+function breakLink(a, b) {
+  a.links = a.links.filter(i => i !== b.id); b.links = b.links.filter(i => i !== a.id);
+  const c = cols.get(a.col); if (c) c.dirty = true;
+}
+function reproduce(f) {
+  for (let t = 0; t < 8; t++) {
+    const a = rnd() * 6.2832, x = f.x + Math.cos(a) * SP, y = f.y + Math.sin(a) * SP;
+    if (x < 5 || y < 5 || x > W - 5 || y > H - 5) continue;
+    let free = true; near(x, y, SP, o => { if (Math.hypot(o.x - x, o.y - y) < SP * 0.8) free = false; });
+    if (!free) continue;
+    const m = P.mut.v, mu = v => Math.max(0, Math.min(1, v + gauss() * m));
+    f.stock *= 0.5;
+    const ch = newFito(x, y, mu(f.gE), mu(f.gM), mu(f.gC), f.col, f.stock);
+    if (f.links.length < MAXLINK) { f.links.push(ch.id); ch.links.push(f.id); }
+    grid[Math.min(GY - 1, (y / GS) | 0) * GX + Math.min(GX - 1, (x / GS) | 0)].push(ch);
+    return;
+  }
+  f.stock = Math.min(f.stock, P.L.v);   // sem espaço: espera no limite
+}
+function kill(f, natural) {
+  byId.delete(f.id);
+  for (const id of f.links) { const o = byId.get(id); if (o) o.links = o.links.filter(i => i !== f.id); }
+  const c = cols.get(f.col);
+  if (c) { c.dirty = true; if (natural) { const share = c.n > 0 ? c.M / c.n : 0; bio.push({ x: f.x, y: f.y, e: f.stock + share * 0.5, col: c.id }); c.M -= share * 0.5; } }
+  f.dead = true;
+}
+function updateCols() {
+  fitos = fitos.filter(f => !f.dead);
+  // Fissão: componentes conexas nas colônias que perderam ligação
+  for (const c of cols.values()) {
+    if (!c.dirty) continue; c.dirty = false;
+    const ms = fitos.filter(f => f.col === c.id); if (ms.length < 2) continue;
+    const seen = new Set(), comps = [];
+    for (const s of ms) {
+      if (seen.has(s.id)) continue;
+      const comp = [], st = [s]; seen.add(s.id);
+      while (st.length) { const f = st.pop(); comp.push(f); for (const id of f.links) { const o = byId.get(id); if (o && !seen.has(id) && o.col === c.id) { seen.add(id); st.push(o); } } }
+      comps.push(comp);
+    }
+    if (comps.length < 2) continue;
+    comps.sort((a, b) => b.length - a.length);
+    const total = ms.length, M0 = c.M;
+    c.M = M0 * comps[0].length / total;
+    for (let i = 1; i < comps.length; i++) { const nc = newCol(M0 * comps[i].length / total); nc.R.set(c.R); for (const f of comps[i]) f.col = nc.id; }
+  }
+  for (const c of cols.values()) { c.pcx = c.cx; c.pcy = c.cy; c.n = 0; c.sx = 0; c.sy = 0; }
+  for (const f of fitos) { const c = cols.get(f.col); c.n++; c.sx += f.x; c.sy += f.y; }
+  for (const [id, c] of cols) {
+    if (c.n === 0) { cols.delete(id); continue; }
+    c.cx = c.sx / c.n; c.cy = c.sy / c.n; if (c.pcx === 0 && c.pcy === 0) { c.pcx = c.cx; c.pcy = c.cy; }
+    c.M = Math.max(0, c.M - c.M * P.delta.v);
+    c.req = Math.sqrt(c.n * SP * SP / Math.PI) + SP * 0.6;
+    c.P = 2 * Math.PI * c.req;
+    c.g = c.M / c.P;
+    const seg = c.P / NSEC, regen = c.inflow / NSEC;
+    for (let s = 0; s < NSEC; s++) { c.R[s] = Math.max(0, Math.min(c.g * seg, c.R[s] - regen)); }
+  }
+}
+const sectorOf = (c, x, y) => (((Math.atan2(y - c.cy, x - c.cx) / 6.2832 + 1) % 1) * NSEC) | 0;
+const thickAt = (c, s) => Math.max(0, c.g - c.R[s] / (c.P / NSEC));
+const isOpen = (c, s) => thickAt(c, s) <= 0.02 * Math.max(1, c.g) || c.g < 0.05;
+
+// ── Célula: caça, perfura, come ──────────────────────────────────────
+function cellStep(c) {
+  const meta = cellMeta(c.e); c.e -= meta; c.meta += meta;
+  if (c.e <= 0) { c.deaths++; spawnCell(cells.indexOf(c), c); return; }
+  const r = cellR(c.e);
+  // alvo: fito mais próximo (prefere colônias grandes, como o PF por colônia sugere)
+  let best = null, bd = 1e9;
+  for (const col of cols.values()) { const d = Math.hypot(col.cx - c.x, col.cy - c.y) - col.req - Math.sqrt(col.n) * 6; if (d < bd) { bd = d; best = col; } }
+  if (!best) return;
+  let tf = null, td = 1e9;
+  for (const f of fitos) if (f.col === best.id) { const d = Math.hypot(f.x - c.x, f.y - c.y); if (d < td) { td = d; tf = f; } }
+  if (!tf) return;
+  const sp = 0.35 * CELL_R0 / r * 1.6, dx = tf.x - c.x, dy = tf.y - c.y, d = Math.hypot(dx, dy) || 1;
+  const [vx, vy] = flowAt(c.x, c.y);
+  let nx = c.x + dx / d * sp + vx * 0.5, ny = c.y + dy / d * sp + vy * 0.5;
+  // barreira: a célula não chega perto de fito de colônia com o trecho fechado
+  let blockedCol = null, blockedSec = -1;
+  near(nx, ny, r + SP, f => {
+    const col = cols.get(f.col); if (!col) return;
+    const s = sectorOf(col, f.x, f.y), lim = r + SP * 0.6, dd = Math.hypot(f.x - nx, f.y - ny);
+    if (dd < lim && !isOpen(col, s)) {
+      const ux = (nx - f.x) / (dd || 1), uy = (ny - f.y) / (dd || 1); nx = f.x + ux * lim; ny = f.y + uy * lim;
+      if (!blockedCol || col === best) { blockedCol = col; blockedSec = s; }
+    }
+  });
+  c.x = Math.max(r, Math.min(W - r, nx)); c.y = Math.max(r, Math.min(H - r, ny));
+  c.state = 'caçando';
+  if (blockedCol) {
+    // perfura os trechos cobertos pela largura da célula
+    const col = blockedCol, D = Math.hypot(c.x - col.cx, c.y - col.cy) || 1, half = Math.asin(Math.min(1, r / D));
+    const a0 = Math.atan2(c.y - col.cy, c.x - col.cx), secs = new Set();
+    for (let k = -4; k <= 4; k++) { const a = a0 + half * k / 4; secs.add((((a / 6.2832 + 1) % 1) * NSEC) | 0); }
+    const seg = col.P / NSEC, per = P.drill.v / secs.size;
+    let spent = 0;
+    for (const s of secs) { const cap = col.g * seg; if (col.R[s] < cap) { const was = isOpen(col, s); const add = Math.min(per, cap - col.R[s]); col.R[s] += add; spent += add; if (!was && isOpen(col, s)) c.holes++; } }
+    c.e -= spent; c.drillSpent += spent; c.state = 'perfurando';
+  }
+  // come fitos expostos e biomassa ao alcance
+  near(c.x, c.y, r + 4, f => {
+    if (f.dead) return; const col = cols.get(f.col); if (!col) return;
+    if (Math.hypot(f.x - c.x, f.y - c.y) > r + 3) return;
+    if (!isOpen(col, sectorOf(col, f.x, f.y))) return;
+    const val = 46 + f.stock; c.e = Math.min(20000, c.e + val); c.gain += val; c.eaten++; c.state = 'comendo';
+    kill(f, false);
+  });
+  for (const b of bio) {
+    if (b.e <= 0 || Math.hypot(b.x - c.x, b.y - c.y) > r + 3) continue;
+    const col = cols.get(b.col); if (col && !isOpen(col, sectorOf(col, b.x, b.y))) continue;
+    const bite = Math.min(b.e, r * 0.2); b.e -= bite; c.e = Math.min(20000, c.e + bite); c.gain += bite;
+  }
+  fitos = fitos.filter(f => !f.dead);
+}
+
+// ── Desenho ───────────────────────────────────────────────────────────
+function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+function draw() {
+  const dark = document.documentElement.dataset.theme !== 'light';
+  g.clearRect(0, 0, W, H);
+  g.fillStyle = css('--sun');
+  for (const s of SUNS) { g.beginPath(); g.arc(s.x, s.y, s.r, 0, 6.2832); g.fill(); }
+  // membrana: borda grossa (círculos largos) e miolo por cima → só o contorno externo aparece
+  const rIn = SP * 0.95, byCol = new Map();
+  for (const f of fitos) { let a = byCol.get(f.col); if (!a) byCol.set(f.col, a = []); a.push(f); }
+  for (const c of cols.values()) {
+    const ms = byCol.get(c.id) || [], w = 1.2 + Math.min(7, c.g * 1.1);
+    for (const f of ms) {
+      const th = c.g > 0 ? thickAt(c, sectorOf(c, f.x, f.y)) / c.g : 0;
+      g.fillStyle = dark ? `rgba(184,239,122,${0.15 + 0.85 * th})` : `rgba(90,170,40,${0.15 + 0.85 * th})`;
+      g.beginPath(); g.arc(f.x, f.y, rIn + w, 0, 6.2832); g.fill();
+    }
+    g.fillStyle = dark ? '#1d3a22' : '#dff3cf';
+    for (const f of ms) { g.beginPath(); g.arc(f.x, f.y, rIn, 0, 6.2832); g.fill(); }
+  }
+  // biomassa
+  g.fillStyle = '#8a5a2b';
+  for (const b of bio) { g.beginPath(); g.arc(b.x, b.y, 1.8 + Math.min(4, Math.sqrt(b.e) * 0.3), 0, 6.2832); g.fill(); }
+  // fitos
+  for (const f of fitos) {
+    const rr = 2.4 + 2.2 * Math.min(1, f.stock / P.L.v);
+    if (on.gen) { const [e, m, cc] = fr(f); g.fillStyle = `rgb(${(e * 255) | 0},${(m * 255) | 0},${(cc * 255) | 0})`; }
+    else g.fillStyle = dark ? '#3fbf5f' : '#2a9a46';
+    g.beginPath(); g.arc(f.x, f.y, rr, 0, 6.2832); g.fill();
+  }
+  // células
+  for (const c of (on.cells ? cells : [])) {
+    const r = cellR(c.e);
+    g.fillStyle = 'rgba(91,141,239,.30)'; g.strokeStyle = '#5b8def'; g.lineWidth = 2;
+    g.beginPath(); g.arc(c.x, c.y, r, 0, 6.2832); g.fill(); g.stroke();
+    g.fillStyle = css('--fg'); g.font = '11px system-ui'; g.textAlign = 'center';
+    g.fillText(`${c.name} · ${Math.round(c.e)} · ${c.state}`, c.x, c.y - r - 5);
+  }
+  // rótulo das colônias grandes: tamanho e grossura
+  g.font = '11px system-ui'; g.textAlign = 'center'; g.fillStyle = css('--mut');
+  for (const c of cols.values()) if (c.n >= 12) g.fillText(`${c.n} · g ${c.g.toFixed(1)}`, c.cx, c.cy - c.req - 10);
+}
+
+// ── Painéis ───────────────────────────────────────────────────────────
+function panels() {
+  const cs = [...cols.values()], big = cs.reduce((m, c) => Math.max(m, c.n), 0);
+  const multi = cs.filter(c => c.n >= 2), avgN = multi.length ? multi.reduce((s, c) => s + c.n, 0) / multi.length : 0;
+  const gw = multi.length ? multi.reduce((s, c) => s + c.g * c.n, 0) / multi.reduce((s, c) => s + c.n, 0) : 0;
+  const bioIn = bio.filter(b => b.col >= 0).length;
+  document.getElementById('tWorld').innerHTML = [
+    ['Tick', tick.toLocaleString('pt-BR')], ['Fitos', fitos.length], ['Colônias (todas / 2+)', `${cs.length} / ${multi.length}`],
+    ['Maior colônia', big], ['Tamanho médio (2+)', avgN.toFixed(1)], ['Grossura média (2+)', gw.toFixed(2)],
+    ['Biomassa presa / solta', `${bioIn} / ${bio.length - bioIn}`],
+  ].map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('');
+  const acc = { b: [0, 0, 0, 0], m: [0, 0, 0, 0] };
+  for (const f of fitos) { const k = f.links.length <= 3 ? 'b' : 'm', [e, m, c] = fr(f); acc[k][0] += e; acc[k][1] += m; acc[k][2] += c; acc[k][3]++; }
+  const row = (n, a) => `<tr><td>${n} (${a[3]})</td>${[0, 1, 2].map(i => `<td>${a[3] ? (a[i] / a[3] * 100).toFixed(0) + '%' : '–'}</td>`).join('')}</tr>`;
+  document.getElementById('tGen').innerHTML = `<tr><th></th><th>E</th><th>M</th><th>C</th></tr>${row('Borda', acc.b)}${row('Miolo', acc.m)}`;
+  document.getElementById('wake').textContent = cellsAwake ? '' : `Células entram com ${WAKE} fitos (agora ${fitos.length}).`;
+  const tc = document.getElementById('tCells');
+  tc.innerHTML = `<tr><th></th><th>energia</th><th>perfuração</th><th>metabolismo</th><th>ganho</th><th>fitos</th><th>aberturas</th><th>mortes</th><th>ROI</th></tr>` +
+    cells.map(c => { const sp = c.drillSpent + c.meta, roi = sp > 0 ? c.gain / sp : 0; return `<tr><td>${c.name}</td><td>${Math.round(c.e)}</td><td>${Math.round(c.drillSpent)}</td><td>${Math.round(c.meta)}</td><td>${Math.round(c.gain)}</td><td>${c.eaten}</td><td>${c.holes}</td><td>${c.deaths}</td><td class="${roi >= 1 ? 'pos' : 'neg'}">${roi.toFixed(2)}×</td></tr>`; }).join('');
+}
+
+// ── Laço ──────────────────────────────────────────────────────────────
+let last = 0;
+function loop(t) {
+  if (!paused) for (let i = 0; i < P.speed.v; i++) step();
+  draw();
+  if (t - last > 250) { panels(); last = t; }
+  requestAnimationFrame(loop);
+}
+const tog = (id, k) => { const b = document.getElementById(id); b.onclick = () => { on[k] = !on[k]; b.classList.toggle('on', on[k]); }; };
+document.getElementById('bPause').onclick = e => { paused = !paused; e.target.textContent = paused ? 'Continuar' : 'Pausar'; };
+document.getElementById('bReset').onclick = () => reset();
+document.getElementById('bRef').onclick = () => reset('ref');
+document.getElementById('bTheme').onclick = () => { const r = document.documentElement; r.dataset.theme = r.dataset.theme === 'light' ? '' : 'light'; };
+tog('bCells', 'cells'); tog('bFlow', 'flow'); tog('bGen', 'gen');
+mkSliders(); reset(); requestAnimationFrame(loop);
+</script>
+</body>
+</html>
