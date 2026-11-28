@@ -79,6 +79,9 @@ pub struct Gravacao {
     falhas: usize,
     linha_do_tempo: Vec<String>,
     manifesto: Value,
+    /// Primeira e última amostra, para o livro-caixa do RESUMO.md (V6.0.0).
+    primeira_amostra: Option<Value>,
+    ultima_amostra: Option<Value>,
 }
 
 impl Gravacao {
@@ -118,6 +121,8 @@ impl Gravacao {
             falhas: 0,
             linha_do_tempo: Vec::new(),
             manifesto,
+            primeira_amostra: None,
+            ultima_amostra: None,
         };
         gravacao.escrever_manifesto(None)?;
         gravacao.mapa(tick, mapa, "inicio");
@@ -210,6 +215,11 @@ impl Gravacao {
     pub fn amostra<T: Serialize>(&mut self, amostra: &T) {
         match serde_json::to_string(amostra) {
             Ok(linha) => {
+                let valor = serde_json::to_value(amostra).unwrap_or(Value::Null);
+                if self.primeira_amostra.is_none() {
+                    self.primeira_amostra = Some(valor.clone());
+                }
+                self.ultima_amostra = Some(valor);
                 // Cada amostra vai direto para o disco: se o app fechar ou o
                 // computador desligar, tudo até a última amostra fica salvo.
                 if writeln!(self.telemetria, "{linha}")
@@ -337,6 +347,9 @@ impl Gravacao {
         if self.falhas > 0 {
             md.push_str(&format!(" · ⚠️ {} falhas de escrita", self.falhas));
         }
+        if let (Some(primeira), Some(ultima)) = (&self.primeira_amostra, &self.ultima_amostra) {
+            md.push_str(&livro_caixa_md(primeira, ultima));
+        }
         md.push_str("\n\n## Linha do tempo (ecossistema e marcas)\n\n");
         for item in &self.linha_do_tempo {
             md.push_str(&format!("- {item}\n"));
@@ -361,6 +374,80 @@ impl Gravacao {
 
 /// Compara dois objetos JSON campo a campo e devolve só o que mudou:
 /// `{ campo: { antes, depois, variacao_pct? } }`.
+/// Seção "Livro-caixa" do RESUMO.md: o que entrou e saiu da energia das
+/// células entre a primeira e a última amostra da gravação (V6.0.0).
+pub fn livro_caixa_md(primeira: &Value, ultima: &Value) -> String {
+    let num = |amostra: &Value, chave: &str| amostra.get(chave).and_then(Value::as_f64).unwrap_or(0.0);
+    let delta = |chave: &str| num(ultima, chave) - num(primeira, chave);
+    let ticks = delta("tick").max(1.0);
+    let populacao = ((num(primeira, "population") + num(ultima, "population")) * 0.5).max(1.0);
+    let celula_tick = ticks * populacao;
+    let entradas = [
+        ("comida (fito)", delta("ledger_food")),
+        ("presas (outras células)", delta("ledger_prey")),
+        ("células inseridas", delta("ledger_inserted")),
+    ];
+    let saidas = [
+        ("basal", delta("ledger_basal")),
+        ("nado (motor)", delta("ledger_swim")),
+        ("mental", delta("ledger_mental")),
+        ("feromônio", delta("ledger_pheromone")),
+        ("sensor de comida", delta("ledger_food_sensor")),
+        ("acréscimo pela idade", delta("ledger_senescence")),
+        ("sucção (fagocitose)", delta("ledger_suction")),
+        ("taxa de doação", delta("ledger_donation_cost")),
+    ];
+    let perdas = [
+        ("presas removidas", delta("ledger_prey_removed")),
+        ("morte por idade", delta("ledger_death_age")),
+        ("morte por fome", delta("ledger_death_starvation")),
+        ("comida perdida no teto", delta("ledger_food_cap_loss")),
+    ];
+    let comida = delta("ledger_food") + delta("ledger_prey");
+    let gastos: f64 = saidas.iter().map(|(_, valor)| valor).sum();
+    if comida == 0.0 && gastos == 0.0 {
+        return "\n\n## Livro-caixa\n\nSem dados (gravação de uma versão anterior à V6.0.0).".into();
+    }
+    let mut md = String::from("\n\n## Livro-caixa (energia das células)\n\n");
+    md.push_str(&format!(
+        "Entre os ticks {} e {}, com população média de {:.0}.\n\n",
+        num(primeira, "tick"),
+        num(ultima, "tick"),
+        populacao
+    ));
+    md.push_str("| Conta | Total | Por célula por tick |\n|---|---|---|\n");
+    let mut linha = |grupo: &str, nome: &str, valor: f64| {
+        md.push_str(&format!(
+            "| {grupo} {nome} | {valor:.0} | {:.4} |\n",
+            valor / celula_tick
+        ));
+    };
+    for (nome, valor) in entradas {
+        linha("➕", nome, valor);
+    }
+    for (nome, valor) in saidas {
+        linha("➖", nome, valor);
+    }
+    for (nome, valor) in perdas {
+        linha("·", nome, valor);
+    }
+    let roi = if gastos > 0.0 { comida / gastos } else { 0.0 };
+    let comida_por_fito = num(ultima, "food_energy");
+    let gasto_por_tick = gastos / celula_tick;
+    md.push_str(&format!("\n- **ROI:** {roi:.2}× (comida ganha ÷ gastos de existir e agir)\n"));
+    if gasto_por_tick > 0.0 && comida_por_fito > 0.0 {
+        md.push_str(&format!(
+            "- **Um fito ({comida_por_fito:.0}) paga {:.0} ticks** de vida de uma célula média\n",
+            comida_por_fito / gasto_por_tick
+        ));
+    }
+    md.push_str(&format!(
+        "- **Fechamento:** diferença entre as contas e a energia real = {:.2} (precisa ficar perto de zero)\n",
+        num(ultima, "ledger_error")
+    ));
+    md
+}
+
 pub fn diferenca_de_parametros(antes: &Value, depois: &Value) -> Map<String, Value> {
     let mut mudancas = Map::new();
     let (Value::Object(a), Value::Object(d)) = (antes, depois) else {
@@ -513,6 +600,19 @@ fn data_civil(dias: i64) -> (i64, u32, u32) {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn livro_caixa_do_resumo() {
+        let primeira = json!({"tick": 0, "population": 10, "ledger_food": 0.0, "ledger_basal": 0.0, "food_energy": 92.0});
+        let ultima = json!({"tick": 1000, "population": 10, "ledger_food": 920.0, "ledger_basal": 300.0,
+            "ledger_swim": 160.0, "food_energy": 92.0, "ledger_error": 0.01});
+        let md = livro_caixa_md(&primeira, &ultima);
+        assert!(md.contains("Livro-caixa"));
+        assert!(md.contains("ROI:** 2.00×"));
+        assert!(md.contains("paga 2000 ticks"));
+        let antiga = livro_caixa_md(&json!({"tick": 0}), &json!({"tick": 10}));
+        assert!(antiga.contains("Sem dados"));
+    }
 
     #[test]
     fn carimbo_conhecido() {

@@ -657,6 +657,68 @@ impl LongevityGene {
     }
 }
 
+/// Livro-caixa de energia das células (V6.0.0). Só conta: nenhum valor daqui
+/// volta para a simulação, então o resultado com a mesma seed não muda.
+///
+/// Todos os campos são acumulados desde a criação do mundo (ou desde a carga
+/// de um checkpoint, quando `opening` guarda a energia que já existia). A
+/// conferência é `balance() ≈ energia total das células`.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct EnergyLedger {
+    /// Energia das células que já existiam ao carregar um checkpoint/run.
+    pub opening: f64,
+    /// Fundadores e células inseridas pela interface.
+    pub inserted: f64,
+    /// Ganho efetivo comendo fitoplâncton (depois do teto).
+    pub food: f64,
+    /// Parte da comida que passou do limite de energia e se perdeu.
+    pub food_cap_loss: f64,
+    /// Ganho efetivo comendo outras células (depois do teto).
+    pub prey: f64,
+    /// Energia das células removidas por fagocitose.
+    pub prey_removed: f64,
+    /// Energia transferida por doação (sai de uma célula, entra na outra).
+    pub donated: f64,
+    pub basal: f64,
+    pub swim: f64,
+    pub mental: f64,
+    pub pheromone: f64,
+    pub food_sensor: f64,
+    /// Acréscimo dos custos acima causado pela idade (senescência).
+    pub senescence: f64,
+    /// Custo de ativar a fagocitose (sucção).
+    pub suction: f64,
+    /// Taxa operacional da doação.
+    pub donation_cost: f64,
+    /// Energia de quem morreu de idade.
+    pub death_age: f64,
+    /// Energia de quem morreu de fome (zero ou negativa).
+    pub death_starvation: f64,
+}
+
+impl EnergyLedger {
+    /// Custos de existir e agir (sem perdas por morte).
+    pub fn costs(&self) -> f64 {
+        self.basal
+            + self.swim
+            + self.mental
+            + self.pheromone
+            + self.food_sensor
+            + self.senescence
+            + self.suction
+            + self.donation_cost
+    }
+
+    /// Energia que deveria estar nas células agora, pelas contas.
+    pub fn balance(&self) -> f64 {
+        self.opening + self.inserted + self.food + self.prey
+            - self.prey_removed
+            - self.costs()
+            - self.death_age
+            - self.death_starvation
+    }
+}
+
 /// Estado mutável da câmara. Não sabe desenhar nem toma decisões neurais.
 #[derive(Clone)]
 pub struct World {
@@ -673,6 +735,8 @@ pub struct World {
     pub deaths_by_phagocytosis_total: u64,
     /// Mortes ao alcançar o limite hereditário de longevidade.
     pub deaths_by_age_total: u64,
+    /// Livro-caixa de energia das células (V6.0.0). Não vai no checkpoint.
+    pub ledger: EnergyLedger,
     /// Fagocitoses em curso no último tick (Behavior Spotter).
     pub phagocytosis_pulls: Vec<PhagocytosisPull>,
     /// Luz basal, intensidade e limiar (V5.1). Não vai no checkpoint: a
@@ -754,6 +818,7 @@ impl World {
             deaths_by_starvation_total: 0,
             deaths_by_phagocytosis_total: 0,
             deaths_by_age_total: 0,
+            ledger: EnergyLedger::default(),
             phagocytosis_pulls: Vec::new(),
             sun: SunSettings::default(),
             light_table: LightTable::default(),
@@ -1074,15 +1139,32 @@ impl World {
         observer.begin(TickPhase::Energy);
         for organism in &mut self.organisms {
             let body_cost_scale = organism.physical_area_scale();
-            organism.energy -= ((BASAL_ENERGY_COST
-                + organism.motors.energy_cost(MAX_MOTOR_ENERGY_COST))
-                * body_cost_scale
-                + organism
-                    .brain
-                    .mental_energy_cost(mental_energy_cost, ACTIVE_NEURON_ENERGY_COST)
-                + pheromone_energy_cost(organism)
-                + organism.food_sensor_energy_cost())
+            let swim_cost = organism.motors.energy_cost(MAX_MOTOR_ENERGY_COST);
+            let mental_cost = organism
+                .brain
+                .mental_energy_cost(mental_energy_cost, ACTIVE_NEURON_ENERGY_COST);
+            let chemical_cost = pheromone_energy_cost(organism);
+            let sensor_cost = organism.food_sensor_energy_cost();
+            // Mesma expressão (e mesma ordem de operações em f32) de antes:
+            // o livro-caixa não pode mudar nem um bit do resultado.
+            let total = ((BASAL_ENERGY_COST + swim_cost) * body_cost_scale
+                + mental_cost
+                + chemical_cost
+                + sensor_cost)
                 * organism.energy_cost_multiplier();
+            organism.energy -= total;
+            // Partes em f64; a senescência fica com a diferença, para a soma
+            // bater exatamente com o que saiu da célula.
+            let basal = BASAL_ENERGY_COST as f64 * body_cost_scale as f64;
+            let swim = swim_cost as f64 * body_cost_scale as f64;
+            let ledger = &mut self.ledger;
+            ledger.basal += basal;
+            ledger.swim += swim;
+            ledger.mental += mental_cost as f64;
+            ledger.pheromone += chemical_cost as f64;
+            ledger.food_sensor += sensor_cost as f64;
+            ledger.senescence += total as f64
+                - (basal + swim + mental_cost as f64 + chemical_cost as f64 + sensor_cost as f64);
         }
         observer.end(TickPhase::Energy);
         // ── Etapa 10: remover mortes por energia ou idade ────────────────
@@ -1090,17 +1172,23 @@ impl World {
         let population_before_deaths = self.organisms.len();
         let mut starvation_deaths = 0u64;
         let mut age_deaths = 0u64;
+        let mut age_death_energy = 0.0f64;
+        let mut starvation_death_energy = 0.0f64;
         self.organisms.retain(|organism| {
             let alive = organism.energy > 0.0 && organism.age_ticks < organism.maximum_age_ticks();
             if !alive {
                 if organism.age_ticks >= organism.maximum_age_ticks() {
                     age_deaths += 1;
+                    age_death_energy += organism.energy as f64;
                 } else if organism.energy <= 0.0 {
                     starvation_deaths += 1;
+                    starvation_death_energy += organism.energy as f64;
                 }
             }
             alive
         });
+        self.ledger.death_age += age_death_energy;
+        self.ledger.death_starvation += starvation_death_energy;
         self.deaths_total += (population_before_deaths - self.organisms.len()) as u64;
         self.deaths_by_starvation_total += starvation_deaths;
         self.deaths_by_age_total += age_deaths;
@@ -1125,7 +1213,11 @@ impl World {
 
         for index in winners.iter().flatten() {
             let organism = &mut self.organisms[*index];
+            let before = organism.energy;
             organism.energy = (organism.energy + food_energy).min(reproduction_limit);
+            let gained = organism.energy as f64 - before as f64;
+            self.ledger.food += gained;
+            self.ledger.food_cap_loss += food_energy as f64 - gained;
         }
         self.clamp_organisms_to_physical_bounds();
         observer.end(TickPhase::Feeding);
@@ -1676,6 +1768,10 @@ impl World {
                 genome,
             });
         }
+        let ledger = EnergyLedger {
+            opening: organisms.iter().map(|organism| organism.energy as f64).sum(),
+            ..EnergyLedger::default()
+        };
         Ok(Self {
             tick,
             births_total,
@@ -1685,6 +1781,7 @@ impl World {
             deaths_by_starvation_total,
             deaths_by_phagocytosis_total,
             deaths_by_age_total,
+            ledger,
             phagocytosis_pulls: Vec::new(),
             sun: SunSettings::default(),
             light_table: LightTable::default(),
@@ -1973,8 +2070,9 @@ impl World {
             // pouco. Isso permite que a seleção elimine ataques inúteis.
             let cost_multiplier = self.organisms[predator_index].energy_cost_multiplier()
                 * self.organisms[predator_index].physical_area_scale();
-            self.organisms[predator_index].energy -=
-                MAX_PHAGOCYTOSIS_ENERGY_COST * activation * cost_multiplier;
+            let suction_cost = MAX_PHAGOCYTOSIS_ENERGY_COST * activation * cost_multiplier;
+            self.organisms[predator_index].energy -= suction_cost;
+            self.ledger.suction += suction_cost as f64;
 
             let predator_radius = self.organisms[predator_index].physical_radius();
             let prey_radius = self.organisms[prey_index].physical_radius();
@@ -2125,10 +2223,19 @@ impl World {
         }
         for (index, gain) in energy_gains.into_iter().enumerate() {
             if gain > 0.0 && !consumed[index] {
+                let before = self.organisms[index].energy;
                 self.organisms[index].energy =
                     (self.organisms[index].energy + gain).min(reproduction_limit);
+                self.ledger.prey += self.organisms[index].energy as f64 - before as f64;
             }
         }
+        self.ledger.prey_removed += self
+            .organisms
+            .iter()
+            .zip(&consumed)
+            .filter(|(_, consumed)| **consumed)
+            .map(|(organism, _)| organism.energy as f64)
+            .sum::<f64>();
         let population_before = self.organisms.len();
         self.organisms = self
             .organisms
@@ -2183,8 +2290,11 @@ impl World {
             if transfer <= 0.0 {
                 continue;
             }
-            donor.energy -= transfer + transfer * operational_cost;
+            let debit = transfer + transfer * operational_cost;
+            donor.energy -= debit;
             recipient.energy += transfer;
+            self.ledger.donated += transfer as f64;
+            self.ledger.donation_cost += debit as f64 - transfer as f64;
         }
     }
 
@@ -2580,6 +2690,7 @@ impl World {
         let longevity_gene =
             LongevityGene::founder(self.next_random_unit(), InitialNeuralConfiguration::Classic);
         let organism = self.make_organism(position, genome, longevity_gene, 1, STARTING_ENERGY);
+        self.ledger.inserted += organism.energy as f64;
         self.organisms.push(organism);
         true
     }
@@ -2620,6 +2731,7 @@ impl World {
         let longevity_gene =
             LongevityGene::founder(self.next_random_unit(), initial_neural_configuration);
         let organism = self.make_organism(position, genome, longevity_gene, 1, STARTING_ENERGY);
+        self.ledger.inserted += organism.energy as f64;
         self.organisms.push(organism);
         true
     }
@@ -2636,6 +2748,7 @@ impl World {
         let longevity_gene =
             LongevityGene::founder(self.next_random_unit(), initial_neural_configuration);
         let organism = self.make_organism(position, genome, longevity_gene, 1, STARTING_ENERGY);
+        self.ledger.inserted += organism.energy as f64;
         self.organisms.push(organism);
     }
 
@@ -3520,6 +3633,42 @@ mod tests {
         assert!(food > 0);
         assert_eq!(single, run(4).0);
         assert_eq!(single, run(3).0);
+    }
+
+    #[test]
+    fn energy_ledger_balances_the_total_energy_of_the_cells() {
+        let mut world = World::new(91, 24);
+        let flow = FlowField::new(91).with_intensity(0.0);
+        for _ in 0..800 {
+            world.tick(
+                &flow,
+                2.0,
+                2.0,
+                600,
+                FOOD_ENERGY,
+                DEFAULT_MENTAL_ENERGY_COST,
+                MAX_ENERGY,
+                1_000.0,
+            );
+        }
+        let total: f64 = world.organisms.iter().map(|o| o.energy as f64).sum();
+        let ledger = world.ledger;
+        assert!(ledger.inserted > 0.0);
+        assert!(ledger.basal > 0.0);
+        let scale = ledger.inserted + ledger.food + ledger.prey + 1.0;
+        let error = (ledger.balance() - total).abs();
+        assert!(
+            error <= scale * 1e-4,
+            "livro-caixa não fecha: saldo {} × energia {total} (erro {error})",
+            ledger.balance()
+        );
+
+        // Ao carregar um checkpoint, a energia existente vira o saldo inicial.
+        let mut bytes = Vec::new();
+        world.write_checkpoint(&mut bytes).unwrap();
+        let restored = World::read_checkpoint(&mut bytes.as_slice()).unwrap();
+        assert!((restored.ledger.balance() - total).abs() < 1e-6 * scale);
+        assert_eq!(restored.ledger.inserted, 0.0);
     }
 
     #[test]
