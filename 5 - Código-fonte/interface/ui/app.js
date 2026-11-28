@@ -90,7 +90,7 @@ const getF = path => { if (!path.includes('.')) return S[path]; const [g, k] = p
 const setF = (path, v) => { const [g, k] = path.split('.'); S[g][k] = v; };
 const isDirty = path => { const [g, k] = path.split('.'); if (g === 'env') return S.env[k] !== S.envApplied[k]; if (g === 'init') return S.init[k] !== S.initApplied[k]; return false; };
 const envPending = () => Object.keys(S.env).filter(k => S.env[k] !== S.envApplied[k]);
-const BIO_KEYS = ['min_repro', 'limit', 'mental', 'emission', 'lifetime', 'phyto_gen', 'phyto_limit', 'phyto_flip', 'food_energy', 'membrane_knee', 'membrane_decay', 'membrane_regen', 'membrane_tension'];
+const BIO_KEYS = ['min_repro', 'limit', 'mental', 'emission', 'lifetime', 'phyto_gen', 'phyto_limit', 'phyto_flip', 'membrane_knee', 'membrane_decay', 'membrane_regen', 'membrane_tension'];
 const bioPending = () => envPending().filter(k => BIO_KEYS.includes(k));
 const physPending = () => envPending().filter(k => !BIO_KEYS.includes(k));
 const initPending = () => Object.keys(S.init).filter(k => S.init[k] !== S.initApplied[k]);
@@ -271,7 +271,6 @@ function tabBiologia() {
       ${slider('env.phyto_gen', 'Geração no sol', 0, 5.5, 0.01, 'energia/tick', '<span>energia que o fito gera em luz plena; só a parte do estoque faz ele crescer (taxa antiga × 276)</span>', 1, 2)}
       ${slider('env.phyto_limit', 'Limite do fito', 10, 500, 1, 'energia', '<span>estoque em que ele se divide (a área dobra)</span>')}
       ${slider('env.phyto_flip', 'Chance de flip por bit', 0, 20, 0.1, '%', '<span>mutação do genoma do fito em cada divisão</span>', 100, 1)}
-      ${slider('env.food_energy', 'Energia por fito', 1, 500, 1, 'energia', '<span>valor do fito cheio; recém-dividido vale metade</span>')}
       ${slider('env.membrane_knee', 'Joelho da membrana', 10, 2000, 10, 'pontos', '<span>depois dele, engrossar rende cada vez menos</span>')}
       ${slider('env.membrane_decay', 'Desgaste da membrana', 0, 1, 0.01, '%/tick', '<span>sustentação: a reserva perde isso por tick</span>', 100, 2)}
       ${slider('env.membrane_regen', 'Regeneração do trecho', 0, 2, 0.01, 'pontos/tick', '<span>manutenção: um trecho atacado volta para a grossura da colônia</span>', 1, 2)}

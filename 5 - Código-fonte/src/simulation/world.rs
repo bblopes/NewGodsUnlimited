@@ -1524,12 +1524,13 @@ impl World {
             })
         };
 
-        // V6.0.1: o fito vale conforme o tamanho: de metade (recém-dividido)
-        // ao valor cheio da comida (pronto para se dividir).
-        let stock_limit = self.phytoplankton_stock_limit;
+        // V6.0.3: quem come ganha a energia que o fito tem guardada (o
+        // estoque). O fito gera a própria energia pela luz; só o que ele guarda
+        // para se reproduzir fica disponível. `food_energy` deixou de valer.
+        let _ = food_energy;
         for (food_index, winner) in winners.iter().enumerate() {
             let Some(index) = winner else { continue };
-            let value = food_energy * (0.5 + 0.5 * self.food[food_index].fullness(stock_limit));
+            let value = self.food[food_index].stock.max(0.0);
             let organism = &mut self.organisms[*index];
             let before = organism.energy;
             organism.energy = (organism.energy + value).min(reproduction_limit);

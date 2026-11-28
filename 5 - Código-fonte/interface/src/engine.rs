@@ -1808,7 +1808,7 @@ impl WorkerState {
                 let mut amostra = capture_sample(&self.world);
                 amostra.reproduction_minimum = self.env.min_repro;
                 amostra.tps = self.effective_tps;
-                amostra.food_energy = self.env.food_energy;
+                amostra.food_energy = average_phyto_stock(&self.world);
                 gravacao.amostra(&amostra);
                 let pasta = gravacao.pasta.display().to_string();
                 self.gravacao = Some(gravacao);
@@ -2149,7 +2149,7 @@ fn worker(
                     let mut sample = capture_sample(&state.world);
                     sample.reproduction_minimum = state.env.min_repro;
                     sample.tps = state.effective_tps;
-                    sample.food_energy = state.env.food_energy;
+                    sample.food_energy = average_phyto_stock(&state.world);
                     if let Some(gravacao) = state.gravacao.as_mut() {
                         gravacao.amostra(&sample);
                     }
@@ -2490,6 +2490,14 @@ fn phyto_style(particle: &Phytoplankton, stock_limit: f32) -> u32 {
     (full << 24) | (r << 16) | (g << 8) | b
 }
 
+/// V6.0.3: energia média que um fito tem guardada (o que vale para quem come).
+fn average_phyto_stock(world: &World) -> f32 {
+    if world.food.is_empty() {
+        return 0.0;
+    }
+    world.food.iter().map(|particle| particle.stock).sum::<f32>() / world.food.len() as f32
+}
+
 fn capture_sample(world: &World) -> Sample {
     let population = world.organisms.len();
     let ledger = world.ledger;
@@ -2560,7 +2568,7 @@ fn capture_sample(world: &World) -> Sample {
         ledger_death_starvation: ledger.death_starvation,
         energy_total,
         ledger_error: ledger.balance() - energy_total,
-        food_energy: FOOD_ENERGY,
+        food_energy: average_phyto_stock(world),
         phyto_stock: phyto[0],
         phyto_gene_stock: phyto[1],
         phyto_gene_membrane: phyto[2],

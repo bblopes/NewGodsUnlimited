@@ -29,8 +29,13 @@ reentrâncias.
 - **Biologia › Fitoplâncton:** quatro controles novos: joelho da membrana,
   desgaste, regeneração do trecho e tensão.
 - **Telemetria:** cartão "Membrana das colônias" (grossura média e maior).
+- **Ajuste pedido às 20:44 — o fito vale o que ele guardou:** o controle
+  "Energia por fito" saiu. Quem come um fito ganha exatamente a energia que
+  ele tem no estoque (de 0 até o limite do fito). O fito gera a própria
+  energia pela luz, e só o que ele guarda para se reproduzir fica disponível.
+  Fito que gasta tudo com membrana e coesão vale pouco como comida.
 
-**O que muda para você:** as colônias ganham o saquinho. A membrana ainda
+**O que muda para você:** as colônias ganham o saquinho, e o controle "Energia por fito" saiu de Biologia. A membrana ainda
 não segura células (a perfuração é a V6.0.4). Runs salvas antes da V6.0.3
 começam com a membrana vazia.
 
