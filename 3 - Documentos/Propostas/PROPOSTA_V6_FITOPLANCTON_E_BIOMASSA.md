@@ -1,220 +1,230 @@
 # V6 — Fitoplâncton e biomassa
 
-**Estado: revisão 2, para aprovar.** Reorganizada em 28/11/2026 (sessão
-NGU-2026-11-28-1459, fala das 15:13), a partir da revisão 1 (sessão
-NGU-2026-11-28-03, falas das 14:29 e 14:47). Base de código: `main` na V5.1.3.
+**Estado: revisão 3, para aprovar.** Registrada em 28/11/2026, sessão
+NGU-2026-11-28-1459, falas das 15:13 e 15:47, com as imagens da célula
+queimando a membrana. Revisões anteriores: 1 (sessão NGU-2026-11-28-03) e 2
+(15:13). Base de código: `main` na V5.1.3.
 
-Simulador da mecânica: [poc/SIM_V6_COLONIAS.html](poc/SIM_V6_COLONIAS.html)
-(abra no navegador). POC antiga, só da aparência:
-[poc/POC_COLONIA_FITOPLANCTON.html](poc/POC_COLONIA_FITOPLANCTON.html).
-Proposta anterior da biomassa, ainda válida no que não mudar aqui:
+Simulador da mecânica: [poc/SIM_V6_COLONIAS.html](poc/SIM_V6_COLONIAS.html).
+Ele ainda roda a perfuração da revisão 2 e será atualizado com a 3.
+Proposta anterior da biomassa, válida no que não mudar aqui:
 [PROPOSTA_BIOMASSA.md](PROPOSTA_BIOMASSA.md).
 
 ## 0. Onde paramos
 
 - A **V5 - Funções novas** termina na **V5.1.3**.
-- A **V6 - Fitoplâncton e biomassa** é a única V6. A "V6 — Dinâmicas de
-  sobrevivência" (curva de velocidade pelo tamanho, custo do motor, corrente
-  pelo tamanho), que outra conversa abriu às 14:09, **sai da V6**. Ela vai
-  para o backlog, sem data (seção 10).
+- A **V6 - Fitoplâncton e biomassa** é a única V6. As "dinâmicas de
+  sobrevivência" (velocidade e tamanho da célula) estão no backlog, sem data.
 - **V7: não decidida.**
 
-## 1. O que mudou da revisão 1 para a 2
+## 1. Resumo em 10 linhas
 
-| Revisão 1 | Revisão 2 (decisão do Bruno, 15:13) |
-|---|---|
-| a membrana aparece quando há um grupo | **todo fito tem membrana**; o que varia é a grossura |
-| fito sem energia; o custo da membrana encurta a vida | **fito com energia própria**, gerada pela luz; vida fixa, e o sol só dá buff de vida |
-| reprodução por sorteio (taxa × luz) | **reprodução por estoque**: o fito engorda e se divide ao bater o "limite do fito" (slider novo) |
-| ninguém escolhe nada | **genoma pequeno** com 3 canais de gasto, herdado com mutação, sem rede neural |
-| colônias que se tocam se fundem | **não se fundem**: encostam e não se misturam |
-| custo pela borda que cabe a cada fito | a grossura é **energia da colônia ÷ borda da colônia** |
-| emissão de PF por fito | **PF por colônia** (lógica multicelular) |
-| perfuração com custo chutado (P4) | custo **calibrado pelo ROI** das células na run 847291530 (seção 7) |
+1. Todo fito **gera energia** pela luz. A vida é fixa e o sol dá buff de vida.
+2. O fito divide a energia em **3 canais**, conforme o genoma: **estoque**
+   (cresce até o dobro da área e se divide), **membrana** (para a colônia) e
+   **coesão** (ligações mais fortes).
+3. O filho nasce **ligado** ao pai. Colônia = família ligada. Colônias **não
+   se fundem**, e fito solto **não é adotado**.
+4. **Toda colônia tem membrana**, de grossura variável.
+5. A energia da membrana tem **dois usos**: **sustentação** (manter a
+   grossura da borda toda) e **manutenção** (repor os trechos atacados).
+6. A célula **empurra** a colônia, a membrana encosta nela e a célula
+   **queima o trecho de contato**. É a corrida: mastigação da célula ×
+   regeneração da colônia.
+7. Se o trecho zera, a célula **entra**. A colônia pode **fechar atrás dela**,
+   e ela fica presa até mastigar a saída ou comer a colônia toda.
+8. Fito morto libera **70%** da energia como biomassa, que fica presa na
+   colônia e pode ficar por cima dos fitos.
+9. Membrana muito grossa **atenua o PF** da colônia (versão simples
+   primeiro, relatório depois).
+10. Os números saem do **ROI das células** da run 847291530.
 
-## 2. O fito novo
+## 2. O fito
 
-### 2.1 Energia
+### 2.1 Energia e vida
 
-- O fito **gera energia** a cada tick, conforme a luz da casa:
-  `geração = G_sol × luz(casa)`. Na sombra a luz é a basal (0,1), e ele gera
+- Geração por tick: `G_sol × luz(casa)`. Na sombra (luz basal 0,1), ele gera
   10% do que geraria no sol.
-- A **vida é fixa** (slider de tempo de vida que já existe). No sol ela é
-  ×1,5, como hoje. Esse é só um buff de vida e não mexe na energia.
-- Ele **não decide nada**. Toda a energia gerada vai, todo tick, para os
-  três canais na proporção do genoma.
+- **Vida:** termina por idade ou porque alguém o comeu. O teto de idade é
+  o slider de tempo de vida (×1,5 no sol, como hoje). *Opção (Q4):* um gene
+  de longevidade no fito, como o das células, limitado pelo slider.
+- Ele **não decide nada**. A energia gerada vai, todo tick, para os três
+  canais.
 
 ### 2.2 Os três canais
 
-| Canal | Para onde vai a energia | Efeito |
+| Canal | Para onde vai | Efeito |
 |---|---|---|
-| **E — Estoque** | para o corpo do próprio fito | ele engorda (raio cresce um pouco) e, ao chegar no **limite do fito**, divide-se: metade do estoque para cada um |
-| **M — Membrana** | para a reserva de membrana da **colônia** | a membrana de todos fica mais grossa |
-| **C — Coesão** | para a força das ligações do próprio fito | ele puxa mais forte os vizinhos ligados e as ligações dele rompem menos |
+| **E — Estoque** | para o corpo do fito | ele cresce; ao chegar no **dobro da área** (= "limite do fito", slider novo), divide-se em dois |
+| **M — Membrana** | para a reserva de membrana da **própria** colônia | paga sustentação e manutenção |
+| **C — Coesão** | para as ligações do fito | ele puxa mais forte e rompe menos |
 
-Fito gordo fica um pouco **maior e mais lento na corrente**, com a mesma
-compensação de tamanho das células. Assim, dentro da colônia, os fitos
-mudam de lugar conforme a corrente, cada um num ritmo.
+- O estoque serve **só para multiplicar**.
+- Fito maior anda um pouco **mais devagar** na corrente, por isso os fitos
+  se movem dentro da colônia em ritmos diferentes.
+- **Calibração inicial:** limite do fito = 92 (o valor de comida de hoje).
+  `G_sol = 92 / (2.500 × fE típico)`, que dá ≈ 0,074 com `fE ≈ 0,5`. Assim,
+  um fito típico no sol se divide a cada ~2.500 ticks, o mesmo ritmo de
+  hoje, e na sombra não se reproduz. Com 0,037, a população morria no
+  simulador.
 
 ### 2.3 Genoma do fito
 
-- São três números entre 0 e 1: `gE`, `gM`, `gC`. A fração que vai para cada
-  canal é o gene dividido pela soma dos três: `fE = gE / (gE + gM + gC)`.
-  Isso deixa tudo relativo à energia que o fito gera.
-- O filho herda os três genes com **mutação**: cada gene recebe um ruído de
-  tamanho `taxa de mutação` (slider). O resultado fica preso entre 0 e 1.
-- O genoma ocupa 3 floats por fito. Não há rede neural.
+- Três prioridades: `gE`, `gM`, `gC`, entre 0 e 1. A fração de cada canal é
+  a prioridade dividida pela soma das três. Todos os fitos são **a mesma
+  espécie**: o que muda é só quanto cada um prioriza cada canal.
+- O filho herda o genoma com uma pequena variação (mutação; ver Q5).
+- Não há rede neural.
 
-**Problema da evolução (posição técnica).** A membrana é um bem comum: quem
-paga é o fito, quem ganha é a colônia toda. Por isso um fito "aproveitador"
-(muito E, pouco M) se reproduz mais rápido que os vizinhos e tende a tomar
-conta da colônia. Duas coisas seguram isso:
+### 2.4 Resposta química: a colônia se otimiza sem decidir
 
-1. **A colônia é um clone.** O filho nasce ligado ao pai, e colônias não se
-   misturam. Por isso a colônia inteira é quase uma família, e colônias com
-   membrana boa sobrevivem mais à predação. É seleção de parentesco, e na
-   biologia real funciona assim também.
-2. **Borda × miolo.** A ideia do Bruno ("na borda, mais filhos; no miolo,
-   mais membrana") pede que o mesmo genoma se comporte diferente conforme a
-   posição. Com genes fixos isso só aparece se linhagens diferentes ficarem
-   em lugares diferentes, o que é fraco. A opção **G2** resolve sem rede
-   neural: um quarto gene `gV` (vizinhança) desloca a fração de membrana
-   conforme quantos vizinhos ligados o fito tem.
-   `gM_efetivo = gM + gV × (vizinhos / 6 − 0,5)`. É uma regra fixa de
-   reação, não uma decisão. Fica como pergunta (Q3).
+**O problema que o simulador mostrou.** Com prioridades fixas, os fitos
+que põem pouco em membrana se reproduzem mais e tomam conta da colônia
+(seção 7.4). A membrana some aos poucos.
 
-### 2.4 Reprodução
+**A proposta**, no lugar do "gene de vizinhança": cada fito sente dois
+sinais químicos simples, e o genoma diz **quanto ele reage** a cada um.
 
-- O fito divide-se quando `estoque ≥ limite do fito`. O filho nasce
-  **encostado** no pai, a um espaçamento de distância, **ligado** a ele e na
-  mesma colônia.
-- O limite de densidade que já existe continua valendo, mas por colônia:
-  fito que não tem espaço livre perto de si não se divide e segue engordando
-  até o limite.
-- **Calibração inicial:** `limite do fito = 92` (o valor de comida de hoje).
-  Como só a fração `fE` vai para o estoque, `G_sol = 92 / (2.500 × fE
-  típico)`. Com `fE ≈ 0,5`, fica `G_sol ≈ 0,074` por tick, e um fito típico no
-  sol se divide a cada ~2.500 ticks, o mesmo ritmo de hoje (taxa 0,0004 ×
-  luz 1). Na sombra (luz 0,1), a divisão levaria ~25.000 ticks, mais que a
-  vida (6.000), e ele não se reproduz, como hoje. No simulador, com
-  `G_sol = 0,037`, a população morria antes de crescer.
-
-## 3. Colônia: ligações, coesão e fissão
-
-### 3.1 Quem está ligado a quem
-
-- Cada fito guarda as suas **ligações** (até 6 vizinhos) e o **id da
-  colônia**. A colônia é o grupo de fitos ligados entre si, direta ou
-  indiretamente. É a "lista ligada" que o Bruno descreveu.
-- A ligação nasce:
-  - entre **pai e filho**, no nascimento;
-  - entre dois fitos **da mesma colônia** que ficam próximos (fecha a malha).
-- Fitos de **colônias diferentes não se ligam** (não se fundem): as
-  membranas encostam e se empurram.
-
-### 3.2 Força entre fitos
+| Sinal | O que o fito sente | Como se calcula |
+|---|---|---|
+| **Exposição** | "estou encostado no meio externo" | 1 se o fito está na borda da colônia (tem lado sem vizinho), 0 no miolo |
+| **Alarme** | "a membrana perto de mim está sendo atacada" | sobe nos fitos perto de um trecho queimado e se espalha pelas ligações, diminuindo a cada salto |
 
 ```text
-fitos ligados:
-  d < espaçamento            → empurra (não se sobrepõem)
-  espaçamento < d < ruptura  → puxa, com rigidez k = k0 × (1 + (cᵢ + cⱼ) / C_ref)
-  d > ruptura                → a ligação rompe
-fitos da mesma colônia sem ligação: atração fraca de curto alcance (o "ímã")
-fitos de colônias diferentes: só repulsão de contato entre as membranas
+prioridade de membrana efetiva = gM + sExp × exposição + sAlm × alarme
+prioridade de estoque efetiva  = gE − (mesma quantia, sem ficar negativa)
 ```
 
-- `cᵢ` é a energia de coesão acumulada pelo fito (canal C), que se desgasta
-  devagar. Mais coesão quer dizer mola mais dura e ruptura mais longe:
-  `ruptura = R0 × (1 + (cᵢ + cⱼ) / C_ref)`, com teto.
-- A corrente age em cada fito. Quando ela puxa partes da colônia em sentidos
-  diferentes com mais força que as molas, as ligações rompem.
+- `sExp` e `sAlm` são **dois genes de sensibilidade** herdados. Um fito com
+  `sExp` alto põe mais em membrana quando está na borda. Um com `sAlm` alto
+  desvia energia para a membrana quando ela é atacada.
+- **Ninguém decide.** É uma reação química fixa, como uma planta que fecha
+  os poros no calor. A evolução ajusta as sensibilidades. Colônias cujas
+  linhagens reagem bem resistem mais e deixam mais filhos.
+- Resultado esperado: na **borda**, mais membrana; no **miolo**, mais
+  estoque. Durante um **ataque**, a colônia toda desvia energia para o
+  reparo. É a "otimização da disposição" que você pediu.
+- Fica como pergunta Q3 (aprovar os dois sinais).
+
+## 3. Colônia
+
+### 3.1 Ligações
+
+- Cada fito guarda até 6 ligações e o id da colônia (a "lista ligada").
+- A ligação nasce entre **pai e filho** e entre dois fitos **da mesma
+  colônia** que ficam próximos.
+- Fitos de colônias diferentes **não se ligam**. Fito solto **não é
+  adotado**.
+
+### 3.2 Forças
+
+```text
+ligados:   d < espaçamento → empurra;  até a ruptura → puxa (rigidez cresce com a coesão);  além → rompe
+mesma colônia, sem ligação: atração fraca de curto alcance (o "ímã")
+colônias diferentes: as membranas encostam e se empurram
+```
 
 ### 3.3 Fissão
 
-- Quando ligações rompem e a colônia fica partida em dois grupos sem
-  ligação entre eles, ela vira **duas colônias**. A reserva de membrana é
-  dividida na proporção dos fitos.
-- Isso é checado com uma busca de componentes conexas, só nas colônias que
-  perderam alguma ligação naquele tick.
+- Quando a colônia fica partida em dois grupos sem ligação, ela vira duas.
+  A reserva de membrana é dividida na proporção dos fitos.
 
-### 3.4 Fito sozinho
+### 3.4 Colônia dentro de colônia
 
-- Ele é uma colônia de 1: tem membrana (fininha), emite PF e pode começar
-  uma colônia quando se divide.
-- **Pergunta Q2:** um fito solto (colônia de 1) que encosta numa colônia
-  pode ser adotado por ela? Pela regra "não se fundem", não pode.
+O simulador mostrou colônias nascendo **dentro** de outras (fissão no
+miolo). Você gostou. As regras:
+
+- A colônia de dentro guarda quem é a **colônia mãe** (a de fora).
+- A membrana da mãe **segura** a de dentro, como segura a biomassa: ela não
+  escapa.
+- A de dentro **só paga a própria membrana**, não a da mãe.
+- As duas membranas encostam e não se misturam, como colônias vizinhas.
+- Se a mãe acabar (comida ou dividida), a de dentro fica livre.
 
 ## 4. Membrana
 
-### 4.1 Reserva e grossura
+### 4.1 Reserva, sustentação e manutenção
 
 ```text
-reserva M da colônia:  M ← M + Σ (fMᵢ × geraçãoᵢ) − δ × M        (por tick)
-borda P da colônia:    perímetro do contorno (ou 2π × raio equivalente)
-grossura:              g = M / P
+reserva M  ← + Σ (energia do canal M de cada fito)
+           − sustentação:  δ × M                         (desgaste contínuo)
+           − manutenção:   custo de repor os trechos atacados
+
+grossura alvo T (em pontos) = escala × M / borda
 ```
 
-- `δ` é o desgaste natural (manutenção): sem contribuição, a membrana
-  afina sozinha. Em regime, `M* = Σ contribuição / δ`.
-- Como a contribuição cresce com o número de fitos (N) e a borda cresce com
-  √N, **a grossura cresce com √N**. Colônia grande é bem mais difícil de
-  furar, sem precisar programar isso.
-- A membrana sempre existe. Abaixo de uma grossura mínima ela é só
-  desenhada fininha e não resiste quase nada.
+- **Sustentação:** sem ataque, a reserva chega a um equilíbrio, e a
+  grossura da borda toda fica em `T`.
+- **Manutenção:** cada trecho da borda tem a sua grossura. Um trecho
+  queimado volta a `T` a uma **taxa de regeneração** (pontos por tick),
+  pagando com a reserva. Ataque longo **drena a reserva**: quando ela acaba,
+  o reparo para e a membrana inteira afina.
+- A grossura cresce com a raiz do tamanho da colônia: colônia grande é muito
+  mais difícil de furar.
+- **Escala:** a colônia de referência (100 fitos, metade contribuindo) fica
+  com **T = 200 pontos**, o seu exemplo.
 
-### 4.2 Desenho
+### 4.2 PF atenuado pela grossura
 
-- O contorno continua saindo do **campo de coesão** (metaballs) em volta dos
-  fitos da colônia, calculado por colônia para duas colônias não virarem
-  uma só no desenho.
-- A espessura da borda desenhada é proporcional a `g`. O miolo é
-  verde-claro translúcido.
-- O motor manda posições, id de colônia e grossura. O navegador desenha o
-  contorno.
+- Acima de uma grossura alta, a membrana passa a **diminuir o PF** que a
+  colônia emite. Primeira versão simples: atenuação linear acima de um
+  limiar, com teto.
+- Depois, um **relatório** desse mecanismo: como as células passam a achar
+  ou não as colônias.
 
 ### 4.3 O que a membrana segura
 
-- **Fitos e biomassa presa** não saem: quem cruza a borda da própria colônia
-  é empurrado de volta (a "resistência de movimento").
-- A **biomassa presa** anda junto com a colônia, só pela corrente, e fica
-  confinada.
-- **Células** de fora não entram: a membrana é uma barreira, até ser
-  perfurada.
+- Fitos, biomassa presa e colônias de dentro não saem.
+- Células de fora não entram, até a membrana ser vencida.
 
-## 5. Células comendo: perfuração
+## 5. A célula contra a membrana
 
-- Encostada na membrana e empurrando para dentro, a célula **perfura**:
-  a cada tick ela gasta `taxa de perfuração` de energia e tira a mesma
-  quantidade da grossura **naquele trecho** da borda.
-- Abrir um furo custa `grossura × largura do furo`. A largura é o diâmetro da
-  célula, e isso faz a célula grande pagar mais. **Não existe refúgio de
-  tamanho:** toda célula paga.
-- Com o trecho aberto, a célula come os fitos expostos do jeito normal
-  (contato) e também a biomassa que estava presa ali.
-- O furo **fecha** quando a colônia repõe a reserva naquele trecho.
-- Comer membrana não dá energia.
-- A célula não ganha sensor novo. A visão vê fitos, e o sensor de energia
-  mostra se valeu a pena.
-- **Valor do fito para quem come:** pergunta Q1.
+Sequência (ver as imagens da fala das 15:47):
+
+1. **Contato.** A célula encosta e **empurra** a colônia. A membrana se
+   amolda e encosta nela num **arco de contato**.
+2. **Queima.** No arco de contato, a célula tira **`mastigação` pontos por
+   tick** da grossura e paga **energia por ponto**. A colônia repõe o trecho
+   a **`regeneração` pontos por tick**, pagando com a reserva.
+3. **Passagem.** Se o trecho chega a zero numa largura do tamanho da
+   célula, ela **arrebenta e entra**. Comer membrana não dá energia.
+4. **Dentro.** A célula come os fitos e a biomassa que encosta.
+5. **Presa.** Como ela parou de queimar, o trecho regenera e a colônia
+   **fecha atrás dela**. Para sair, ela queima a membrana de novo, por
+   dentro, ou come a colônia toda.
+
+**Seu exemplo em números:** T = 200, mastigação 20/tick, regeneração 5/tick.
+
+```text
+tempo para passar   = 200 / (20 − 5)          ≈ 13 ticks
+pontos queimados    = 13 × 20                  ≈ 267
+custo para a célula = 267 × 1,2 energia/ponto  ≈ 320   (≈ 8% da célula média)
+custo para a colônia= 13 × 5 pontos repostos, pagos com a reserva
+```
+
+O custo de ~320 bate com a conta da revisão 2 (seção 7.3), então a célula
+média passa com ROI positivo.
+
+**Atenção à escala do tempo:** 13 ticks no motor é muito pouco (a célula
+anda até 8 unidades por tick). Para durar "muitos ticks", com o mesmo custo
+total, basta dividir por 10: mastigação 2 e regeneração 0,5 dão ~130 ticks.
+Pergunta Q6.
+
+A **mastigação** pode ser igual para todas, crescer com o tamanho da célula
+ou, mais tarde, virar motor ou gene. Na V6, proponho que cresça com o
+tamanho, como a mordida da biomassa (D4).
 
 ## 6. Biomassa
 
-Segue a `PROPOSTA_BIOMASSA.md` com as decisões de 28/11:
-
-- **D1:** o excedente do predador no teto vira biomassa.
-- **D2:** a corrente arrasta menos as bolotas grandes.
-- **D4:** a mordida é proporcional ao tamanho, e a célula come só enquanto
-  encosta.
-- **D6:** marrom.
-- **D3/P8:** a gravidade atravessa paredes (sim, na 1ª versão).
-
-E acrescenta:
-
-- Fito que morre dentro da membrana vira biomassa **presa e confinada**.
-  Fito não come biomassa.
+- Segue a `PROPOSTA_BIOMASSA.md` com as decisões de 28/11 (D1 excedente do
+  predador, D2 arrasto menor nas grandes, D4 mordida proporcional e só
+  encostando, D6 marrom, D3 gravidade atravessa paredes).
+- **Fito morto libera 70%** da energia dele como biomassa, a mesma regra
+  das células. A energia do fito é o estoque mais a parte dele na reserva
+  da membrana.
+- Dentro da colônia, a biomassa fica **presa**, anda com a corrente junto
+  com os fitos e **pode ficar por cima deles** (coexistem no mesmo lugar).
 - Quando a membrana abre, a biomassa daquele trecho fica acessível.
-- Pergunta Q5: a biomassa conserva a energia do fito (estoque + parte da
-  membrana dele)?
 
 ## 7. Calibração pelo ROI das células (run 847291530)
 
@@ -262,44 +272,41 @@ comida × tamanho²`, tudo × senescência.
 |---|---|
 | geração no sol `G_sol` | 0,074/tick |
 | contribuintes | 50 fitos com `fM = 0,5` |
-| desgaste da membrana `δ` | 1/1.000 por tick |
-| espaçamento entre fitos | 12 unidades |
+| desgaste `δ` | 1/1.000 por tick |
+| espaçamento | 12 unidades |
 
 ```text
-entrada na reserva   = 50 × 0,5 × 0,074          ≈ 1,85 / tick
-reserva em regime M* = 1,85 / (1/1.000)           ≈ 1.850
-borda P              = 2π × √(100 × 12² / π)      ≈ 425
-grossura g           = 1.850 / 425                ≈ 4,3 por unidade de borda
+entrada na reserva    = 50 × 0,5 × 0,074        ≈ 1,85 / tick
+reserva em equilíbrio = 1,85 / (1/1.000)        ≈ 1.850
+borda                 = 2π × √(100 × 12² / π)    ≈ 425
+grossura              = 1.850 / 425 ≈ 4,3 energia por unidade de borda  →  T = 200 pontos (escala ≈ 46)
 ```
 
-| Célula | Energia | Diâmetro | Custo do furo (g × diâmetro) | % do estoque | Fitos alcançados pelo furo | Ganho | ROI |
-|---|---|---|---|---|---|---|---|
-| pequena | 300 | ~34 | ~150 | 50% | ~5 | ~460 | ~3× (arriscado) |
-| **média** | **3.764** | **~72** | **~310** | **8%** | **~10–25** | **~900–2.300** | **~3–7×** |
-| grande | 20.000 | ~156 | ~670 | 3% | ~25+ | ~2.300+ | ~3×+ |
+| Célula | Energia | Custo para passar (T = 200, 20/5, 1,2/ponto) | % do estoque | Ganho provável lá dentro | ROI |
+|---|---|---|---|---|---|
+| pequena | 300 | ~320 | >100% (não consegue) | — | — |
+| **média** | **3.764** | **~320** | **8%** | 10–25 fitos | **~3–7×** |
+| grande | 20.000 | ~320 | 2% | colônia toda | alto |
 
-Com a taxa de perfuração em 2 por tick, o furo da célula média leva ~150
-ticks. A colônia repõe esse trecho em ~1.000 ticks, então quem perfura
-ganha a corrida, mas precisa ficar ali.
+Com custo por ponto fixo, a célula pequena não consegue passar, e a grande
+passa fácil. Se a **mastigação crescer com o tamanho**, a grande passa mais
+rápido, mas o custo total em pontos é o mesmo. Isso é coerente com "não
+existe refúgio de tamanho": todo mundo paga o mesmo preço para entrar.
 
-Pela regra √N, como cresce a dificuldade:
+Como a grossura escala com a colônia:
 
-| Colônia | Grossura | Furo da célula média |
+| Colônia | T (pontos) | Custo para a célula média passar |
 |---|---|---|
-| 25 fitos | ~2,2 | ~155 |
-| 100 fitos | ~4,3 | ~310 |
-| 400 fitos | ~8,7 | ~620 |
-
-**Proposta:** esses números são o ponto de partida. Os sliders `G_sol`,
-`δ`, `taxa de perfuração` e `limite do fito` ficam na interface, e a
-calibração final é feita olhando o livro-caixa.
+| 25 fitos | ~100 | ~160 |
+| 100 fitos | ~200 | ~320 |
+| 400 fitos | ~400 | ~640 |
 
 ### 7.4 O que o simulador mostrou (primeiras rodadas)
 
 - **Os aproveitadores vencem.** Na colônia de referência (metade com
   `fM = 0,5`), depois de ~15 mil ticks o genoma médio foi para **E 82–87%,
   M 6–8%**. A grossura caiu de ~3,5 para ~1,9 enquanto a colônia crescia.
-  Isso confirma o problema da seção 2.3: sem o gene de vizinhança (Q3), ou
+  Isso confirma o problema da seção 2.4: sem a resposta química (Q3), ou
   sem predação forte o bastante para punir colônias finas, a membrana não
   se sustenta pela evolução.
 - **Convivência.** Com 2 células de 3.764 e perfuração em 2/tick, células e
@@ -309,75 +316,91 @@ calibração final é feita olhando o livro-caixa.
 - Os números do simulador servem para ver a mecânica. A calibração de
   verdade é feita no motor, com o livro-caixa.
 
-## 8. Interface e telemetria
+## 8. Livro-caixa de energia das células (o que é)
 
-- **Biologia › Fitoplâncton:** limite do fito, geração no sol, taxa de
-  mutação, desgaste da membrana, coesão base (k0), ruptura base (R0),
-  espaçamento, taxa de perfuração. O slider de taxa de reprodução de hoje
-  sai.
+Hoje a gravação diz **quanta** energia as células têm, mas não diz **de
+onde ela veio nem para onde foi**. Na seção 7, os gastos são estimados pela
+fórmula, não medidos.
+
+O livro-caixa é um extrato bancário da população: a cada amostra da
+telemetria, o motor soma
+
+- **entradas:** comeu fito, comeu célula, comeu biomassa, recebeu doação;
+- **saídas:** basal, motor (nadar), mental, feromônio, sensor de comida,
+  queimar membrana, doação feita, energia perdida ao morrer.
+
+Com ele, o ROI das células vira **medida**: "a população gastou X nadando e
+ganhou Y comendo fito". A calibração da membrana (seção 7) também passa a
+ser conferida com números reais. Por isso ele vem primeiro no cronograma: é
+pequeno, não muda a simulação e serve para todo o resto.
+
+## 9. Interface e telemetria
+
+- **Biologia › Fitoplâncton:** limite do fito, geração no sol, desgaste da
+  membrana, escala da grossura, regeneração, coesão base, ruptura base,
+  espaçamento, mutação. O slider de taxa de reprodução de hoje sai.
+- **Biologia › Células:** mastigação e energia por ponto.
 - **Biologia › Biomassa:** como na proposta da biomassa.
-- **Camadas:** membranas; espessura; genoma dos fitos em cores (R = E,
-  G = M, B = C).
-- **Behavior Spotter:** "célula perfurando membrana".
-- **Telemetria:** colônias (número, tamanho médio e maior), grossura média,
-  genoma médio (E/M/C) na borda e no miolo, energia gasta perfurando,
-  biomassa presa e solta.
-- **Livro-caixa das células:** ganho por fonte (fito, célula, biomassa,
-  doação) e gasto por categoria (basal, motor, mental, feromônio, sensor,
-  perfuração).
+- **Camadas:** membranas; grossura por trecho; genoma em cores (R = E,
+  G = M, B = C); sinais de exposição e alarme.
+- **Behavior Spotter:** "célula queimando membrana", "célula presa dentro
+  da colônia".
+- **Telemetria:** colônias (número, tamanho médio e maior, colônias dentro
+  de colônias), grossura média, genoma médio na borda e no miolo, energia
+  gasta queimando, células presas, biomassa presa e solta.
+- **Livro-caixa** (seção 8).
 
-## 9. Cronograma da V6 (reorganizado)
+## 10. Cronograma da V6
 
 | Versão | Conteúdo | Por quê |
 |---|---|---|
-| V6.0.0 | **Livro-caixa de energia** das células na telemetria e no gravador | a calibração da seção 7 é estimada; com o livro-caixa ela vira medida |
-| V6.0.1 | **Fito com energia e genoma**: geração pela luz, 3 canais, limite do fito, reprodução por estoque, mutação, fito gordo maior e mais lento (sem colônia ainda) | a base econômica de tudo |
-| V6.0.2 | **Ligações e coesão**: filho ligado ao pai, molas, atração, ruptura, fissão por componentes, colônias não se misturam, PF por colônia | a colônia passa a existir |
-| V6.0.3 | **Membrana**: reserva, grossura, desenho por colônia, confinamento dos fitos | a colônia ganha o "saquinho" |
-| V6.0.4 | **Perfuração**: barreira, custo, furo por trecho, regeneração, Behavior Spotter | a defesa passa a valer contra as células |
-| V6.1.0 | **Biomassa** (proposta anterior + 28/11), com biomassa presa e confinada na colônia | reaproveita a grade e as ligações |
-| V6.2.x | **Otimizações**: colônia estável como entidade, uma grade de vizinhança só | depois de medir o custo real |
+| V6.0.0 | **Livro-caixa** de energia das células | a calibração deixa de ser estimada; não muda a simulação |
+| V6.0.1 | **Fito com energia e genoma**: luz, 3 canais, dobro da área → divide, vida, mutação | a base econômica |
+| V6.0.2 | **Ligações e coesão**: filho ligado, molas, atração, fissão, não se fundem, PF por colônia | a colônia passa a existir |
+| V6.0.3 | **Membrana**: reserva, sustentação, grossura por trecho, desenho, confinamento, colônia dentro de colônia | o "saquinho" |
+| V6.0.4 | **Célula × membrana**: empurrar, arco de contato, mastigação × regeneração, entrar, ficar presa | a defesa passa a valer |
+| V6.0.5 | **Resposta química** (exposição e alarme), se aprovada (Q3) | a colônia se otimiza |
+| V6.1.0 | **Biomassa** (70% do fito morto, presa, por cima dos fitos) | reaproveita grade e ligações |
+| V6.1.1 | **PF atenuado pela grossura** + relatório | pedido das 15:47 |
+| V6.2.x | Otimizações | depois de medir |
 
-## 10. Backlog (fora da V6)
+## 11. Backlog (fora da V6)
 
 - **Dinâmicas de sobrevivência:** velocidade pela curva A (`8/r^1,5`), custo
-  do motor pela velocidade aplicada, arrasto e atrito da corrente pelo
-  tamanho, colisão por massa, gradiente de PF pelo diâmetro. Sem data.
-- Carbono e oxigênio (borda cresce, miolo morre, supercolônias em anel) e a
-  "respiração" pela borda.
-- Linhagens, genealogia e gráfico de rio.
-- Pacote do genoma com mutação na mutação (`PROPOSTA_MUTACAO_ADAPTATIVA.md`).
-  O genoma do fito pode ganhar um gene de taxa de mutação herdada (Q4).
-- Visão limitada pela luz; corrente em malha; temperatura e sol vivo; mais
-  mapas.
+  do motor pela velocidade aplicada, arrasto pelo tamanho, colisão por
+  massa, gradiente de PF pelo diâmetro.
+- Carbono e oxigênio pela borda (borda cresce, miolo morre, supercolônias).
+- O que a célula presa pode fazer lá dentro (ideia das 15:47: "depois a
+  gente pensa").
+- Linhagens e genealogia; pacote do genoma com mutação na mutação; visão
+  pela luz; corrente em malha; temperatura; mais mapas.
 
-## 11. Perguntas
+## 12. Perguntas
 
-As perguntas P1–P8 da revisão 1 foram respondidas às 15:13:
+**Já respondidas.**
 
-- P1: sim.
-- P2: energia própria, já.
-- P3: grossura = reserva ÷ borda da colônia.
-- P4: pela run.
-- P5: sim.
-- P6: não se fundem.
-- P7: por colônia.
-- P8: sim.
+- Q2: fito solto não é adotado.
+- Membrana sempre presente.
+- Colônias não se fundem.
+- PF por colônia.
+- Perfuração por trecho, com sustentação e manutenção.
+- A célula entra e pode ficar presa.
+- Fito morto libera 70%.
+- Membrana grossa atenua o PF.
 
-Perguntas novas:
+**Abertas, reescritas em linguagem direta:**
 
-| # | Pergunta | Minha recomendação |
-|---|---|---|
-| Q1 | O valor do fito para quem come é fixo (92) ou é o estoque dele? | **base + estoque**: 46 + estoque (de 46 a 138). Fito gordo vale mais, e a energia se conserva |
-| Q2 | Fito solto (colônia de 1) pode ser adotado por uma colônia que encosta? | não; só se liga dentro da própria família (coerente com "não se fundem") |
-| Q3 | Genoma fixo (3 genes) ou com o gene de vizinhança `gV` (borda × miolo)? | **com `gV`**: é a forma de a borda virar "mais filhos" e o miolo "mais membrana" sem rede neural |
-| Q4 | Taxa de mutação global (slider) ou herdada por fito? | global na V6.0.1; herdada fica no pacote do genoma |
-| Q5 | Fito que morre dentro vira biomassa com que energia? | o estoque dele + a parte dele na reserva da membrana |
-| Q6 | Com o furo aberto, a célula entra na colônia ou come só pela abertura? | só pela abertura (o furo é do tamanho dela; entrar inteira abriria a colônia demais) |
-| Q7 | A grossura reduz o PF que a colônia emite (camuflagem)? | não na V6; fica como ideia |
-| Q8 | Começar pelo livro-caixa (V6.0.0) antes do fito novo? | sim |
+| # | Pergunta | Exemplo | Minha recomendação |
+|---|---|---|---|
+| **Q1** | Quando uma célula come um fito, **quanto de energia ela ganha?** | Hoje é sempre 92 (slider Comida). Agora o fito engorda antes de dividir. Ele vale **sempre 92**, ou vale **conforme o tamanho**, isto é, recém-dividido vale menos e gordo vale mais? | conforme o tamanho: entre 46 (recém-dividido) e 92 (pronto para dividir), assim a energia se conserva |
+| **Q3** | Aprovar os **dois sinais químicos** (exposição e alarme) com dois genes de sensibilidade? (seção 2.4) | Fito na borda põe mais em membrana; quando a membrana é queimada, os fitos perto desviam energia para o reparo | sim, como V6.0.5, depois da membrana funcionar |
+| **Q4** | A **idade máxima** do fito é igual para todos (slider) ou vem de um **gene**, com teto no slider? | Como as células, que já têm um gene de longevidade | gene, com teto no slider |
+| **Q5** | Mutação: **quanto o filho pode sair diferente do pai** fica num slider global por enquanto? | Mutação 0,04 = cada prioridade do filho varia uns 4% para mais ou para menos | sim, global; decidir a herdada depois, quando você pensar o modelo das colônias |
+| **Q6** | A corrida célula × membrana dura **~13 ticks** (20/5, o seu exemplo) ou **~130 ticks** (2/0,5, o mesmo custo)? | 13 ticks passa num piscar na velocidade normal | 2/0,5 (~130 ticks) |
+| **Q7** | A **mastigação** cresce com o tamanho da célula? | Célula grande queima mais rápido, mas o custo em pontos é o mesmo | sim |
+| **Q8** | Começar pelo **livro-caixa** (seção 8)? | | sim |
 
-## 12. Referências de biologia
+## 13. Referências de biologia
 
 - Colônias de Microcystis por divisão (células continuam grudadas) ou por
   adesão; na natureza predomina a expansão clonal. Xiao, Li & Reynolds
