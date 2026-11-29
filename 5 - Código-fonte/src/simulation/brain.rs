@@ -2,18 +2,23 @@ use macroquad::prelude::*;
 
 use crate::config::MAX_SWIM_SPEED;
 
-/// 27 sensores + 19 internos + 11 motores. Além de PG, P1–P3, PF informa
+/// 28 sensores + 19 internos + 12 motores. Além de PG, P1–P3, PF informa
 /// intensidade e gradiente químico do fitoplâncton; desde a V5.0.0 o slot 26
-/// é o sensor de idade relativa (`Id`).
-pub const SLOT_COUNT: usize = 57;
-pub const EXTERNAL_SLOT_COUNT: usize = 27;
+/// é o sensor de idade relativa (`Id`). V6.0.4: o slot 27 é o contato com
+/// membrana (`Mb`) e o último motor é Queimar (`Qm`).
+pub const SLOT_COUNT: usize = 59;
+pub const EXTERNAL_SLOT_COUNT: usize = 28;
 /// Idade relativa: idade / idade máxima da própria célula, de 0 a 1.
 pub const AGE_SENSOR_SLOT: usize = 26;
-pub const INTERNAL_START: usize = 27;
+/// V6.0.4: fração do perímetro da célula encostada em membrana (1 = engolida).
+pub const MEMBRANE_SENSOR_SLOT: usize = 27;
+pub const INTERNAL_START: usize = 28;
 pub const INTERNAL_COUNT: usize = 19;
 pub const TIMER_INTERNAL_START: usize = 16;
-pub const MOTOR_START: usize = 46;
-pub const MOTOR_SLOT_COUNT: usize = 11;
+pub const MOTOR_START: usize = 47;
+pub const MOTOR_SLOT_COUNT: usize = 12;
+/// V6.0.4: motor Queimar (o "ácido" que queima membrana).
+pub const BURN_MOTOR_SLOT: usize = MOTOR_START + 11;
 /// Só os 19 internos e os 11 motores são neurônios opcionais. Os 27 slots
 /// externos são sensores físicos fixos e continuam disponíveis a toda célula.
 pub const NEURAL_NODE_COUNT: usize = INTERNAL_COUNT + MOTOR_SLOT_COUNT;
@@ -61,6 +66,8 @@ pub struct SensorInput {
     /// vida. Sem custo, como a energia; é o aviso de que a morte por idade se
     /// aproxima.
     pub age: f32,
+    /// V6.0.4: fração do perímetro encostada em membrana de colônia.
+    pub membrane_contact: f32,
 }
 
 impl Default for SensorInput {
@@ -93,6 +100,7 @@ impl Default for SensorInput {
             force_x: 0.0,
             force_y: 0.0,
             age: 0.0,
+            membrane_contact: 0.0,
         }
     }
 }
@@ -127,6 +135,7 @@ impl SensorInput {
             self.food_pheromone_gradient_x,
             self.food_pheromone_gradient_y,
             self.age,
+            self.membrane_contact,
         ]
     }
 }
@@ -151,6 +160,8 @@ pub struct MotorOutput {
     pub emit_p3: f32,
     /// Transfere energia para a célula fisicamente encostada mais próxima.
     pub donate: f32,
+    /// V6.0.4: queima a membrana das colônias encostadas.
+    pub burn: f32,
 }
 
 impl MotorOutput {
@@ -267,6 +278,7 @@ impl Brain {
             emit_p2: motor(8),
             emit_p3: motor(9),
             donate: motor(10),
+            burn: motor(11),
         };
         self.last_slots[..EXTERNAL_SLOT_COUNT].copy_from_slice(&external);
         self.last_slots[INTERNAL_START..MOTOR_START].copy_from_slice(&self.internal_state);
@@ -282,6 +294,7 @@ impl Brain {
             motors.emit_p2,
             motors.emit_p3,
             motors.donate,
+            motors.burn,
         ]);
         motors
     }

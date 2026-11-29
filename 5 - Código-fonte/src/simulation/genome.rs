@@ -5,8 +5,8 @@ use macroquad::prelude::*;
 use crate::{
     config::{DEFAULT_FOOD_SENSOR_RANGE, MAX_FOOD_SENSOR_RANGE, MIN_FOOD_SENSOR_RANGE},
     simulation::brain::{
-        DecodedConnection, AGE_SENSOR_SLOT, INTERNAL_COUNT, INTERNAL_START, MOTOR_SLOT_COUNT,
-        MOTOR_START, NEURAL_NODE_COUNT, SLOT_COUNT,
+        DecodedConnection, AGE_SENSOR_SLOT, BURN_MOTOR_SLOT, INTERNAL_COUNT, INTERNAL_START,
+        MEMBRANE_SENSOR_SLOT, MOTOR_SLOT_COUNT, MOTOR_START, NEURAL_NODE_COUNT, SLOT_COUNT,
     },
 };
 
@@ -27,6 +27,10 @@ const PRE_FOOD_PHEROMONE_SLOT_COUNT: usize = 53;
 const PRE_FOOD_PHEROMONE_INTERNAL_START: usize = 23;
 /// Topologia V19 (até a V4): 56 slots, internos a partir de 26.
 const PRE_AGE_SENSOR_SLOT_COUNT: usize = 56;
+/// Topologia V5.0.0 a V6.0.3: 57 slots, internos a partir de 27.
+const PRE_MEMBRANE_SLOT_COUNT: usize = 57;
+/// Slot de PF (intensidade do feromônio do fitoplâncton).
+const PF_SLOT: usize = 23;
 /// Slot de PFx e PFy, gradientes do feromônio do fitoplâncton.
 const PF_X_SLOT: usize = 24;
 const PF_Y_SLOT: usize = 25;
@@ -52,6 +56,23 @@ const LAST_HOUR_REPRODUCTION_PATHS: [(usize, usize, i8); 14] = [
     (CONSTANT_SLOT, REPRODUCE_MOTOR_SLOT, -8),
     (CONSTANT_SLOT, REPRODUCE_MOTOR_SLOT, -8),
     (CONSTANT_SLOT, REPRODUCE_MOTOR_SLOT, -6),
+];
+/// V6.0.4: interno que junta contato com membrana e PF e dispara Queimar.
+const BURN_INTERNAL_SLOT: usize = INTERNAL_START;
+/// Amarração "perfurar" da Baseline (peso de registro 8 = 1,0): entrada do
+/// interno = 4 × Mb + 0,25 × PF − 1, então ele acende com o contato acima de
+/// ~25% do perímetro (um pouco antes se o PF for forte). O interno manda
+/// Queimar com peso 3. Quanto mais engolida, mais forte a queima.
+const BURN_PATHS: [(usize, usize, i8); 9] = [
+    (MEMBRANE_SENSOR_SLOT, BURN_INTERNAL_SLOT, 8),
+    (MEMBRANE_SENSOR_SLOT, BURN_INTERNAL_SLOT, 8),
+    (MEMBRANE_SENSOR_SLOT, BURN_INTERNAL_SLOT, 8),
+    (MEMBRANE_SENSOR_SLOT, BURN_INTERNAL_SLOT, 8),
+    (PF_SLOT, BURN_INTERNAL_SLOT, 2),
+    (CONSTANT_SLOT, BURN_INTERNAL_SLOT, -8),
+    (BURN_INTERNAL_SLOT, BURN_MOTOR_SLOT, 8),
+    (BURN_INTERNAL_SLOT, BURN_MOTOR_SLOT, 8),
+    (BURN_INTERNAL_SLOT, BURN_MOTOR_SLOT, 8),
 ];
 const NEURAL_GENOME_BITS: usize = PRE_FOOD_SENSOR_RANGE_GENOME_BYTES * 8;
 const FOOD_SENSOR_ALLELE_BITS: usize = 5;
@@ -221,9 +242,11 @@ impl Genome {
             paths.push((PF_Y_SLOT, MOTOR_START + 3, -8)); // abaixo
         }
         paths.extend_from_slice(&LAST_HOUR_REPRODUCTION_PATHS);
+        paths.extend_from_slice(&BURN_PATHS);
         for (record, (source, destination, weight)) in paths.into_iter().enumerate() {
             genome.write_record(record, source, destination, weight, true);
         }
+        genome.set_neural_slot_active(BURN_INTERNAL_SLOT, true);
         genome
     }
 
@@ -258,6 +281,31 @@ impl Genome {
     /// já apontavam para fora da topologia antiga ficam desligados e com os
     /// índices intactos, como na migração do PF. A fiação efetiva não muda e
     /// nenhuma ligação antiga passa a ler o sensor de idade.
+    /// V6.0.4: abre o slot 27 do contato com membrana e o motor Queimar
+    /// num genoma da topologia V5 (57 slots): origens e destinos a partir de
+    /// 27 andam +1 (internos e motores). O motor Queimar entra no fim, ligado
+    /// mas sem nenhuma ligação. A fiação efetiva não muda.
+    pub fn with_membrane_slots(&self) -> Self {
+        let mut genome = self.clone();
+        for record_index in 0..CONNECTION_RECORDS {
+            let (source, destination, weight, active) = genome.read_record(record_index);
+            if source < PRE_MEMBRANE_SLOT_COUNT && destination < PRE_MEMBRANE_SLOT_COUNT {
+                let remap = |slot: usize| {
+                    if slot >= MEMBRANE_SENSOR_SLOT {
+                        slot + 1
+                    } else {
+                        slot
+                    }
+                };
+                genome.write_record(record_index, remap(source), remap(destination), weight, active);
+            } else {
+                genome.write_record(record_index, source, destination, weight, false);
+            }
+        }
+        genome.set_neural_slot_active(BURN_MOTOR_SLOT, true);
+        genome
+    }
+
     pub fn with_age_sensor_slot(&self) -> Self {
         let mut genome = self.clone();
         for record_index in 0..CONNECTION_RECORDS {
@@ -289,7 +337,7 @@ impl Genome {
     /// para o portão de doação. Os registros continuam mutáveis nos filhos.
     pub fn with_validated_v2_cooperation(mut self) -> Self {
         let gate = INTERNAL_START;
-        let donate = SLOT_COUNT - 1;
+        let donate = MOTOR_START + 10;
         let paths = [
             (0, MOTOR_START, 8),     // alimento esquerda -> nadar esquerda
             (1, MOTOR_START + 1, 8), // alimento direita -> nadar direita
@@ -326,7 +374,9 @@ impl Genome {
         let mut genome = Self::from_pre_food_sensor_range_bytes(bits);
         for record_index in 0..CONNECTION_RECORDS {
             let (source, destination, weight, active) = genome.read_record(record_index);
-            if active && (source >= SLOT_COUNT - 1 || destination >= SLOT_COUNT - 1) {
+            // Índice do motor Doar na topologia em que este caminho foi escrito
+            // (mantido literal: a topologia atual cresceu depois).
+            if active && (source >= 56 || destination >= 56) {
                 genome.write_record(record_index, source, destination, weight, false);
             }
         }
@@ -969,19 +1019,44 @@ mod tests {
     }
 
     #[test]
-    fn baseline_has_no_active_internal_and_every_motor_active() {
+    fn baseline_has_only_the_burn_internal_and_every_motor_active() {
         let genome = Genome::baseline();
         for slot in INTERNAL_START..MOTOR_START {
-            assert!(!genome.neural_slot_is_active(slot), "interno {slot} ativo");
+            assert_eq!(genome.neural_slot_is_active(slot), slot == BURN_INTERNAL_SLOT, "interno {slot}");
         }
         for slot in MOTOR_START..SLOT_COUNT {
             assert!(genome.neural_slot_is_active(slot), "motor {slot} inativo");
         }
-        assert_eq!(genome.decode_connections().len(), 26);
+        assert_eq!(genome.decode_connections().len(), 35);
         assert!(genome
             .decode_connections()
             .iter()
-            .all(|connection| connection.source < INTERNAL_START));
+            .all(|connection| connection.source < INTERNAL_START || connection.source == BURN_INTERNAL_SLOT));
+    }
+
+    #[test]
+    fn baseline_burns_when_touching_a_membrane() {
+        let mut brain = baseline_brain();
+        let idle = brain.tick(crate::simulation::brain::SensorInput { constant: 1.0, ..Default::default() });
+        assert!(idle.burn < 0.2, "sem contato: {}", idle.burn);
+        let mut touching = brain.tick(crate::simulation::brain::SensorInput { constant: 1.0, membrane_contact: 0.6, ..Default::default() });
+        for _ in 0..3 {
+            touching = brain.tick(crate::simulation::brain::SensorInput { constant: 1.0, membrane_contact: 0.6, ..Default::default() });
+        }
+        assert!(touching.burn > 0.6, "encostada: {}", touching.burn);
+    }
+
+    #[test]
+    fn membrane_migration_shifts_internals_and_motors() {
+        let mut old = Genome::empty_with_default_sensor();
+        // Na topologia antiga (57): Id(26) -> interno 27 -> motor Doar 56.
+        old.write_record(0, 26, 27, 8, true);
+        old.write_record(1, 27, 56, 8, true);
+        let migrated = old.with_membrane_slots();
+        let connections = migrated.decode_connections();
+        assert!(connections.iter().any(|c| c.source == 26 && c.destination == 28));
+        assert!(connections.iter().any(|c| c.source == 28 && c.destination == MOTOR_START + 10));
+        assert!(migrated.neural_slot_is_active(BURN_MOTOR_SLOT));
     }
 
     #[test]

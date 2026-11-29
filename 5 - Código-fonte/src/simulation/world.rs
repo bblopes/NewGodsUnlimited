@@ -213,6 +213,11 @@ pub const DEFAULT_MEMBRANE_KNEE: f32 = 300.0;
 pub const DEFAULT_MEMBRANE_DECAY: f32 = 0.001;
 pub const DEFAULT_MEMBRANE_REGEN: f32 = 0.05;
 pub const DEFAULT_MEMBRANE_TENSION: f32 = 0.03;
+/// V6.0.4: alcance da membrana em volta de cada nó (metade do espaçamento).
+const MEMBRANE_REACH: f32 = PHYTOPLANKTON_SPACING * 0.5;
+pub const DEFAULT_BURN_INTENSITY: f32 = 0.45;
+pub const DEFAULT_BURN_COST: f32 = 1.3;
+pub const DEFAULT_MEMBRANE_ADHESION: f32 = 0.03;
 /// Fito com menos vizinhos da própria colônia que isso é borda (nó).
 const MEMBRANE_NODE_NEIGHBOURS: u8 = 5;
 const CELL_FLOW_COUPLING: f32 = 1.0;
@@ -481,6 +486,8 @@ enum CheckpointFormat {
     PrePhytoColony,
     /// V22 (V6.0.2): colônias sem membrana.
     PrePhytoMembrane,
+    /// V23 (V6.0.3): antes do sensor de membrana (slot 27) e do motor Queimar.
+    PreBurnMotor,
     Current,
 }
 
@@ -574,6 +581,8 @@ pub struct Phytoplankton {
     pub membrane: f32,
     /// V6.0.3: é borda da colônia (nó da membrana)? Refeito a cada tick.
     pub node: bool,
+    /// V6.0.4: este trecho foi queimado neste tick (não regenera agora).
+    burning: bool,
 }
 
 impl Phytoplankton {
@@ -597,7 +606,22 @@ impl Phytoplankton {
             membrane_share: 0.0,
             membrane: 0.0,
             node: true,
+            burning: false,
         }
+    }
+
+    /// V6.0.4: o trecho de membrana deste fito ainda segura células.
+    #[inline]
+    pub fn shielded(&self) -> bool {
+        self.node && self.membrane > 0.01
+    }
+
+    /// V6.0.4: rigidez do fito contra o empurrão (coesão e ligações).
+    #[inline]
+    fn rigidity(&self) -> f32 {
+        let pin = self.channel_fractions()[2];
+        ((0.05 + 2.2 * pin + 0.2 * (self.cohesion / 40.0).min(1.0)) * (self.link_count as f32 / 5.0).min(1.0))
+            .min(1.0)
     }
 
     #[inline]
@@ -696,6 +720,24 @@ impl FlatGrid {
     fn cell_index(&self, position: Vec2) -> usize {
         let (x, y) = self.cell_xy(position);
         (y * self.cols + x) as usize
+    }
+
+    /// Chama `visit` para cada índice nas casas que cobrem `radius` em volta.
+    fn for_each_within(&self, position: Vec2, radius: f32, mut visit: impl FnMut(usize)) {
+        if self.head.is_empty() {
+            return;
+        }
+        let span = (radius / self.cell).ceil() as i32;
+        let (cx, cy) = self.cell_xy(position);
+        for y in (cy - span).max(0)..=(cy + span).min(self.rows - 1) {
+            for x in (cx - span).max(0)..=(cx + span).min(self.cols - 1) {
+                let mut index = self.head[(y * self.cols + x) as usize];
+                while index != u32::MAX {
+                    visit(index as usize);
+                    index = self.next[index as usize];
+                }
+            }
+        }
     }
 
     /// Chama `visit` para cada índice nas 3×3 casas em volta da posição.
@@ -964,6 +1006,8 @@ pub struct EnergyLedger {
     pub suction: f64,
     /// Taxa operacional da doação.
     pub donation_cost: f64,
+    /// V6.0.4: energia gasta queimando membrana (motor Queimar).
+    pub burn: f64,
     /// Energia de quem morreu de idade.
     pub death_age: f64,
     /// Energia de quem morreu de fome (zero ou negativa).
@@ -981,6 +1025,7 @@ impl EnergyLedger {
             + self.senescence
             + self.suction
             + self.donation_cost
+            + self.burn
     }
 
     /// Energia que deveria estar nas células agora, pelas contas.
@@ -1047,6 +1092,11 @@ pub struct World {
     pub membrane_decay: f32,
     pub membrane_regen: f32,
     pub membrane_tension: f32,
+    /// V6.0.4: motor Queimar (pontos por tick em raio R e energia por ponto)
+    /// e adesão da membrana à célula. Não vão no checkpoint.
+    pub burn_intensity: f32,
+    pub burn_cost: f32,
+    pub membrane_adhesion: f32,
     pub energy_capacity: f32,
     pub food: Vec<Phytoplankton>,
     pub organisms: Vec<Organism>,
@@ -1131,6 +1181,9 @@ impl World {
             membrane_decay: DEFAULT_MEMBRANE_DECAY,
             membrane_regen: DEFAULT_MEMBRANE_REGEN,
             membrane_tension: DEFAULT_MEMBRANE_TENSION,
+            burn_intensity: DEFAULT_BURN_INTENSITY,
+            burn_cost: DEFAULT_BURN_COST,
+            membrane_adhesion: DEFAULT_MEMBRANE_ADHESION,
             energy_capacity: MAX_ENERGY,
             food: Vec::new(),
             organisms: Vec::new(),
@@ -1434,6 +1487,9 @@ impl World {
                 self.pheromones.wall_clearance(),
             );
         }
+        // V6.0.4: célula × membrana (barreira, empuxo × coesão, adesão,
+        // motor Queimar e sensor de contato).
+        self.apply_membrane_contacts();
         observer.end(TickPhase::OrganismMovement);
 
         // ── Etapa 8: interações entre células ────────────────────────────
@@ -1520,6 +1576,10 @@ impl World {
             vec![None; self.food.len()]
         } else {
             map_indices(self.food.len(), 2_048, 1_024, |index| {
+                // V6.0.4: fito com membrana no seu trecho não pode ser comido.
+                if self.food[index].shielded() {
+                    return None;
+                }
                 self.closest_organism_containing(self.food[index].position, &organism_grid)
             })
         };
@@ -1651,6 +1711,7 @@ impl World {
                 organism.motors.emit_p2,
                 organism.motors.emit_p3,
                 organism.motors.donate,
+                organism.motors.burn,
             ] {
                 write_f32(writer, motor)?;
             }
@@ -1699,6 +1760,10 @@ impl World {
 
     /// Restaura a V19 (56 slots, até a V4) e abre o slot 26 do sensor de
     /// idade, deslocando internos e motores em +1 sem mudar a fiação efetiva.
+    pub fn read_checkpoint_pre_burn_motor(reader: &mut impl Read) -> io::Result<Self> {
+        Self::read_checkpoint_with_format(reader, CheckpointFormat::PreBurnMotor)
+    }
+
     pub fn read_checkpoint_pre_phyto_membrane(reader: &mut impl Read) -> io::Result<Self> {
         Self::read_checkpoint_with_format(reader, CheckpointFormat::PrePhytoMembrane)
     }
@@ -1805,6 +1870,7 @@ impl World {
             | CheckpointFormat::PrePhytoEnergy
             | CheckpointFormat::PrePhytoColony
             | CheckpointFormat::PrePhytoMembrane
+            | CheckpointFormat::PreBurnMotor
             | CheckpointFormat::Current => (
                 read_u64(reader)?,
                 read_u64(reader)?,
@@ -1839,6 +1905,7 @@ impl World {
                 | CheckpointFormat::PrePhytoEnergy
                 | CheckpointFormat::PrePhytoColony
                 | CheckpointFormat::PrePhytoMembrane
+                | CheckpointFormat::PreBurnMotor
                 | CheckpointFormat::Current
         ) {
             read_f32(reader)?
@@ -1857,6 +1924,7 @@ impl World {
                 | CheckpointFormat::PrePhytoEnergy
                 | CheckpointFormat::PrePhytoColony
                 | CheckpointFormat::PrePhytoMembrane
+                | CheckpointFormat::PreBurnMotor
                 | CheckpointFormat::Current
         ) {
             MapDefinition::read_from(reader)?
@@ -1894,6 +1962,7 @@ impl World {
                             | CheckpointFormat::PrePhytoEnergy
                             | CheckpointFormat::PrePhytoColony
                             | CheckpointFormat::PrePhytoMembrane
+                            | CheckpointFormat::PreBurnMotor
                             | CheckpointFormat::Current
                     ) {
                         1.0
@@ -1903,17 +1972,17 @@ impl World {
                 age_ticks: read_u32(reader)?,
                 ..Phytoplankton::new(Vec2::ZERO, 0)
             });
-            if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony) {
+            if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony) {
                 let particle = food.last_mut().expect("acabou de entrar");
                 particle.stock = read_f32(reader)?;
                 particle.genome = read_u32(reader)?;
             }
-            if checkpoint_format == CheckpointFormat::Current {
+            if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBurnMotor) {
                 let particle = food.last_mut().expect("acabou de entrar");
                 particle.membrane_share = read_f32(reader)?;
                 particle.membrane = read_f32(reader)?;
             }
-            if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PrePhytoMembrane) {
+            if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PrePhytoMembrane) {
                 let particle = food.last_mut().expect("acabou de entrar");
                 particle.id = read_u32(reader)?;
                 particle.colony = read_u32(reader)?;
@@ -1941,6 +2010,7 @@ impl World {
                         | CheckpointFormat::PrePhytoEnergy
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
+                        | CheckpointFormat::PreBurnMotor
                         | CheckpointFormat::Current
                 ) {
                     1.0
@@ -1960,6 +2030,7 @@ impl World {
                     | CheckpointFormat::PrePhytoEnergy
                     | CheckpointFormat::PrePhytoColony
                     | CheckpointFormat::PrePhytoMembrane
+                    | CheckpointFormat::PreBurnMotor
                     | CheckpointFormat::Current
             ) {
                 LongevityGene::from_allele(read_u16(reader)?)
@@ -1985,6 +2056,7 @@ impl World {
                     | CheckpointFormat::PrePhytoEnergy
                     | CheckpointFormat::PrePhytoColony
                     | CheckpointFormat::PrePhytoMembrane
+                    | CheckpointFormat::PreBurnMotor
                     | CheckpointFormat::Current
             ) {
                 vec2(read_f32(reader)?, read_f32(reader)?)
@@ -2013,6 +2085,7 @@ impl World {
                         | CheckpointFormat::PrePhytoEnergy
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
+                        | CheckpointFormat::PreBurnMotor
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -2033,6 +2106,7 @@ impl World {
                         | CheckpointFormat::PrePhytoEnergy
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
+                        | CheckpointFormat::PreBurnMotor
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -2053,6 +2127,7 @@ impl World {
                         | CheckpointFormat::PrePhytoEnergy
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
+                        | CheckpointFormat::PreBurnMotor
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -2073,6 +2148,7 @@ impl World {
                         | CheckpointFormat::PrePhytoEnergy
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
+                        | CheckpointFormat::PreBurnMotor
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -2093,6 +2169,7 @@ impl World {
                         | CheckpointFormat::PrePhytoEnergy
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
+                        | CheckpointFormat::PreBurnMotor
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -2111,8 +2188,14 @@ impl World {
                         | CheckpointFormat::PrePhytoEnergy
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
+                        | CheckpointFormat::PreBurnMotor
                         | CheckpointFormat::Current
                 ) {
+                    read_f32(reader)?
+                } else {
+                    0.0
+                },
+                burn: if checkpoint_format == CheckpointFormat::Current {
                     read_f32(reader)?
                 } else {
                     0.0
@@ -2125,7 +2208,7 @@ impl World {
                 Genome::from_legacy_v1_bytes(bits)
             } else if matches!(
                 checkpoint_format,
-                CheckpointFormat::Current | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy | CheckpointFormat::PreAgeSensor
+                CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy | CheckpointFormat::PreAgeSensor
             ) {
                 let mut bits = [0u8; crate::simulation::genome::GENOME_BYTES];
                 reader.read_exact(&mut bits)?;
@@ -2158,10 +2241,17 @@ impl World {
             };
             // Todo formato anterior à V5.0.0 usa a topologia de 56 slots: o
             // sensor de idade abre o slot 26 e desloca internos e motores.
-            let genome = if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy) {
+            let genome = if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy) {
                 genome
             } else {
                 genome.with_age_sensor_slot()
+            };
+            // V6.0.4: todo formato anterior abre o slot do contato com membrana
+            // e o motor Queimar (internos e motores andam +1).
+            let genome = if checkpoint_format == CheckpointFormat::Current {
+                genome
+            } else {
+                genome.with_membrane_slots()
             };
             let mut internal_state = [0.0; crate::simulation::brain::INTERNAL_COUNT];
             for value in &mut internal_state {
@@ -2217,6 +2307,9 @@ impl World {
             membrane_decay: DEFAULT_MEMBRANE_DECAY,
             membrane_regen: DEFAULT_MEMBRANE_REGEN,
             membrane_tension: DEFAULT_MEMBRANE_TENSION,
+            burn_intensity: DEFAULT_BURN_INTENSITY,
+            burn_cost: DEFAULT_BURN_COST,
+            membrane_adhesion: DEFAULT_MEMBRANE_ADHESION,
             energy_capacity,
             food,
             organisms,
@@ -2259,6 +2352,13 @@ impl World {
         self.membrane_decay = decay.clamp(0.0, 0.05);
         self.membrane_regen = regen.clamp(0.0, 10.0);
         self.membrane_tension = tension.clamp(0.0, 0.5);
+    }
+
+    /// V6.0.4: intensidade e custo do motor Queimar e adesão da membrana.
+    pub fn set_burn_settings(&mut self, intensity: f32, cost: f32, adhesion: f32) {
+        self.burn_intensity = intensity.clamp(0.0, 20.0);
+        self.burn_cost = cost.clamp(0.0, 20.0);
+        self.membrane_adhesion = adhesion.clamp(0.0, 0.2);
     }
 
     pub fn set_phytoplankton_genetics(&mut self, stock_limit: f32, bit_flip: f32) {
@@ -2453,6 +2553,8 @@ impl World {
                 // como a energia, por isso sempre calculada.
                 age: (organism.age_ticks as f32 / organism.maximum_age_ticks().max(1) as f32)
                     .clamp(0.0, 1.0),
+                // V6.0.4: medido no contato com as membranas do tick anterior.
+                membrane_contact: organism.sensors.membrane_contact,
             };
         }
         observer.end(TickPhase::Sensors);
@@ -3377,12 +3479,111 @@ impl World {
             let target = scratch.slot_thickness.get(particle.slot as usize).copied().unwrap_or(0.0);
             if !particle.node || particle.membrane > target {
                 particle.membrane = target;
+                particle.burning = false;
+                continue;
+            }
+            if particle.burning {
+                particle.burning = false;
                 continue;
             }
             let affordable = (particle.membrane_share.max(0.0) / energy_per_point).max(0.0);
             let add = regen.min(target - particle.membrane).min(affordable);
             particle.membrane += add;
             particle.membrane_share -= add * energy_per_point;
+        }
+        self.phyto_scratch = scratch;
+    }
+
+    /// V6.0.4: célula × membrana, depois de as células se moverem.
+    ///
+    /// - **Barreira e empuxo × coesão:** cada nó com membrana encostado na
+    ///   célula é empurrado para fora dela conforme cede (borda elástica) e
+    ///   devolve o empurrão conforme é rígido (coesão alta).
+    /// - **Adesão:** a membrana gruda de leve no que toca e escorrega para
+    ///   trás da célula; com a tensão, borda elástica pode envolvê-la.
+    /// - **Motor Queimar:** pontos por tick = intensidade × ativação × (r/R),
+    ///   divididos entre os trechos encostados; energia = pontos × custo ×
+    ///   (r/R)^−0,5 (a célula grande paga menos por ponto).
+    /// - **Sensor:** fração do perímetro encostada em membrana (24 setores).
+    fn apply_membrane_contacts(&mut self) {
+        if self.food.is_empty() || self.organisms.is_empty() {
+            return;
+        }
+        let mut scratch = std::mem::take(&mut self.phyto_scratch);
+        scratch.spots.build(self.food.iter().map(|particle| particle.position), PHYTOPLANKTON_SPACING * 2.0);
+        let adhesion = self.membrane_adhesion;
+        let intensity = self.burn_intensity;
+        let cost_per_point = self.burn_cost;
+        let mut targets: Vec<usize> = Vec::new();
+        for cell_index in 0..self.organisms.len() {
+            let organism = &self.organisms[cell_index];
+            let center = organism.position;
+            let radius = organism.physical_radius();
+            let barrier = radius + MEMBRANE_REACH;
+            let heading = organism.motors.swim_velocity(1.0);
+            let mut bins = 0u32;
+            let mut reaction = Vec2::ZERO;
+            let mut overlaps = 0u32;
+            targets.clear();
+            let food = &mut self.food;
+            scratch.spots.for_each_within(center, barrier + MEMBRANE_REACH, |j| {
+                let particle = &mut food[j];
+                if !particle.shielded() {
+                    return;
+                }
+                let delta = particle.position - center;
+                let distance = delta.length().max(0.01);
+                if distance >= barrier + MEMBRANE_REACH {
+                    return;
+                }
+                let direction = delta / distance;
+                let sector = (((direction.y.atan2(direction.x) / std::f32::consts::TAU) + 1.0).fract() * 24.0) as u32 % 24;
+                let soft = 1.1 - particle.rigidity();
+                if distance < barrier {
+                    bins |= 1 << sector;
+                    targets.push(j);
+                    let overlap = barrier - distance;
+                    let stiffness = particle.rigidity();
+                    particle.push += direction * overlap * 0.5 * soft;
+                    reaction -= direction * overlap * stiffness;
+                    overlaps += 1;
+                }
+                if adhesion > 0.0 {
+                    // Gruda (puxa para a superfície) e escorrega para trás.
+                    if distance >= barrier {
+                        particle.push -= direction * adhesion * 4.0 * soft;
+                    }
+                    let tangent = vec2(-direction.y, direction.x);
+                    let side = if tangent.dot(heading) >= 0.0 { 1.0 } else { -1.0 };
+                    particle.push -= tangent * side * adhesion * 3.0 * soft;
+                }
+            });
+            let organism = &mut self.organisms[cell_index];
+            organism.sensors.membrane_contact = bins.count_ones() as f32 / 24.0;
+            if overlaps > 0 {
+                let correction = reaction * (1.5 / overlaps.max(1) as f32);
+                let previous = organism.position;
+                let mut position = previous + correction;
+                position.x = clamp_coordinate_to_world(position.x, radius, WORLD_WIDTH);
+                position.y = clamp_coordinate_to_world(position.y, radius, WORLD_HEIGHT);
+                organism.position =
+                    self.map.constrain_to_walls_fast(position, previous, radius, self.pheromones.wall_clearance());
+                organism.external_force += correction;
+            }
+            let activation = organism.motors.burn;
+            if activation > 0.0 && !targets.is_empty() {
+                let size = radius / CELL_RADIUS;
+                let points = intensity * activation * size;
+                let cost = points * cost_per_point / size.sqrt();
+                organism.energy -= cost;
+                self.ledger.burn += cost as f64;
+                let share = points / targets.len() as f32;
+                for &j in &targets {
+                    let particle = &mut self.food[j];
+                    particle.membrane = (particle.membrane - share).max(0.0);
+                    particle.burning = true;
+                }
+            }
         }
         self.phyto_scratch = scratch;
     }
@@ -3719,7 +3920,7 @@ fn read_sensors(
 ) -> io::Result<SensorInput> {
     if matches!(
         checkpoint_format,
-        CheckpointFormat::Current | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy | CheckpointFormat::PreAgeSensor
+        CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy | CheckpointFormat::PreAgeSensor
     ) {
         return Ok(SensorInput {
             vision_left: read_f32(reader)?,
@@ -3748,7 +3949,12 @@ fn read_sensors(
             food_pheromone_intensity: read_f32(reader)?,
             food_pheromone_gradient_x: read_f32(reader)?,
             food_pheromone_gradient_y: read_f32(reader)?,
-            age: if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy) {
+            age: if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy) {
+                read_f32(reader)?
+            } else {
+                0.0
+            },
+            membrane_contact: if checkpoint_format == CheckpointFormat::Current {
                 read_f32(reader)?
             } else {
                 0.0
@@ -4626,7 +4832,7 @@ mod tests {
                 .iter()
                 .filter(|connection| {
                     connection.source == crate::simulation::brain::INTERNAL_START
-                        && connection.destination == crate::simulation::brain::SLOT_COUNT - 1
+                        && connection.destination == crate::simulation::brain::MOTOR_START + 10
                 })
                 .count(),
             3
@@ -5211,6 +5417,45 @@ mod tests {
         let restored = World::read_checkpoint(&mut bytes.as_slice()).unwrap();
         assert_eq!(restored.food[0].membrane_share, 12.5);
         assert_eq!(restored.food[0].membrane, 77.0);
+    }
+
+    fn cell_against_membrane(burn: f32) -> World {
+        let mut world = World::new_with_map(99, 1, MapDefinition::empty());
+        linked_pair(&mut world, PHYTOPLANKTON_SPACING, (1, 1), true);
+        for particle in &mut world.food {
+            particle.membrane = 200.0;
+            particle.node = true;
+            particle.cohesion = 40.0;
+            particle.genome = 0x00_FF_00_00; // coesão alta: borda rígida
+        }
+        let organism = &mut world.organisms[0];
+        organism.energy = 5_000.0;
+        let radius = organism.physical_radius();
+        organism.position = world.food[0].position - vec2(0.0, radius + MEMBRANE_REACH * 0.5);
+        organism.motors.burn = burn;
+        world
+    }
+
+    #[test]
+    fn membrane_blocks_feeding_and_is_sensed() {
+        let mut world = cell_against_membrane(0.0);
+        assert!(world.food[0].shielded());
+        world.apply_membrane_contacts();
+        assert!(world.organisms[0].sensors.membrane_contact > 0.0, "sente a membrana");
+        assert!(world.organisms[0].external_force.length() > 0.0, "a membrana empurra de volta");
+    }
+
+    #[test]
+    fn burn_motor_spends_energy_and_thins_the_membrane() {
+        let mut world = cell_against_membrane(1.0);
+        let energy = world.organisms[0].energy;
+        world.apply_membrane_contacts();
+        assert!(world.organisms[0].energy < energy, "queimar custa energia");
+        assert!(world.food[0].membrane < 200.0, "o trecho afina");
+        assert!(world.ledger.burn > 0.0, "o livro-caixa conta a queima");
+        let mut idle = cell_against_membrane(0.0);
+        idle.apply_membrane_contacts();
+        assert_eq!(idle.food[0].membrane, 200.0, "sem o motor, só encosta");
     }
 
     #[test]
