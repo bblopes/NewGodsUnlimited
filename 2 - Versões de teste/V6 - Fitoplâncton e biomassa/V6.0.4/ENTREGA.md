@@ -37,7 +37,16 @@ banco de indivíduos são convertidos ao abrir: internos e motores andam uma
 posição, sem mudar a fiação, e o banco antigo fica guardado como cópia.
 
 ## Medição
-*(preenchida com o CI desta entrega)*
+Mesma máquina do GitHub, main (V6.0.3) × esta branch:
+
+| Caso | main (ticks/s) | V6.0.4 (ticks/s) | Ganho | Estado igual | Comportamento igual |
+|---|---:|---:|---:|---|---|
+| realista-100 | 5881 | 6073 | 1,02× | não (regra nova) | não |
+| estresse-300 | 839 | 896 | 1,08× | não (regra nova) | não |
+| sessao-100 | 638 | 638 | 1,00× | não (regra nova) | não |
+| sessao-200 | 567 | 630 | 1,06× | não (regra nova) | não |
+
+**Resultado honesto:** o sensor e o motor novos não custaram velocidade (variação dentro do ruído de 0,8–1,4× da máquina). O hash muda de propósito: a membrana agora bloqueia e empurra as células, e o cérebro tem 2 slots a mais. 87 testes do motor passaram. A queda grande que você viu vem das versões V6.0.1–V6.0.3 (colônias e membrana) e é o assunto do estudo de eficiência, que vem logo depois.
 
 ## Como testar
 1. Abrir a V6.0.4 e começar uma sessão com a Baseline. Na rede neural de uma
