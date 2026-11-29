@@ -17,9 +17,16 @@
 - **O que muda para você:** a run padrão não começa mais com células no tick 0. Para o comportamento antigo, desligue o *Pré-aquecimento* e reinicie.
 
 ## Medição
-Velocidade e estado (CI, mesma máquina, V6.0.6 × V6.0.7): ver tabela abaixo.
+Velocidade e estado (CI, mesma máquina, V6.0.6 × V6.0.7, cenários sem pré-aquecimento):
 
-<!-- MEDICAO -->
+| Caso | V6.0.6 (ticks/s) | V6.0.7 (ticks/s) | Ganho | Estado igual | Comportamento igual |
+|---|---:|---:|---:|---|---|
+| realista-100 | 12500 | 12542 | 0,99× | sim | sim |
+| estresse-300 | 1552 | 1531 | 1,06× | sim | sim |
+| sessao-100 | 1327 | 1313 | 1,02× | sim | sim |
+| sessao-200 | 1256 | 1244 | 0,99× | sim | sim |
+
+**Resultado honesto:** com o pré-aquecimento desligado, a run é idêntica à da V6.0.6 (mesmo hash) e a velocidade é a mesma. Ligado, a run muda de propósito: as células só entram depois que o fito cresce.
 
 Laboratório do Claude (motor sem interface, mapa padrão, regras da V6.0.6, seed 847291530):
 
