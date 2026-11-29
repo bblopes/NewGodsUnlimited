@@ -1316,7 +1316,7 @@ fn mental_cost_from_display(display_value: f32) -> f32 {
 const RUN_MAGIC: [u8; 8] = *b"ECSRUN01";
 /// V19 adiciona visão genérica, PF/PFx/PFy e a topologia neural de 56 slots.
 /// V20 (V5.0.0) adiciona o sensor de idade no slot 26: 57 slots.
-const RUN_FORMAT_VERSION: u32 = 25;
+const RUN_FORMAT_VERSION: u32 = 26;
 /// Unidade humana do controle de custo mental. O motor continua guardando o
 /// valor físico pequeno para preservar runs e presets; na interface, 100
 /// unidades equivalem ao custo-padrão de 0,0025 por conexão/tick.
@@ -1793,6 +1793,7 @@ fn load_run_file(path: &Path) -> io::Result<LoadedRun> {
         22 => World::read_checkpoint_pre_phyto_membrane(&mut reader)?,
         23 => World::read_checkpoint_pre_burn_motor(&mut reader)?,
         24 => World::read_checkpoint_pre_biomass(&mut reader)?,
+        25 => World::read_checkpoint_pre_fatigue(&mut reader)?,
         _ => World::read_checkpoint(&mut reader)?,
     };
     // O limiar vem da configuração de sessão, não precisa alterar o formato

@@ -21,7 +21,9 @@ use crate::{
         self, Biomass, BiomassGrid, BiomassLedger, BiomassSettings, BIOMASS_DUST,
     },
     simulation::parallel::{for_each_mut, map_indices, map_mut},
-    simulation::pheromone::{ChemicalSensors, PheromoneField, pheromone_energy_cost},
+    simulation::pheromone::{
+        BASAL_PG_COST, ChemicalSensors, GENERIC_PPM_COST, PheromoneField, pheromone_energy_cost,
+    },
 };
 
 /// Hasher simples (multiplicação estilo Fx) para as grades espaciais. As
@@ -506,6 +508,8 @@ enum CheckpointFormat {
     PreBurnMotor,
     /// V24 (V6.0.4–V6.0.5): antes da biomassa.
     PreBiomass,
+    /// V25 (V6.1.0–V7.0.0): antes da fadiga dos motores.
+    PreFatigue,
     Current,
 }
 
@@ -882,6 +886,12 @@ pub struct Organism {
     pub sensors: SensorInput,
     pub brain: Brain,
     pub genome: Genome,
+    /// V7.1.0: fadiga de Queimar e de Fagocitar (0 a 1; vai no checkpoint).
+    pub burn_fatigue: f32,
+    pub phagocytosis_fatigue: f32,
+    /// V7.1.0: neste tick o motor já foi cobrado com alvo (transitório).
+    burn_had_target: bool,
+    phagocytosis_had_target: bool,
 }
 
 impl Organism {
@@ -1048,6 +1058,14 @@ pub struct EnergyLedger {
     pub burn: f64,
     /// V6.1.0: ganho efetivo comendo biomassa.
     pub biomass: f64,
+    /// V7.1.0: Queimar e Fagocitar ligados **sem alvo** (gasto sem efeito).
+    pub idle_action: f64,
+    /// V7.1.0: canal de doação aberto.
+    pub donation_open: f64,
+    /// V7.1.0: órgãos dos sensores lidos.
+    pub sensor_organs: f64,
+    /// V7.1.0: energia perdida nas divisões.
+    pub division_loss: f64,
     /// Energia de quem morreu de idade.
     pub death_age: f64,
     /// Energia de quem morreu de fome (zero ou negativa).
@@ -1066,6 +1084,9 @@ impl EnergyLedger {
             + self.suction
             + self.donation_cost
             + self.burn
+            + self.idle_action
+            + self.donation_open
+            + self.sensor_organs
     }
 
     /// Energia que deveria estar nas células agora, pelas contas.
@@ -1073,9 +1094,113 @@ impl EnergyLedger {
         self.opening + self.inserted + self.food + self.prey + self.biomass
             - self.prey_removed
             - self.costs()
+            - self.division_loss
             - self.death_age
             - self.death_starvation
     }
+}
+
+/// V7.1.0: decisões caras. Ligar um motor já é fazer a ação: o gasto vem
+/// com ou sem alvo, cresce com o uso contínuo (fadiga) e os sensores lidos
+/// entram no metabolismo. Controles da sessão (não vão no checkpoint); com
+/// [`DecisionCosts::legacy`] a regra volta a ser a da V7.0.0.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DecisionCosts {
+    /// Fração do custo de Queimar e Fagocitar cobrada **sem alvo** (1 = igual
+    /// ao custo com alvo; 0 = regra antiga, só com alvo).
+    pub idle_charge: f32,
+    /// Energia da fagocitose por tick, com ativação 1, numa célula de raio R.
+    pub phagocytosis_cost: f32,
+    /// Quanto a fadiga multiplica o custo: custo × (1 + ganho × fadiga).
+    pub fatigue_gain: f32,
+    /// Queimar e Fagocitar só agem com ativação a partir daqui (abaixo,
+    /// pagam e não fazem nada).
+    pub action_threshold: f32,
+    /// Fração da energia do pai que se perde em cada divisão.
+    pub division_loss: f32,
+    /// Custo por tick de deixar o canal de doação aberto (ativação 1, raio R).
+    pub donation_open_cost: f32,
+    /// Multiplica o custo da emissão **ativa** de PG e P1–P3 (a basal de PG
+    /// não muda).
+    pub signal_cost_multiplier: f32,
+    /// Custo por tick de cada sensor lido (visão fora, já paga pelo gene);
+    /// sensores químicos (PG, P1–P3, PF) contam em dobro.
+    pub sensor_cost: f32,
+}
+
+pub const DEFAULT_IDLE_CHARGE: f32 = 1.0;
+pub const DEFAULT_DECISION_PHAGOCYTOSIS_COST: f32 = 0.40;
+pub const DEFAULT_FATIGUE_GAIN: f32 = 4.0;
+pub const DEFAULT_ACTION_THRESHOLD: f32 = 0.5;
+pub const DEFAULT_DIVISION_LOSS: f32 = 0.05;
+pub const DEFAULT_DONATION_OPEN_COST: f32 = 0.05;
+pub const DEFAULT_SIGNAL_COST_MULTIPLIER: f32 = 20.0;
+pub const DEFAULT_SENSOR_ORGAN_COST: f32 = 0.0015;
+/// Fadiga: sobe 0,01 × ativação por tick ligado e desce 0,005 × (1 − ativação).
+const FATIGUE_RISE: f32 = 0.01;
+const FATIGUE_RECOVERY: f32 = 0.005;
+/// Sensores com custo de órgão: todos menos a visão (slots 0–3).
+const SENSOR_ORGAN_MASK: u32 = (1u32 << 28) - 1 - 0b1111;
+/// Sensores químicos (PG..P3y nos slots 9–20 e PF..PFy nos 23–25): custo em dobro.
+const CHEMICAL_SENSOR_MASK: u32 = ((1u32 << 21) - (1u32 << 9)) | (0b111u32 << 23);
+
+impl Default for DecisionCosts {
+    fn default() -> Self {
+        Self {
+            idle_charge: DEFAULT_IDLE_CHARGE,
+            phagocytosis_cost: DEFAULT_DECISION_PHAGOCYTOSIS_COST,
+            fatigue_gain: DEFAULT_FATIGUE_GAIN,
+            action_threshold: DEFAULT_ACTION_THRESHOLD,
+            division_loss: DEFAULT_DIVISION_LOSS,
+            donation_open_cost: DEFAULT_DONATION_OPEN_COST,
+            signal_cost_multiplier: DEFAULT_SIGNAL_COST_MULTIPLIER,
+            sensor_cost: DEFAULT_SENSOR_ORGAN_COST,
+        }
+    }
+}
+
+impl DecisionCosts {
+    /// A regra da V7.0.0: nada disto existe.
+    pub fn legacy() -> Self {
+        Self {
+            idle_charge: 0.0,
+            phagocytosis_cost: MAX_PHAGOCYTOSIS_ENERGY_COST,
+            fatigue_gain: 0.0,
+            action_threshold: 0.0,
+            division_loss: 0.0,
+            donation_open_cost: 0.0,
+            signal_cost_multiplier: 1.0,
+            sensor_cost: 0.0,
+        }
+    }
+
+    fn clamped(self) -> Self {
+        Self {
+            idle_charge: self.idle_charge.clamp(0.0, 2.0),
+            phagocytosis_cost: self.phagocytosis_cost.clamp(0.0, 5.0),
+            fatigue_gain: self.fatigue_gain.clamp(0.0, 20.0),
+            action_threshold: self.action_threshold.clamp(0.0, 0.95),
+            division_loss: self.division_loss.clamp(0.0, 0.5),
+            donation_open_cost: self.donation_open_cost.clamp(0.0, 2.0),
+            signal_cost_multiplier: self.signal_cost_multiplier.clamp(0.0, 200.0),
+            sensor_cost: self.sensor_cost.clamp(0.0, 0.1),
+        }
+    }
+}
+
+fn fatigue_multiplier(gain: f32, fatigue: f32) -> f32 {
+    1.0 + gain * fatigue
+}
+
+fn next_fatigue(fatigue: f32, activation: f32) -> f32 {
+    let activation = activation.clamp(0.0, 1.0);
+    (fatigue + FATIGUE_RISE * activation - FATIGUE_RECOVERY * (1.0 - activation)).clamp(0.0, 1.0)
+}
+
+/// Energia de Queimar por tick (a mesma fórmula da V6.0.4).
+fn burn_energy(intensity: f32, cost_per_point: f32, activation: f32, size: f32) -> f32 {
+    let points = intensity * activation * size;
+    points * cost_per_point / size.sqrt()
 }
 
 /// V7.0.0: medidas de comportamento das células. Como o livro-caixa, só
@@ -1201,6 +1326,8 @@ pub struct World {
     pub burn_intensity: f32,
     pub burn_cost: f32,
     pub membrane_adhesion: f32,
+    /// V7.1.0: decisões caras (controles da sessão; não vão no checkpoint).
+    pub decision_costs: DecisionCosts,
     /// V6.1.0: biomassa (vai no checkpoint), controles e livro-caixa dela.
     pub biomass: Vec<Biomass>,
     pub biomass_settings: BiomassSettings,
@@ -1306,6 +1433,7 @@ impl World {
             burn_intensity: DEFAULT_BURN_INTENSITY,
             burn_cost: DEFAULT_BURN_COST,
             membrane_adhesion: DEFAULT_MEMBRANE_ADHESION,
+            decision_costs: DecisionCosts::default(),
             biomass: Vec::new(),
             biomass_settings: BiomassSettings::default(),
             biomass_ledger: BiomassLedger::default(),
@@ -1674,6 +1802,48 @@ impl World {
             ledger.food_sensor += sensor_cost as f64;
             ledger.senescence += total as f64
                 - (basal + swim + mental_cost as f64 + chemical_cost as f64 + sensor_cost as f64);
+
+            // V7.1.0: decisões caras, cobradas à parte para o resto da conta
+            // continuar idêntico quando os controles estão na regra antiga.
+            let costs = self.decision_costs;
+            let senescence = organism.energy_cost_multiplier();
+            let size = organism.physical_radius() / CELL_RADIUS;
+            let mut idle = 0.0f32;
+            let burn = organism.motors.burn;
+            if burn > 0.0 && !organism.burn_had_target && costs.idle_charge > 0.0 {
+                idle += burn_energy(self.burn_intensity, self.burn_cost, burn, size)
+                    * costs.idle_charge
+                    * fatigue_multiplier(costs.fatigue_gain, organism.burn_fatigue);
+            }
+            let phagocytose = organism.motors.phagocytose;
+            if phagocytose > 0.0 && !organism.phagocytosis_had_target && costs.idle_charge > 0.0 {
+                idle += costs.phagocytosis_cost
+                    * phagocytose
+                    * body_cost_scale
+                    * senescence
+                    * costs.idle_charge
+                    * fatigue_multiplier(costs.fatigue_gain, organism.phagocytosis_fatigue);
+            }
+            let donation_open =
+                costs.donation_open_cost * organism.motors.donate * body_cost_scale * senescence;
+            let signals = organism.motors.pheromone_activation();
+            let signal_extra = (costs.signal_cost_multiplier - 1.0).max(0.0)
+                * (BASAL_PG_COST * signals[0] + GENERIC_PPM_COST * (signals[1] + signals[2] + signals[3]))
+                * size
+                * size
+                * senescence;
+            let reads = organism.brain.external_reads();
+            let organs = (reads & SENSOR_ORGAN_MASK).count_ones() + (reads & CHEMICAL_SENSOR_MASK).count_ones();
+            let sensor_organs = costs.sensor_cost * organs as f32 * body_cost_scale * senescence;
+            organism.energy -= idle + donation_open + signal_extra + sensor_organs;
+            ledger.idle_action += idle as f64;
+            ledger.donation_open += donation_open as f64;
+            ledger.pheromone += signal_extra as f64;
+            ledger.sensor_organs += sensor_organs as f64;
+            organism.burn_fatigue = next_fatigue(organism.burn_fatigue, burn);
+            organism.phagocytosis_fatigue = next_fatigue(organism.phagocytosis_fatigue, phagocytose);
+            organism.burn_had_target = false;
+            organism.phagocytosis_had_target = false;
         }
         observer.end(TickPhase::Energy);
         // ── Etapa 10: remover mortes por energia ou idade ────────────────
@@ -1992,6 +2162,11 @@ impl World {
                 write_f32(writer, *value)?;
             }
         }
+        // V7.1.0 (V26): fadiga dos motores, no fim para não mexer no resto.
+        for organism in &self.organisms {
+            write_f32(writer, organism.burn_fatigue)?;
+            write_f32(writer, organism.phagocytosis_fatigue)?;
+        }
         Ok(())
     }
 
@@ -2003,6 +2178,11 @@ impl World {
     /// idade, deslocando internos e motores em +1 sem mudar a fiação efetiva.
     pub fn read_checkpoint_pre_biomass(reader: &mut impl Read) -> io::Result<Self> {
         Self::read_checkpoint_with_format(reader, CheckpointFormat::PreBiomass)
+    }
+
+    /// V25 (V6.1.0–V7.0.0): sem a fadiga dos motores (começa em zero).
+    pub fn read_checkpoint_pre_fatigue(reader: &mut impl Read) -> io::Result<Self> {
+        Self::read_checkpoint_with_format(reader, CheckpointFormat::PreFatigue)
     }
 
     pub fn read_checkpoint_pre_burn_motor(reader: &mut impl Read) -> io::Result<Self> {
@@ -2116,7 +2296,7 @@ impl World {
             | CheckpointFormat::PrePhytoColony
             | CheckpointFormat::PrePhytoMembrane
             | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-            | CheckpointFormat::Current => (
+            | CheckpointFormat::PreFatigue | CheckpointFormat::Current => (
                 read_u64(reader)?,
                 read_u64(reader)?,
                 read_u64(reader)?,
@@ -2151,7 +2331,7 @@ impl World {
                 | CheckpointFormat::PrePhytoColony
                 | CheckpointFormat::PrePhytoMembrane
                 | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                | CheckpointFormat::Current
+                | CheckpointFormat::PreFatigue | CheckpointFormat::Current
         ) {
             read_f32(reader)?
         } else {
@@ -2170,7 +2350,7 @@ impl World {
                 | CheckpointFormat::PrePhytoColony
                 | CheckpointFormat::PrePhytoMembrane
                 | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                | CheckpointFormat::Current
+                | CheckpointFormat::PreFatigue | CheckpointFormat::Current
         ) {
             MapDefinition::read_from(reader)?
         } else if matches!(
@@ -2208,7 +2388,7 @@ impl World {
                             | CheckpointFormat::PrePhytoColony
                             | CheckpointFormat::PrePhytoMembrane
                             | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                            | CheckpointFormat::Current
+                            | CheckpointFormat::PreFatigue | CheckpointFormat::Current
                     ) {
                         1.0
                     } else {
@@ -2217,17 +2397,17 @@ impl World {
                 age_ticks: read_u32(reader)?,
                 ..Phytoplankton::new(Vec2::ZERO, 0)
             });
-            if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony) {
+            if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony) {
                 let particle = food.last_mut().expect("acabou de entrar");
                 particle.stock = read_f32(reader)?;
                 particle.genome = read_u32(reader)?;
             }
-            if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass) {
+            if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass) {
                 let particle = food.last_mut().expect("acabou de entrar");
                 particle.membrane_share = read_f32(reader)?;
                 particle.membrane = read_f32(reader)?;
             }
-            if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane) {
+            if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane) {
                 let particle = food.last_mut().expect("acabou de entrar");
                 particle.id = read_u32(reader)?;
                 particle.colony = read_u32(reader)?;
@@ -2239,7 +2419,7 @@ impl World {
             }
         }
         let mut biomass = Vec::new();
-        if checkpoint_format == CheckpointFormat::Current {
+        if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current) {
             let count = read_count(reader, 2_000_000)?;
             biomass.reserve(count);
             for _ in 0..count {
@@ -2268,7 +2448,7 @@ impl World {
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
                         | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                        | CheckpointFormat::Current
+                        | CheckpointFormat::PreFatigue | CheckpointFormat::Current
                 ) {
                     1.0
                 } else {
@@ -2288,7 +2468,7 @@ impl World {
                     | CheckpointFormat::PrePhytoColony
                     | CheckpointFormat::PrePhytoMembrane
                     | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                    | CheckpointFormat::Current
+                    | CheckpointFormat::PreFatigue | CheckpointFormat::Current
             ) {
                 LongevityGene::from_allele(read_u16(reader)?)
             } else {
@@ -2314,7 +2494,7 @@ impl World {
                     | CheckpointFormat::PrePhytoColony
                     | CheckpointFormat::PrePhytoMembrane
                     | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                    | CheckpointFormat::Current
+                    | CheckpointFormat::PreFatigue | CheckpointFormat::Current
             ) {
                 vec2(read_f32(reader)?, read_f32(reader)?)
             } else {
@@ -2343,7 +2523,7 @@ impl World {
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
                         | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                        | CheckpointFormat::Current
+                        | CheckpointFormat::PreFatigue | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
                 } else {
@@ -2364,7 +2544,7 @@ impl World {
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
                         | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                        | CheckpointFormat::Current
+                        | CheckpointFormat::PreFatigue | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
                 } else {
@@ -2385,7 +2565,7 @@ impl World {
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
                         | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                        | CheckpointFormat::Current
+                        | CheckpointFormat::PreFatigue | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
                 } else {
@@ -2406,7 +2586,7 @@ impl World {
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
                         | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                        | CheckpointFormat::Current
+                        | CheckpointFormat::PreFatigue | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
                 } else {
@@ -2427,7 +2607,7 @@ impl World {
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
                         | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                        | CheckpointFormat::Current
+                        | CheckpointFormat::PreFatigue | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
                 } else {
@@ -2446,13 +2626,13 @@ impl World {
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
                         | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                        | CheckpointFormat::Current
+                        | CheckpointFormat::PreFatigue | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
                 } else {
                     0.0
                 },
-                burn: if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBiomass) {
+                burn: if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreBiomass) {
                     read_f32(reader)?
                 } else {
                     0.0
@@ -2465,7 +2645,7 @@ impl World {
                 Genome::from_legacy_v1_bytes(bits)
             } else if matches!(
                 checkpoint_format,
-                CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy | CheckpointFormat::PreAgeSensor
+                CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy | CheckpointFormat::PreAgeSensor
             ) {
                 let mut bits = [0u8; crate::simulation::genome::GENOME_BYTES];
                 reader.read_exact(&mut bits)?;
@@ -2498,14 +2678,14 @@ impl World {
             };
             // Todo formato anterior à V5.0.0 usa a topologia de 56 slots: o
             // sensor de idade abre o slot 26 e desloca internos e motores.
-            let genome = if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy) {
+            let genome = if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy) {
                 genome
             } else {
                 genome.with_age_sensor_slot()
             };
             // V6.0.4: todo formato anterior abre o slot do contato com membrana
             // e o motor Queimar (internos e motores andam +1).
-            let genome = if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBiomass) {
+            let genome = if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreBiomass) {
                 genome
             } else {
                 genome.with_membrane_slots()
@@ -2527,11 +2707,21 @@ impl World {
                 children_produced,
                 crowding_violation,
                 external_force,
+                burn_fatigue: 0.0,
+                phagocytosis_fatigue: 0.0,
+                burn_had_target: false,
+                phagocytosis_had_target: false,
                 motors,
                 sensors,
                 brain,
                 genome,
             });
+        }
+        if checkpoint_format == CheckpointFormat::Current {
+            for organism in &mut organisms {
+                organism.burn_fatigue = read_f32(reader)?.clamp(0.0, 1.0);
+                organism.phagocytosis_fatigue = read_f32(reader)?.clamp(0.0, 1.0);
+            }
         }
         let ledger = EnergyLedger {
             opening: organisms.iter().map(|organism| organism.energy as f64).sum(),
@@ -2574,6 +2764,7 @@ impl World {
             burn_intensity: DEFAULT_BURN_INTENSITY,
             burn_cost: DEFAULT_BURN_COST,
             membrane_adhesion: DEFAULT_MEMBRANE_ADHESION,
+            decision_costs: DecisionCosts::default(),
             biomass_ledger: BiomassLedger {
                 opening: biomass.iter().map(|item| item.energy as f64).sum(),
                 ..BiomassLedger::default()
@@ -2631,6 +2822,11 @@ impl World {
         self.membrane_min_colony = min_colony.clamp(1.0, 500.0).round();
         self.membrane_block = block.clamp(0.0, 500.0);
         self.membrane_max = max.clamp(1.0, 5_000.0);
+    }
+
+    /// V7.1.0: custos das decisões (ver [`DecisionCosts`]).
+    pub fn set_decision_costs(&mut self, costs: DecisionCosts) {
+        self.decision_costs = costs.clamped();
     }
 
     /// V6.0.4: intensidade e custo do motor Queimar e adesão da membrana.
@@ -2910,9 +3106,19 @@ impl World {
             // pouco. Isso permite que a seleção elimine ataques inúteis.
             let cost_multiplier = self.organisms[predator_index].energy_cost_multiplier()
                 * self.organisms[predator_index].physical_area_scale();
-            let suction_cost = MAX_PHAGOCYTOSIS_ENERGY_COST * activation * cost_multiplier;
+            let fatigue = fatigue_multiplier(
+                self.decision_costs.fatigue_gain,
+                self.organisms[predator_index].phagocytosis_fatigue,
+            );
+            let suction_cost =
+                self.decision_costs.phagocytosis_cost * activation * cost_multiplier * fatigue;
             self.organisms[predator_index].energy -= suction_cost;
+            self.organisms[predator_index].phagocytosis_had_target = true;
             self.ledger.suction += suction_cost as f64;
+            // V7.1.0: abaixo do limiar a célula paga e não puxa nem captura.
+            if activation < self.decision_costs.action_threshold {
+                continue;
+            }
 
             let predator_radius = self.organisms[predator_index].physical_radius();
             let prey_radius = self.organisms[prey_index].physical_radius();
@@ -3351,6 +3557,8 @@ impl World {
     }
 
     fn reproduce_ready_organisms(&mut self, minimum: f32, limit: f32) {
+        let division_loss = self.decision_costs.division_loss;
+        let mut lost_total = 0.0f64;
         let parents: Vec<(Vec2, Genome, LongevityGene, u32, f32, bool)> = self
             .organisms
             .iter_mut()
@@ -3364,7 +3572,10 @@ impl World {
                 // O teto físico prevalece quando ambas as regras acontecem
                 // no mesmo tick: assim a origem do nascimento fica inequívoca.
                 let caused_by_energy_limit = reached_energy_limit;
-                let child_energy = organism.energy * 0.5;
+                // V7.1.0: dividir custa uma fração da energia do pai.
+                let lost = organism.energy * division_loss;
+                lost_total += lost as f64;
+                let child_energy = (organism.energy - lost) * 0.5;
                 organism.energy = child_energy;
                 organism.children_produced += 1;
                 Some((
@@ -3377,6 +3588,7 @@ impl World {
                 ))
             })
             .collect();
+        self.ledger.division_loss += lost_total;
 
         let mut births = Vec::with_capacity(parents.len());
         let mut births_by_neural_decision = 0u64;
@@ -4046,11 +4258,17 @@ impl World {
             let activation = organism.motors.burn;
             if activation > 0.0 && !targets.is_empty() {
                 self.behavior.effective[BEHAVIOR_BURN] += activation as f64;
+                organism.burn_had_target = true;
                 let size = radius / CELL_RADIUS;
-                let points = intensity * activation * size;
-                let cost = points * cost_per_point / size.sqrt();
+                // V7.1.0: paga sempre (com fadiga); só queima a partir do limiar.
+                let cost = burn_energy(intensity, cost_per_point, activation, size)
+                    * fatigue_multiplier(self.decision_costs.fatigue_gain, organism.burn_fatigue);
                 organism.energy -= cost;
                 self.ledger.burn += cost as f64;
+                if activation < self.decision_costs.action_threshold {
+                    continue;
+                }
+                let points = intensity * activation * size;
                 let share = points / targets.len() as f32;
                 for &j in &targets {
                     let particle = &mut self.food[j];
@@ -4379,6 +4597,10 @@ impl World {
             children_produced: 0,
             crowding_violation: false,
             external_force: Vec2::ZERO,
+            burn_fatigue: 0.0,
+            phagocytosis_fatigue: 0.0,
+            burn_had_target: false,
+            phagocytosis_had_target: false,
             motors: MotorOutput::default(),
             sensors: SensorInput::default(),
             brain,
@@ -4414,7 +4636,7 @@ fn read_sensors(
 ) -> io::Result<SensorInput> {
     if matches!(
         checkpoint_format,
-        CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy | CheckpointFormat::PreAgeSensor
+        CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy | CheckpointFormat::PreAgeSensor
     ) {
         return Ok(SensorInput {
             vision_left: read_f32(reader)?,
@@ -4443,12 +4665,12 @@ fn read_sensors(
             food_pheromone_intensity: read_f32(reader)?,
             food_pheromone_gradient_x: read_f32(reader)?,
             food_pheromone_gradient_y: read_f32(reader)?,
-            age: if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy) {
+            age: if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy) {
                 read_f32(reader)?
             } else {
                 0.0
             },
-            membrane_contact: if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBiomass) {
+            membrane_contact: if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreBiomass) {
                 read_f32(reader)?
             } else {
                 0.0
@@ -4911,6 +5133,7 @@ mod tests {
         let mut world = World::new(7, 20);
         world.organisms.truncate(1);
         world.organisms[0].energy = MAX_ENERGY;
+        world.set_decision_costs(DecisionCosts::legacy());
 
         world.reproduce_ready_organisms(MAX_ENERGY, MAX_ENERGY);
 
@@ -4925,10 +5148,22 @@ mod tests {
     }
 
     #[test]
+    fn division_loses_a_fraction_and_the_ledger_counts_it() {
+        let mut world = World::new(9, 1);
+        world.organisms[0].energy = 200.0;
+        world.organisms[0].motors.reproduce = REPRODUCTION_ACTIVATION_THRESHOLD;
+        world.reproduce_ready_organisms(200.0, 1_000.0);
+        assert_eq!(world.organisms.len(), 2);
+        assert!(world.organisms.iter().all(|organism| (organism.energy - 95.0).abs() < 1e-4));
+        assert!((world.ledger.division_loss - 10.0).abs() < 1e-4);
+    }
+
+    #[test]
     fn reproduction_motor_can_divide_between_minimum_and_limit() {
         let mut world = World::new(9, 1);
         world.organisms[0].energy = 200.0;
         world.organisms[0].motors.reproduce = REPRODUCTION_ACTIVATION_THRESHOLD;
+        world.set_decision_costs(DecisionCosts::legacy());
 
         world.reproduce_ready_organisms(200.0, 1_000.0);
 
@@ -5059,6 +5294,7 @@ mod tests {
         world.organisms[1].position = vec2(1_020.0, 1_000.0);
         world.organisms[0].motors.phagocytose = 1.0;
         let size_capture_scale = (world.organisms[0].physical_radius() / CELL_RADIUS).powi(3);
+        world.set_decision_costs(DecisionCosts::legacy());
 
         world.apply_phagocytosis();
 
@@ -6099,6 +6335,52 @@ mod tests {
         assert!((running.biomass_ledger.balance() - stored).abs() < 0.05 * (1.0 + stored));
         let cells: f64 = running.organisms.iter().map(|organism| organism.energy as f64).sum();
         assert!((running.ledger.balance() - cells).abs() < 0.05 * (1.0 + cells));
+    }
+
+    #[test]
+    fn fatigue_rises_with_continuous_use_and_recovers() {
+        let mut fatigue = 0.0;
+        for _ in 0..100 {
+            fatigue = next_fatigue(fatigue, 1.0);
+        }
+        assert!(fatigue > 0.99, "100 ticks seguidos enchem a fadiga");
+        assert!((fatigue_multiplier(DEFAULT_FATIGUE_GAIN, fatigue) - 5.0).abs() < 0.05);
+        for _ in 0..200 {
+            fatigue = next_fatigue(fatigue, 0.0);
+        }
+        assert!(fatigue < 1e-4, "200 ticks parado zeram a fadiga");
+    }
+
+    #[test]
+    fn burn_below_threshold_pays_and_does_nothing() {
+        let mut world = cell_against_membrane(0.3);
+        let before = world.organisms[0].energy;
+        world.apply_membrane_contacts();
+        assert!(world.organisms[0].energy < before, "abaixo do limiar a célula paga");
+        assert_eq!(world.food[0].membrane, 200.0, "e não queima");
+        let mut legacy = cell_against_membrane(0.3);
+        legacy.set_decision_costs(DecisionCosts::legacy());
+        legacy.apply_membrane_contacts();
+        assert!(legacy.food[0].membrane < 200.0, "na regra antiga queima com qualquer ativação");
+    }
+
+    #[test]
+    fn checkpoint_keeps_motor_fatigue() {
+        let mut world = World::new(13, 2);
+        world.organisms[0].burn_fatigue = 0.4;
+        world.organisms[1].phagocytosis_fatigue = 0.7;
+        let mut bytes = Vec::new();
+        world.write_checkpoint(&mut bytes).unwrap();
+        let restored = World::read_checkpoint(&mut bytes.as_slice()).unwrap();
+        assert_eq!(restored.organisms[0].burn_fatigue, 0.4);
+        assert_eq!(restored.organisms[1].phagocytosis_fatigue, 0.7);
+    }
+
+    #[test]
+    fn chemical_and_organ_masks_cover_the_right_slots() {
+        assert_eq!(SENSOR_ORGAN_MASK.count_ones(), 24, "28 sensores menos os 4 de visão");
+        assert_eq!(CHEMICAL_SENSOR_MASK.count_ones(), 15, "PG, P1–P3 (12) e PF (3)");
+        assert_eq!(SENSOR_ORGAN_MASK & CHEMICAL_SENSOR_MASK, CHEMICAL_SENSOR_MASK);
     }
 
     #[test]
