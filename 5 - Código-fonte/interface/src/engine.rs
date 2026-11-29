@@ -37,7 +37,8 @@ use new_gods_unlimited::simulation::world::{
     DEFAULT_PHYTOPLANKTON_REPRODUCTION_PER_TICK, DEFAULT_PHYTOPLANKTON_STOCK_LIMIT, FOOD_ENERGY,
     MAX_PHYTOPLANKTON_GENERATION, PHYTOPLANKTON_RATE_TO_GENERATION, DEFAULT_MEMBRANE_DECAY,
     DEFAULT_MEMBRANE_KNEE, DEFAULT_MEMBRANE_REGEN, DEFAULT_MEMBRANE_TENSION, DEFAULT_BURN_COST,
-    DEFAULT_BURN_INTENSITY, DEFAULT_MEMBRANE_ADHESION,
+    DEFAULT_BURN_INTENSITY, DEFAULT_MEMBRANE_ADHESION, DEFAULT_MEMBRANE_BLOCK, DEFAULT_MEMBRANE_MAX,
+    DEFAULT_MEMBRANE_MIN_COLONY,
     MAX_ENERGY, MAX_EXCLUSION_DISTANCE, MAX_PHYTOPLANKTON_REPRODUCTION_PER_TICK,
     MIN_EXCLUSION_DISTANCE,
 };
@@ -148,6 +149,15 @@ pub struct EnvSettings {
     pub biomass_bite: f32,
     #[serde(default = "default_biomass_smell")]
     pub biomass_smell: f32,
+    /// V6.0.6: colônia menor que isto não tem membrana.
+    #[serde(default = "default_membrane_min_colony")]
+    pub membrane_min_colony: f32,
+    /// V6.0.6: grossura mínima para bloquear.
+    #[serde(default = "default_membrane_block")]
+    pub membrane_block: f32,
+    /// V6.0.6: teto da grossura.
+    #[serde(default = "default_membrane_max")]
+    pub membrane_max: f32,
 }
 
 fn default_biomass_yield() -> f32 {
@@ -168,6 +178,18 @@ fn default_biomass_bite() -> f32 {
 
 fn default_biomass_smell() -> f32 {
     DEFAULT_BIOMASS_SMELL
+}
+
+fn default_membrane_min_colony() -> f32 {
+    DEFAULT_MEMBRANE_MIN_COLONY
+}
+
+fn default_membrane_block() -> f32 {
+    DEFAULT_MEMBRANE_BLOCK
+}
+
+fn default_membrane_max() -> f32 {
+    DEFAULT_MEMBRANE_MAX
 }
 
 fn default_burn_intensity() -> f32 {
@@ -254,6 +276,9 @@ impl Default for EnvSettings {
             biomass_range: DEFAULT_BIOMASS_RANGE,
             biomass_bite: DEFAULT_BIOMASS_BITE,
             biomass_smell: DEFAULT_BIOMASS_SMELL,
+            membrane_min_colony: DEFAULT_MEMBRANE_MIN_COLONY,
+            membrane_block: DEFAULT_MEMBRANE_BLOCK,
+            membrane_max: DEFAULT_MEMBRANE_MAX,
         }
     }
 }
@@ -301,6 +326,9 @@ impl EnvSettings {
         self.biomass_range = self.biomass_range.clamp(20.0, 300.0);
         self.biomass_bite = self.biomass_bite.clamp(0.0, 5.0);
         self.biomass_smell = self.biomass_smell.clamp(0.0, 2.0);
+        self.membrane_min_colony = self.membrane_min_colony.clamp(1.0, 500.0).round();
+        self.membrane_block = self.membrane_block.clamp(0.0, 500.0);
+        self.membrane_max = self.membrane_max.clamp(1.0, 5_000.0);
         self.ac_distance = self
             .ac_distance
             .clamp(MIN_EXCLUSION_DISTANCE, MAX_EXCLUSION_DISTANCE);
@@ -350,6 +378,20 @@ pub struct InitSettings {
     pub cells: usize,
     pub neural: String,
     pub amadeus: bool,
+    /// V6.0.7: pré-aquecimento. A run começa só com fito (em velocidade
+    /// máxima) e as células entram quando houver `warmup_phyto` fitos.
+    #[serde(default = "default_warmup")]
+    pub warmup: bool,
+    #[serde(default = "default_warmup_phyto")]
+    pub warmup_phyto: usize,
+}
+
+fn default_warmup() -> bool {
+    true
+}
+
+fn default_warmup_phyto() -> usize {
+    3_000
 }
 
 impl Default for InitSettings {
@@ -359,6 +401,8 @@ impl Default for InitSettings {
             cells: 20,
             neural: BASELINE_KEY.to_owned(),
             amadeus: false,
+            warmup: default_warmup(),
+            warmup_phyto: default_warmup_phyto(),
         }
     }
 }
@@ -576,6 +620,10 @@ pub struct Frame {
     pub tick: u64,
     pub population: usize,
     pub food_count: usize,
+    /// V6.0.7: pré-aquecimento em andamento: fitos necessários (0 = não) e
+    /// quantas células esperam.
+    pub warmup_phyto: usize,
+    pub warmup_cells: usize,
     /// Ticks por segundo realmente simulados (relógio de parede).
     pub tps: f32,
     /// Teto de cálculo: quantos ticks/s o motor faria sem o limitador.
@@ -1257,7 +1305,17 @@ fn make_world(
     let founders: Vec<Genome> = (0..cells)
         .map(|_| Genome::mutated_from(founder, &mut random_state))
         .collect();
-    let mut world = World::new_with_founder_genomes(seed, cells, map.clone(), &founders);
+    // V6.0.7: com pré-aquecimento a run nasce só com fito; os fundadores
+    // esperam no mundo e entram quando houver fito suficiente.
+    let warmup = init.warmup && !init.amadeus && init.warmup_phyto > 0;
+    let mut world = if warmup {
+        World::new_with_founder_genomes(seed, 0, map.clone(), &[])
+    } else {
+        World::new_with_founder_genomes(seed, cells, map.clone(), &founders)
+    };
+    if warmup {
+        world.hold_founders(founders, init.warmup_phyto.min(50_000));
+    }
     if init.amadeus {
         if let Some(organism) = world.organisms.first_mut() {
             organism.position = Vec2::new(WORLD_WIDTH * 0.5, WORLD_HEIGHT * 0.5);
@@ -1268,6 +1326,7 @@ fn make_world(
     world.set_membrane_settings(env.membrane_knee, env.membrane_decay, env.membrane_regen, env.membrane_tension);
     world.set_burn_settings(env.burn_intensity, env.burn_cost, env.membrane_adhesion);
     world.set_biomass_settings(env.biomass());
+    world.set_membrane_rules(env.membrane_min_colony, env.membrane_block, env.membrane_max);
     world.sun = env.sun();
     world.set_anti_cramming(env.anti_cramming());
     world.reproduction_minimum = env.min_repro;
@@ -1397,6 +1456,7 @@ impl WorkerState {
                 self.world.set_membrane_settings(self.env.membrane_knee, self.env.membrane_decay, self.env.membrane_regen, self.env.membrane_tension);
                 self.world.set_burn_settings(self.env.burn_intensity, self.env.burn_cost, self.env.membrane_adhesion);
                 self.world.set_biomass_settings(self.env.biomass());
+                self.world.set_membrane_rules(self.env.membrane_min_colony, self.env.membrane_block, self.env.membrane_max);
                 self.world.sun = self.env.sun();
                 self.world.set_anti_cramming(self.env.anti_cramming());
                 self.world.reproduction_minimum = self.env.min_repro;
@@ -1683,6 +1743,7 @@ impl WorkerState {
                     self.world.set_membrane_settings(self.env.membrane_knee, self.env.membrane_decay, self.env.membrane_regen, self.env.membrane_tension);
                     self.world.set_burn_settings(self.env.burn_intensity, self.env.burn_cost, self.env.membrane_adhesion);
                     self.world.set_biomass_settings(self.env.biomass());
+                    self.world.set_membrane_rules(self.env.membrane_min_colony, self.env.membrane_block, self.env.membrane_max);
                     self.world.sun = self.env.sun();
                 self.world.sun = self.env.sun();
                     self.world.set_anti_cramming(self.env.anti_cramming());
@@ -2003,6 +2064,8 @@ impl WorkerState {
             tick: world.tick,
             population: world.organisms.len(),
             food_count: world.food.len(),
+            warmup_phyto: if world.warming_up() { world.warmup_phyto_target } else { 0 },
+            warmup_cells: world.pending_founders.len(),
             tps: if self.paused { 0.0 } else { self.effective_tps },
             capacity_tps: self.estimated_tps,
             publish_hz,
@@ -2245,7 +2308,9 @@ fn worker(
         }
 
         let requested_tps = 10.0 * SPEED_MULTIPLIERS[state.speed];
-        let batch = if state.headless || requested_tps > state.estimated_tps {
+        // V6.0.7: no pré-aquecimento só há fito: roda em velocidade máxima.
+        let warming = state.world.warming_up();
+        let batch = if state.headless || warming || requested_tps > state.estimated_tps {
             (state.estimated_tps * 0.008).round().clamp(64.0, 8_192.0) as u32
         } else {
             (requested_tps / publish_hz).ceil().max(1.0) as u32
@@ -2267,6 +2332,24 @@ fn worker(
                 state.env.min_repro,
                 state.env.limit,
             );
+            // V6.0.7: os fundadores entraram; o resto do lote volta à
+            // velocidade escolhida.
+            if warming && !state.world.warming_up() {
+                if let Some(gravacao) = state.gravacao.as_mut() {
+                    let cells = state.world.organisms.len();
+                    let phyto = state.world.food.len();
+                    gravacao.eco(
+                        state.world.tick,
+                        "pre_aquecimento_concluido",
+                        serde_json::json!({
+                            "resumo": format!("{cells} células entraram com {phyto} fitos no mapa"),
+                            "celulas": cells,
+                            "fitos": phyto,
+                        }),
+                    );
+                }
+                break;
+            }
             if state.world.tick.saturating_sub(state.last_telemetry_tick) >= state.telemetry_interval {
                 if let Ok(mut log) = shared.telemetry.lock() {
                     let mut sample = capture_sample(&state.world);

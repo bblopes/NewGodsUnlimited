@@ -221,6 +221,12 @@ const MEMBRANE_REACH: f32 = PHYTOPLANKTON_SPACING * 0.5;
 pub const DEFAULT_BURN_INTENSITY: f32 = 0.45;
 pub const DEFAULT_BURN_COST: f32 = 1.3;
 pub const DEFAULT_MEMBRANE_ADHESION: f32 = 0.03;
+/// V6.0.6: colônia com menos fitos que isto não forma membrana (nem aparece).
+pub const DEFAULT_MEMBRANE_MIN_COLONY: f32 = 8.0;
+/// V6.0.6: grossura mínima (pontos) para o trecho bloquear células e comida.
+pub const DEFAULT_MEMBRANE_BLOCK: f32 = 6.0;
+/// V6.0.6: teto da grossura (pontos), depois do joelho.
+pub const DEFAULT_MEMBRANE_MAX: f32 = 40.0;
 /// Fito com menos vizinhos da própria colônia que isso é borda (nó).
 const MEMBRANE_NODE_NEIGHBOURS: u8 = 5;
 const CELL_FLOW_COUPLING: f32 = 1.0;
@@ -623,9 +629,10 @@ impl Phytoplankton {
     }
 
     /// V6.0.4: o trecho de membrana deste fito ainda segura células.
+    /// V6.0.6: só segura com a grossura mínima de bloqueio (`block`, pontos).
     #[inline]
-    pub fn shielded(&self) -> bool {
-        self.node && self.membrane > 0.01
+    pub fn shielded(&self, block: f32) -> bool {
+        self.node && self.membrane >= block.max(0.01)
     }
 
     /// V6.0.4: rigidez do fito contra o empurrão (coesão e ligações).
@@ -831,6 +838,8 @@ struct PhytoScratch {
     slot_reserve: Vec<f32>,
     slot_nodes: Vec<u32>,
     slot_thickness: Vec<f32>,
+    /// V6.0.6: fitos por vaga (para o tamanho mínimo da colônia).
+    slot_count: Vec<u32>,
 }
 
 /// Genoma aleatório de fito (cada bit com 50%).
@@ -1121,6 +1130,12 @@ pub struct World {
     /// V6.0.3: controles da membrana (não vão no checkpoint).
     pub membrane_knee: f32,
     pub membrane_decay: f32,
+    /// V6.0.6: tamanho mínimo da colônia para ter membrana.
+    pub membrane_min_colony: f32,
+    /// V6.0.6: grossura mínima para bloquear.
+    pub membrane_block: f32,
+    /// V6.0.6: teto da grossura.
+    pub membrane_max: f32,
     pub membrane_regen: f32,
     pub membrane_tension: f32,
     /// V6.0.4: motor Queimar (pontos por tick em raio R e energia por ponto)
@@ -1136,6 +1151,12 @@ pub struct World {
     pub energy_capacity: f32,
     pub food: Vec<Phytoplankton>,
     pub organisms: Vec<Organism>,
+    /// V6.0.7: pré-aquecimento. Fundadores esperando o fito crescer; entram
+    /// todos de uma vez quando há `warmup_phyto_target` fitos no mapa.
+    pub pending_founders: Vec<Genome>,
+    pub warmup_phyto_target: usize,
+    /// V6.0.7: tick em que os fundadores do pré-aquecimento entraram.
+    pub founders_released_at: Option<u64>,
     pub map: MapDefinition,
     /// Fotografia química apenas do tick atual; não é persistida em saves.
     pub pheromones: PheromoneField,
@@ -1215,6 +1236,12 @@ impl World {
             phyto_scratch: PhytoScratch::default(),
             membrane_knee: DEFAULT_MEMBRANE_KNEE,
             membrane_decay: DEFAULT_MEMBRANE_DECAY,
+            membrane_min_colony: DEFAULT_MEMBRANE_MIN_COLONY,
+            pending_founders: Vec::new(),
+            warmup_phyto_target: 0,
+            founders_released_at: None,
+            membrane_block: DEFAULT_MEMBRANE_BLOCK,
+            membrane_max: DEFAULT_MEMBRANE_MAX,
             membrane_regen: DEFAULT_MEMBRANE_REGEN,
             membrane_tension: DEFAULT_MEMBRANE_TENSION,
             burn_intensity: DEFAULT_BURN_INTENSITY,
@@ -1637,9 +1664,11 @@ impl World {
         let winners: Vec<Option<usize>> = if self.organisms.is_empty() {
             vec![None; self.food.len()]
         } else {
+            let block = self.membrane_block;
             map_indices(self.food.len(), 2_048, 1_024, |index| {
                 // V6.0.4: fito com membrana no seu trecho não pode ser comido.
-                if self.food[index].shielded() {
+                // V6.0.6: só se a membrana tiver a grossura de bloqueio.
+                if self.food[index].shielded(block) {
                     return None;
                 }
                 self.closest_organism_containing(self.food[index].position, &organism_grid)
@@ -1733,7 +1762,48 @@ impl World {
         // ── Etapa 13: dividir células aptas e criar descendentes ─────────
         observer.begin(TickPhase::Reproduction);
         self.reproduce_ready_organisms(reproduction_minimum, reproduction_limit);
+        self.release_founders_if_ready();
         observer.end(TickPhase::Reproduction);
+    }
+
+    /// V6.0.7: o pré-aquecimento está segurando os fundadores?
+    pub fn warming_up(&self) -> bool {
+        !self.pending_founders.is_empty()
+    }
+
+    /// V6.0.7: começa a run só com fito; os fundadores entram quando houver
+    /// `phyto_target` fitos no mapa (perto de fitos sorteados).
+    pub fn hold_founders(&mut self, founders: Vec<Genome>, phyto_target: usize) {
+        self.pending_founders = founders;
+        self.warmup_phyto_target = phyto_target;
+        self.founders_released_at = None;
+        self.release_founders_if_ready();
+    }
+
+    fn release_founders_if_ready(&mut self) {
+        if self.pending_founders.is_empty() || self.food.len() < self.warmup_phyto_target.max(1) {
+            return;
+        }
+        let founders = std::mem::take(&mut self.pending_founders);
+        for genome in founders {
+            // Até 8 tentativas ao lado de um fito sorteado; senão, ponto livre.
+            let mut placed = false;
+            for _ in 0..8 {
+                let index = ((self.next_random_unit() * self.food.len() as f32) as usize)
+                    .min(self.food.len() - 1);
+                let angle = self.next_random_unit() * std::f32::consts::TAU;
+                let distance = CELL_RADIUS + 10.0 + self.next_random_unit() * 40.0;
+                let position = self.food[index].position + Vec2::from_angle(angle) * distance;
+                if self.insert_organism_with_genome_at(position, genome.clone()) {
+                    placed = true;
+                    break;
+                }
+            }
+            if !placed {
+                self.spawn_organism(InitialNeuralConfiguration::Classic, Some(genome));
+            }
+        }
+        self.founders_released_at = Some(self.tick);
     }
 
     /// Atualiza a configuração; não executa uma etapa biológica por si só.
@@ -2432,6 +2502,12 @@ impl World {
             phyto_scratch: PhytoScratch::default(),
             membrane_knee: DEFAULT_MEMBRANE_KNEE,
             membrane_decay: DEFAULT_MEMBRANE_DECAY,
+            membrane_min_colony: DEFAULT_MEMBRANE_MIN_COLONY,
+            pending_founders: Vec::new(),
+            warmup_phyto_target: 0,
+            founders_released_at: None,
+            membrane_block: DEFAULT_MEMBRANE_BLOCK,
+            membrane_max: DEFAULT_MEMBRANE_MAX,
             membrane_regen: DEFAULT_MEMBRANE_REGEN,
             membrane_tension: DEFAULT_MEMBRANE_TENSION,
             burn_intensity: DEFAULT_BURN_INTENSITY,
@@ -2486,6 +2562,14 @@ impl World {
         self.membrane_decay = decay.clamp(0.0, 0.05);
         self.membrane_regen = regen.clamp(0.0, 10.0);
         self.membrane_tension = tension.clamp(0.0, 0.5);
+    }
+
+    /// V6.0.6: tamanho mínimo da colônia para ter membrana, grossura mínima
+    /// para bloquear e teto da grossura.
+    pub fn set_membrane_rules(&mut self, min_colony: f32, block: f32, max: f32) {
+        self.membrane_min_colony = min_colony.clamp(1.0, 500.0).round();
+        self.membrane_block = block.clamp(0.0, 500.0);
+        self.membrane_max = max.clamp(1.0, 5_000.0);
     }
 
     /// V6.0.4: intensidade e custo do motor Queimar e adesão da membrana.
@@ -3621,23 +3705,34 @@ impl World {
         scratch.slot_reserve.resize(slots, 0.0);
         scratch.slot_nodes.clear();
         scratch.slot_nodes.resize(slots, 0);
+        scratch.slot_count.clear();
+        scratch.slot_count.resize(slots, 0);
         for particle in &self.food {
             let slot = particle.slot as usize;
             if slot < slots {
                 scratch.slot_reserve[slot] += particle.membrane_share.max(0.0);
                 scratch.slot_nodes[slot] += particle.node as u32;
+                scratch.slot_count[slot] += 1;
             }
         }
         let knee = self.membrane_knee.max(1.0);
+        // V6.0.6: colônia pequena não tem membrana (a reserva espera ela
+        // crescer) e a grossura tem teto.
+        let min_colony = self.membrane_min_colony.max(1.0) as u32;
+        let ceiling = self.membrane_max.max(1.0);
         scratch.slot_thickness.clear();
         let thickness: Vec<f32> = scratch
             .slot_reserve
             .iter()
             .zip(&scratch.slot_nodes)
-            .map(|(&reserve, &nodes)| {
+            .zip(&scratch.slot_count)
+            .map(|((&reserve, &nodes), &count)| {
+                if count < min_colony {
+                    return 0.0;
+                }
                 let border = nodes.max(1) as f32 * PHYTOPLANKTON_SPACING;
                 let linear = MEMBRANE_SCALE * reserve / border;
-                knee * (1.0 + linear / knee).ln()
+                (knee * (1.0 + linear / knee).ln()).min(ceiling)
             })
             .collect();
         scratch.slot_thickness = thickness;
@@ -3820,6 +3915,7 @@ impl World {
         let adhesion = self.membrane_adhesion;
         let intensity = self.burn_intensity;
         let cost_per_point = self.burn_cost;
+        let block = self.membrane_block;
         let mut targets: Vec<usize> = Vec::new();
         for cell_index in 0..self.organisms.len() {
             let organism = &self.organisms[cell_index];
@@ -3834,7 +3930,7 @@ impl World {
             let food = &mut self.food;
             scratch.spots.for_each_within(center, barrier + MEMBRANE_REACH, |j| {
                 let particle = &mut food[j];
-                if !particle.shielded() {
+                if !particle.shielded(block) {
                     return;
                 }
                 let delta = particle.position - center;
@@ -5621,6 +5717,8 @@ mod tests {
         }
         world.food = vec![a, b];
         world.next_phyto_id = 3;
+        // Testes da V6.0.3/V6.0.4 usam um par: regras antigas da membrana.
+        world.set_membrane_rules(1.0, 0.01, 5_000.0);
         world.next_colony_id = 10;
     }
 
@@ -5778,10 +5876,59 @@ mod tests {
     #[test]
     fn membrane_blocks_feeding_and_is_sensed() {
         let mut world = cell_against_membrane(0.0);
-        assert!(world.food[0].shielded());
+        assert!(world.food[0].shielded(world.membrane_block));
         world.apply_membrane_contacts();
         assert!(world.organisms[0].sensors.membrane_contact > 0.0, "sente a membrana");
         assert!(world.organisms[0].external_force.length() > 0.0, "a membrana empurra de volta");
+    }
+
+    #[test]
+    fn small_colony_has_no_membrane_and_thickness_has_a_ceiling() {
+        let mut world = World::new_with_map(97, 0, MapDefinition::empty());
+        linked_pair(&mut world, PHYTOPLANKTON_SPACING, (5, 5), true);
+        world.set_membrane_rules(3.0, 6.0, 40.0);
+        for particle in &mut world.food {
+            particle.membrane_share = 5_000.0;
+            particle.membrane = 30.0;
+        }
+        world.colony_relabel_now = true;
+        world.phytoplankton_colony_sources();
+        assert!(world.food.iter().all(|p| p.membrane == 0.0), "par não tem membrana");
+        world.set_membrane_rules(2.0, 6.0, 40.0);
+        world.membrane_regen = 1_000.0;
+        world.phytoplankton_colony_sources();
+        assert!(world.food.iter().all(|p| p.membrane <= 40.0 + 1e-3 && p.membrane > 39.0), "grossura vai até o teto");
+    }
+
+    #[test]
+    fn warmup_holds_founders_until_there_is_phytoplankton() {
+        let mut world = World::new_with_map(96, 0, MapDefinition::default());
+        let founders = vec![Genome::baseline(); 5];
+        world.hold_founders(founders, 60);
+        assert!(world.warming_up());
+        assert!(world.organisms.is_empty());
+        let flow = FlowField::new(96);
+        for _ in 0..20_000 {
+            world.tick(&flow, 0.12, 0.12, 600, 50.0, 0.0025, 120.0, 5_000.0);
+            if !world.warming_up() {
+                break;
+            }
+        }
+        assert!(!world.warming_up(), "o fito cresce e os fundadores entram");
+        assert_eq!(world.organisms.len(), 5);
+        assert!(world.founders_released_at.is_some());
+    }
+
+    #[test]
+    fn thin_membrane_does_not_block() {
+        let mut world = cell_against_membrane(0.0);
+        world.set_membrane_rules(1.0, 6.0, 5_000.0);
+        for particle in &mut world.food {
+            particle.membrane = 5.0;
+        }
+        assert!(!world.food[0].shielded(world.membrane_block));
+        world.apply_membrane_contacts();
+        assert_eq!(world.organisms[0].sensors.membrane_contact, 0.0, "membrana fina não segura");
     }
 
     #[test]

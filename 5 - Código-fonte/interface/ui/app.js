@@ -57,7 +57,7 @@ let CATALOG = { version: 0, bank_path: '', bank_error: null, options: [
 // Topologia da rede: vem do motor (INFO.topology); estes são os valores da V5.0.0.
 let TOPO = { external: 28, internal_start: 28, timer_start: 44, motor_start: 47, slot_count: 59, age_slot: 26 };
 const neuralOption = key => CATALOG.options.find(o => o.key === key) || CATALOG.options[0];
-const ENV_LABELS = { min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', membrane_knee: 'Joelho da membrana', membrane_decay: 'Desgaste da membrana', membrane_regen: 'Regeneração do trecho', membrane_tension: 'Tensão da membrana', burn_intensity: 'Queimar · intensidade', burn_cost: 'Queimar · custo', membrane_adhesion: 'Adesão da membrana', biomass_yield: 'Biomassa · rendimento', biomass_gravity: 'Biomassa · gravidade', biomass_range: 'Biomassa · alcance', biomass_bite: 'Biomassa · mordida', biomass_smell: 'Biomassa · cheiro', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir' };
+const ENV_LABELS = { min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', membrane_knee: 'Joelho da membrana', membrane_decay: 'Desgaste da membrana', membrane_regen: 'Regeneração do trecho', membrane_tension: 'Tensão da membrana', burn_intensity: 'Queimar · intensidade', burn_cost: 'Queimar · custo', membrane_adhesion: 'Adesão da membrana', biomass_yield: 'Biomassa · rendimento', biomass_gravity: 'Biomassa · gravidade', biomass_range: 'Biomassa · alcance', biomass_bite: 'Biomassa · mordida', biomass_smell: 'Biomassa · cheiro', membrane_min_colony: 'Membrana · colônia mínima', membrane_block: 'Membrana · grossura que bloqueia', membrane_max: 'Membrana · grossura máxima', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir' };
 const SLOT_NAMES = ['V<', 'V>', 'V^', 'Vv', 'Cx', 'Cy', 'En', '+1', 'Ct', 'PG', 'PGx', 'PGy', 'P1', 'P1x', 'P1y', 'P2', 'P2x', 'P2y', 'P3', 'P3x', 'P3y', 'Fx', 'Fy', 'PF', 'PFx', 'PFy', 'Id', 'Mb',
   'I0', 'I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7', 'I8', 'I9', 'I10', 'I11', 'I12', 'I13', 'I14', 'I15', 'T1', 'T2', 'T3',
   '←', '→', '↑', '↓', 'Rep', 'Fag', 'EG', 'E1', 'E2', 'E3', 'Doar', 'Qm'];
@@ -90,7 +90,7 @@ const getF = path => { if (!path.includes('.')) return S[path]; const [g, k] = p
 const setF = (path, v) => { const [g, k] = path.split('.'); S[g][k] = v; };
 const isDirty = path => { const [g, k] = path.split('.'); if (g === 'env') return S.env[k] !== S.envApplied[k]; if (g === 'init') return S.init[k] !== S.initApplied[k]; return false; };
 const envPending = () => Object.keys(S.env).filter(k => S.env[k] !== S.envApplied[k]);
-const BIO_KEYS = ['min_repro', 'limit', 'mental', 'emission', 'lifetime', 'phyto_gen', 'phyto_limit', 'phyto_flip', 'membrane_knee', 'membrane_decay', 'membrane_regen', 'membrane_tension', 'burn_intensity', 'burn_cost', 'membrane_adhesion', 'biomass_yield', 'biomass_gravity', 'biomass_range', 'biomass_bite', 'biomass_smell'];
+const BIO_KEYS = ['min_repro', 'limit', 'mental', 'emission', 'lifetime', 'phyto_gen', 'phyto_limit', 'phyto_flip', 'membrane_knee', 'membrane_decay', 'membrane_regen', 'membrane_tension', 'burn_intensity', 'burn_cost', 'membrane_adhesion', 'membrane_min_colony', 'membrane_block', 'membrane_max', 'biomass_yield', 'biomass_gravity', 'biomass_range', 'biomass_bite', 'biomass_smell'];
 const bioPending = () => envPending().filter(k => BIO_KEYS.includes(k));
 const physPending = () => envPending().filter(k => !BIO_KEYS.includes(k));
 const initPending = () => Object.keys(S.init).filter(k => S.init[k] !== S.initApplied[k]);
@@ -166,6 +166,9 @@ setInterval(() => {
 }, 500);
 
 /* ------------------------------ Barra superior ------------------------------ */
+function cellsText() { return F?.warmup_phyto ? `${fmt(F.warmup_cells)} aguardando` : fmt(F?.population); }
+function warmText() { return F?.warmup_phyto ? `${fmt(F.food_count)} / ${fmt(F.warmup_phyto)} fitos` : 'concluído'; }
+let lastWarm = null;
 function renderTop() {
   const top = $('#top');
   const brand = `<div class="brand"><div class="logo"></div>New Gods Unlimited <span class="pill">V${INFO.version}</span></div>`;
@@ -176,7 +179,8 @@ function renderTop() {
     <div class="runinfo">
       <div class="kv"><small>Run</small><b class="mono" data-live="run">#${String(F?.run_id ?? '').slice(-7)}</b></div>
       <div class="kv"><small>Tick</small><b class="mono" data-live="tick">${fmt(F?.tick)}</b></div>
-      <div class="kv"><small>Células</small><b class="mono" data-live="cells">${fmt(F?.population)}</b></div>
+      <div class="kv"><small>Células</small><b class="mono" data-live="cells">${cellsText()}</b></div>
+      ${F?.warmup_phyto ? `<div class="kv" title="As células entram quando o fito chegar na meta; enquanto isso a simulação roda na velocidade máxima"><small>Pré-aquecimento</small><b class="mono" data-live="warm">${warmText()}</b></div>` : ''}
       <div class="kv"><small>Fitoplâncton</small><b class="mono" data-live="food">${fmt(F?.food_count)}</b></div>
       <div class="kv"><small>Ticks/s</small><b class="mono" data-live="tps">${fmt(F?.tps)}</b></div>
     </div>
@@ -237,7 +241,9 @@ function tabSessao() {
       <div class="hint">Estes valores só valem quando a sessão é reiniciada.</div>
       <div class="field ${isDirty('init.seed') ? 'dirty' : ''}" data-row="init.seed"><div class="field-top"><label>Seed</label></div>
         <div class="row"><input class="txt mono" type="text" data-f="init.seed" value="${esc(S.init.seed)}"><button class="btn sm" data-act="newSeed">${ic('shuffle')}Nova</button></div></div>
-      ${slider('init.cells', 'Células iniciais', 1, 400, 1)}
+      ${slider('init.cells', 'Células iniciais', 1, 3000, 1)}
+      ${toggle('init.warmup', 'Pré-aquecimento', 'A run começa só com fito, em velocidade máxima; as células entram quando houver fito suficiente')}
+      ${S.init.warmup !== false ? slider('init.warmup_phyto', 'Fitos para as células entrarem', 200, 20000, 100, 'fitos', '<span>no mapa padrão, 3000 fitos levam uns 6 mil ticks</span>') : ''}
       <div class="field"><div class="field-top"><label>População inicial</label><span class="unit" style="margin-left:auto">${ic('eye')} abre o indivíduo</span></div>
         <div class="hint">As células iniciais são cópias deste indivíduo, cada uma com uma rodada de mutação.</div>
         <div class="field-top" style="margin-top:6px"><label>Embutidos</label></div>
@@ -274,6 +280,9 @@ function tabBiologia() {
       ${slider('env.phyto_gen', 'Geração no sol', 0, 5.5, 0.01, 'energia/tick', '<span>energia que o fito gera em luz plena; só a parte do estoque faz ele crescer (taxa antiga × 276)</span>', 1, 2)}
       ${slider('env.phyto_limit', 'Limite do fito', 10, 500, 1, 'energia', '<span>estoque em que ele se divide (a área dobra)</span>')}
       ${slider('env.phyto_flip', 'Chance de flip por bit', 0, 20, 0.1, '%', '<span>mutação do genoma do fito em cada divisão</span>', 100, 1)}
+      ${slider('env.membrane_min_colony', 'Membrana · colônia mínima', 1, 60, 1, 'fitos', '<span>colônia menor que isto não forma membrana (nem aparece)</span>')}
+      ${slider('env.membrane_block', 'Membrana · grossura que bloqueia', 0, 100, 0.5, 'pontos', '<span>abaixo disto a membrana não segura células nem protege a comida; queimar até aqui abre passagem</span>', 1, 1)}
+      ${slider('env.membrane_max', 'Membrana · grossura máxima', 5, 500, 1, 'pontos', '<span>teto da grossura de qualquer colônia</span>')}
       ${slider('env.membrane_knee', 'Joelho da membrana', 10, 2000, 10, 'pontos', '<span>depois dele, engrossar rende cada vez menos</span>')}
       ${slider('env.membrane_decay', 'Desgaste da membrana', 0, 1, 0.01, '%/tick', '<span>sustentação: a reserva perde isso por tick</span>', 100, 2)}
       ${slider('env.membrane_regen', 'Regeneração do trecho', 0, 2, 0.01, 'pontos/tick', '<span>manutenção: um trecho atacado volta para a grossura da colônia</span>', 1, 2)}
@@ -606,11 +615,13 @@ function drawMembranes(cw, ch, d) {
   const rIn = 27 * view.s, light = document.documentElement.dataset.theme === 'light';
   const edge = light ? 'rgba(90,170,40,.9)' : 'rgba(184,239,122,.9)', inner = light ? 'rgba(120,190,90,.14)' : 'rgba(120,200,110,.12)';
   for (const idx of groups.values()) {
+    // V6.0.6: só desenha colônia que tem membrana (grupo pequeno não tem).
+    if (!idx.some(i => th[i] > 0.5)) continue;
     const sx = [], sy = []; let visible = false;
     for (const i of idx) { const [x, y] = toScreen(F.food[i * 2], F.food[i * 2 + 1]); sx.push(x); sy.push(y); if (x > -60 && y > -60 && x < cw + 60 && y < ch + 60) visible = true; }
     if (!visible) continue;
     m.globalCompositeOperation = 'source-over'; m.fillStyle = edge; m.beginPath();
-    idx.forEach((i, k) => { const t = th[i]; const w = (t >= 0 ? 1.5 + Math.min(10, t / 25) : 0) * view.s * 4; m.moveTo(sx[k] + rIn + w, sy[k]); m.arc(sx[k], sy[k], rIn + w, 0, 6.2832); });
+    idx.forEach((i, k) => { const t = th[i]; const w = (t > 0.5 ? 0.6 + t / 5 : 0) * view.s; m.moveTo(sx[k] + rIn + w, sy[k]); m.arc(sx[k], sy[k], rIn + w, 0, 6.2832); });
     m.fill();
     m.globalCompositeOperation = 'destination-out'; m.beginPath();
     idx.forEach((i, k) => { m.moveTo(sx[k] + rIn, sy[k]); m.arc(sx[k], sy[k], rIn, 0, 6.2832); });
@@ -966,7 +977,7 @@ document.addEventListener('input', e => {
     else if (t.type === 'text') v = t.value;
     else { v = parseFloat(t.value); if (isNaN(v)) return; v = v / (parseFloat(t.dataset.scale) || 1); }
     if (path === 'keepAwake') { S.keepAwake = v; send({ type: 'keep_awake', value: v }); return; }
-    if (['init.cells', 'env.lifetime'].includes(path)) v = Math.round(v);
+    if (['init.cells', 'init.warmup_phyto', 'env.lifetime'].includes(path)) v = Math.round(v);
     setF(path, v);
     document.querySelectorAll(`[data-f="${path}"]`).forEach(o => { if (o !== t) { if (o.type === 'checkbox') o.checked = t.checked; else o.value = t.value; } });
     document.querySelectorAll(`[data-row="${path}"]`).forEach(r => r.classList.toggle('dirty', isDirty(path)));
@@ -1293,7 +1304,9 @@ function updateLive() {
   if (!F) return;
   spotUpdate();
   const set = (k, v) => document.querySelectorAll(`[data-live="${k}"]`).forEach(el => { if (el.textContent !== v) el.textContent = v; });
-  set('tick', fmt(F.tick)); set('cells', fmt(F.population)); set('tps', fmt(F.tps)); set('food', fmt(F.food_count)); set('cap', fmt(F.capacity_tps) + ' ticks/s'); set('threads', `em uso: ${fmt(F.threads ?? 1)} de ${fmt(F.max_threads ?? 1)}`);
+  const warmNow = !!F.warmup_phyto; if (lastWarm !== null && warmNow !== lastWarm) renderTop(); lastWarm = warmNow;
+  set('warm', warmText());
+  set('tick', fmt(F.tick)); set('cells', cellsText()); set('tps', fmt(F.tps)); set('food', fmt(F.food_count)); set('cap', fmt(F.capacity_tps) + ' ticks/s'); set('threads', `em uso: ${fmt(F.threads ?? 1)} de ${fmt(F.max_threads ?? 1)}`);
   set('fps', fps + ' FPS'); set('pubhz', `pub. ${fmt(F.publish_hz)} Hz`); set('pub', `${fmt(F.publish_hz)} Hz`);
   if (F.rec_mode) set('rec', mmss(F.rec_seconds));
   set('run', '#' + String(F.run_id).slice(-7)); set('conflicts', `${fmt(F.crowding_pairs)} pares em conflito`);
