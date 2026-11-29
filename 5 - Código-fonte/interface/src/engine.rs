@@ -32,7 +32,8 @@ use new_gods_unlimited::simulation::world::{
     DEFAULT_MENTAL_ENERGY_COST, DEFAULT_PHYTOPLANKTON_BIT_FLIP, DEFAULT_PHYTOPLANKTON_GENERATION,
     DEFAULT_PHYTOPLANKTON_REPRODUCTION_PER_TICK, DEFAULT_PHYTOPLANKTON_STOCK_LIMIT, FOOD_ENERGY,
     MAX_PHYTOPLANKTON_GENERATION, PHYTOPLANKTON_RATE_TO_GENERATION, DEFAULT_MEMBRANE_DECAY,
-    DEFAULT_MEMBRANE_KNEE, DEFAULT_MEMBRANE_REGEN, DEFAULT_MEMBRANE_TENSION,
+    DEFAULT_MEMBRANE_KNEE, DEFAULT_MEMBRANE_REGEN, DEFAULT_MEMBRANE_TENSION, DEFAULT_BURN_COST,
+    DEFAULT_BURN_INTENSITY, DEFAULT_MEMBRANE_ADHESION,
     MAX_ENERGY, MAX_EXCLUSION_DISTANCE, MAX_PHYTOPLANKTON_REPRODUCTION_PER_TICK,
     MIN_EXCLUSION_DISTANCE,
 };
@@ -120,6 +121,25 @@ pub struct EnvSettings {
     pub membrane_regen: f32,
     #[serde(default = "default_membrane_tension")]
     pub membrane_tension: f32,
+    /// V6.0.4: motor Queimar e adesão da membrana à célula.
+    #[serde(default = "default_burn_intensity")]
+    pub burn_intensity: f32,
+    #[serde(default = "default_burn_cost")]
+    pub burn_cost: f32,
+    #[serde(default = "default_membrane_adhesion")]
+    pub membrane_adhesion: f32,
+}
+
+fn default_burn_intensity() -> f32 {
+    DEFAULT_BURN_INTENSITY
+}
+
+fn default_burn_cost() -> f32 {
+    DEFAULT_BURN_COST
+}
+
+fn default_membrane_adhesion() -> f32 {
+    DEFAULT_MEMBRANE_ADHESION
 }
 
 fn default_membrane_knee() -> f32 {
@@ -186,6 +206,9 @@ impl Default for EnvSettings {
             membrane_decay: DEFAULT_MEMBRANE_DECAY,
             membrane_regen: DEFAULT_MEMBRANE_REGEN,
             membrane_tension: DEFAULT_MEMBRANE_TENSION,
+            burn_intensity: DEFAULT_BURN_INTENSITY,
+            burn_cost: DEFAULT_BURN_COST,
+            membrane_adhesion: DEFAULT_MEMBRANE_ADHESION,
         }
     }
 }
@@ -215,6 +238,9 @@ impl EnvSettings {
         self.membrane_decay = self.membrane_decay.clamp(0.0, 0.05);
         self.membrane_regen = self.membrane_regen.clamp(0.0, 10.0);
         self.membrane_tension = self.membrane_tension.clamp(0.0, 0.5);
+        self.burn_intensity = self.burn_intensity.clamp(0.0, 20.0);
+        self.burn_cost = self.burn_cost.clamp(0.0, 20.0);
+        self.membrane_adhesion = self.membrane_adhesion.clamp(0.0, 0.2);
         self.ac_distance = self
             .ac_distance
             .clamp(MIN_EXCLUSION_DISTANCE, MAX_EXCLUSION_DISTANCE);
@@ -618,6 +644,8 @@ pub struct Sample {
     pub ledger_senescence: f64,
     pub ledger_suction: f64,
     pub ledger_donation_cost: f64,
+    /// V6.0.4: energia gasta queimando membrana.
+    pub ledger_burn: f64,
     pub ledger_death_age: f64,
     pub ledger_death_starvation: f64,
     /// Energia somada de todas as células no momento da amostra.
@@ -660,6 +688,7 @@ impl Sample {
             senescence: self.ledger_senescence,
             suction: self.ledger_suction,
             donation_cost: self.ledger_donation_cost,
+            burn: self.ledger_burn,
             death_age: self.ledger_death_age,
             death_starvation: self.ledger_death_starvation,
         };
@@ -1160,6 +1189,7 @@ fn make_world(
     world.set_phytoplankton_reproduction_rate(env.phyto_gen);
     world.set_phytoplankton_genetics(env.phyto_limit, env.phyto_flip);
     world.set_membrane_settings(env.membrane_knee, env.membrane_decay, env.membrane_regen, env.membrane_tension);
+    world.set_burn_settings(env.burn_intensity, env.burn_cost, env.membrane_adhesion);
     world.sun = env.sun();
     world.set_anti_cramming(env.anti_cramming());
     world.reproduction_minimum = env.min_repro;
@@ -1287,6 +1317,7 @@ impl WorkerState {
                 self.world.set_phytoplankton_reproduction_rate(self.env.phyto_gen);
                 self.world.set_phytoplankton_genetics(self.env.phyto_limit, self.env.phyto_flip);
                 self.world.set_membrane_settings(self.env.membrane_knee, self.env.membrane_decay, self.env.membrane_regen, self.env.membrane_tension);
+                self.world.set_burn_settings(self.env.burn_intensity, self.env.burn_cost, self.env.membrane_adhesion);
                 self.world.sun = self.env.sun();
                 self.world.set_anti_cramming(self.env.anti_cramming());
                 self.world.reproduction_minimum = self.env.min_repro;
@@ -1549,7 +1580,7 @@ impl WorkerState {
                     .map(|log| log.1.clone())
                     .unwrap_or_default();
                 let cabecalho = CabecalhoDaRun {
-                    formato: 4,
+                    formato: 5,
                     nome: name.clone(),
                     env: self.env.clone(),
                     init: self.init.clone(),
@@ -1571,6 +1602,7 @@ impl WorkerState {
                     self.world.set_phytoplankton_reproduction_rate(self.env.phyto_gen);
                     self.world.set_phytoplankton_genetics(self.env.phyto_limit, self.env.phyto_flip);
                     self.world.set_membrane_settings(self.env.membrane_knee, self.env.membrane_decay, self.env.membrane_regen, self.env.membrane_tension);
+                    self.world.set_burn_settings(self.env.burn_intensity, self.env.burn_cost, self.env.membrane_adhesion);
                     self.world.sun = self.env.sun();
                 self.world.sun = self.env.sun();
                     self.world.set_anti_cramming(self.env.anti_cramming());
@@ -2267,9 +2299,9 @@ fn cell_detail(world: &World, id: u64) -> Option<CellDetail> {
 
 const SLOT_LABELS: [&str; SLOT_COUNT] = [
     "V<", "V>", "V^", "Vv", "Cx", "Cy", "En", "+1", "Ct", "PG", "PGx", "PGy", "P1", "P1x", "P1y",
-    "P2", "P2x", "P2y", "P3", "P3x", "P3y", "Fx", "Fy", "PF", "PFx", "PFy", "Id", "I0", "I1", "I2", "I3",
+    "P2", "P2x", "P2y", "P3", "P3x", "P3y", "Fx", "Fy", "PF", "PFx", "PFy", "Id", "Mb", "I0", "I1", "I2", "I3",
     "I4", "I5", "I6", "I7", "I8", "I9", "I10", "I11", "I12", "I13", "I14", "I15", "T1", "T2", "T3",
-    "←", "→", "↑", "↓", "Rep", "Fag", "EG", "E1", "E2", "E3", "Doar",
+    "←", "→", "↑", "↓", "Rep", "Fag", "EG", "E1", "E2", "E3", "Doar", "Qm",
 ];
 
 fn slot_label(slot: usize) -> String {
@@ -2564,6 +2596,7 @@ fn capture_sample(world: &World) -> Sample {
         ledger_senescence: ledger.senescence,
         ledger_suction: ledger.suction,
         ledger_donation_cost: ledger.donation_cost,
+        ledger_burn: ledger.burn,
         ledger_death_age: ledger.death_age,
         ledger_death_starvation: ledger.death_starvation,
         energy_total,

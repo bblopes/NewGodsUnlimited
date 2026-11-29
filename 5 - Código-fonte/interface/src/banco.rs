@@ -17,7 +17,8 @@ use new_gods_unlimited::simulation::genome::{Genome, GENOME_BYTES};
 
 /// 1: topologia de 56 slots (até a V4). 2: 57 slots, com o sensor de idade
 /// no slot 26 (V5.0.0). O formato 1 é migrado ao abrir, com cópia de segurança.
-pub const FORMATO_DO_BANCO: u32 = 2;
+/// 3: 59 slots, com o contato com membrana no slot 27 e o motor Queimar (V6.0.4).
+pub const FORMATO_DO_BANCO: u32 = 3;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct IndividuoSalvo {
@@ -60,7 +61,7 @@ impl Banco {
                 Ok(texto) => match serde_json::from_str::<DadosDoBanco>(&texto) {
                     Ok(dados) => {
                         banco.dados = dados;
-                        if banco.dados.formato < 2 {
+                        if banco.dados.formato < FORMATO_DO_BANCO {
                             banco.migrar_para_sensor_de_idade();
                         }
                     }
@@ -88,18 +89,22 @@ impl Banco {
         let Some(caminho) = self.caminho.clone() else {
             return;
         };
+        let formato_antigo = self.dados.formato;
         for individuo in &mut self.dados.individuos {
             if individuo.bytes_do_genoma != GENOME_BYTES {
                 continue;
             }
             if let Some(genoma) = genoma_de(individuo) {
-                let migrado = genoma.with_age_sensor_slot();
+                // Formato 1: abre o sensor de idade; todos: abrem o contato com
+                // membrana e o motor Queimar (V6.0.4).
+                let base = if formato_antigo < 2 { genoma.with_age_sensor_slot() } else { genoma };
+                let migrado = base.with_membrane_slots();
                 individuo.genoma = hex_do_genoma(&migrado);
                 individuo.cor = migrado.genetic_hex();
             }
         }
         self.dados.formato = FORMATO_DO_BANCO;
-        let copia = caminho.with_extension("v1.json");
+        let copia = caminho.with_extension(format!("v{formato_antigo}.json"));
         if let Err(erro) = fs::copy(&caminho, &copia) {
             self.erro = Some(format!(
                 "banco migrado só nesta sessão: não foi possível guardar a cópia antiga ({erro})"

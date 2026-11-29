@@ -55,14 +55,14 @@ let CATALOG = { version: 0, bank_path: '', bank_error: null, options: [
   { key: 'pfguia', name: 'PF guia', description: 'Escolhe um eixo de cada vez pelo PF (com internos) e se divide no fim da vida.', saved: false, compatible: true },
 ] };
 // Topologia da rede: vem do motor (INFO.topology); estes são os valores da V5.0.0.
-let TOPO = { external: 27, internal_start: 27, timer_start: 43, motor_start: 46, slot_count: 57, age_slot: 26 };
+let TOPO = { external: 28, internal_start: 28, timer_start: 44, motor_start: 47, slot_count: 59, age_slot: 26 };
 const neuralOption = key => CATALOG.options.find(o => o.key === key) || CATALOG.options[0];
-const ENV_LABELS = { min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', membrane_knee: 'Joelho da membrana', membrane_decay: 'Desgaste da membrana', membrane_regen: 'Regeneração do trecho', membrane_tension: 'Tensão da membrana', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir' };
-const SLOT_NAMES = ['V<', 'V>', 'V^', 'Vv', 'Cx', 'Cy', 'En', '+1', 'Ct', 'PG', 'PGx', 'PGy', 'P1', 'P1x', 'P1y', 'P2', 'P2x', 'P2y', 'P3', 'P3x', 'P3y', 'Fx', 'Fy', 'PF', 'PFx', 'PFy', 'Id',
+const ENV_LABELS = { min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', membrane_knee: 'Joelho da membrana', membrane_decay: 'Desgaste da membrana', membrane_regen: 'Regeneração do trecho', membrane_tension: 'Tensão da membrana', burn_intensity: 'Queimar · intensidade', burn_cost: 'Queimar · custo', membrane_adhesion: 'Adesão da membrana', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir' };
+const SLOT_NAMES = ['V<', 'V>', 'V^', 'Vv', 'Cx', 'Cy', 'En', '+1', 'Ct', 'PG', 'PGx', 'PGy', 'P1', 'P1x', 'P1y', 'P2', 'P2x', 'P2y', 'P3', 'P3x', 'P3y', 'Fx', 'Fy', 'PF', 'PFx', 'PFy', 'Id', 'Mb',
   'I0', 'I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7', 'I8', 'I9', 'I10', 'I11', 'I12', 'I13', 'I14', 'I15', 'T1', 'T2', 'T3',
-  '←', '→', '↑', '↓', 'Rep', 'Fag', 'EG', 'E1', 'E2', 'E3', 'Doar'];
-const SLOT_DESC = ['Visão · entidade à esquerda', 'Visão · entidade à direita', 'Visão · entidade acima', 'Visão · entidade abaixo', 'Corrente no eixo X', 'Corrente no eixo Y', 'Energia relativa', 'Sinal constante', 'Contato com outra célula', 'Intensidade de PG (assinatura genética)', 'Gradiente X de PG', 'Gradiente Y de PG', 'Intensidade de P1', 'Gradiente X de P1', 'Gradiente Y de P1', 'Intensidade de P2', 'Gradiente X de P2', 'Gradiente Y de P2', 'Intensidade de P3', 'Gradiente X de P3', 'Gradiente Y de P3', 'Força externa X', 'Força externa Y', 'Intensidade de PF (fitoplâncton)', 'Gradiente X de PF', 'Gradiente Y de PF', 'Idade relativa: fração da própria vida já vivida (0 ao nascer, 1 ao morrer)'];
-const slotDesc = i => i < TOPO.external ? SLOT_DESC[i] : i < TOPO.timer_start ? `Neurônio interno ${SLOT_NAMES[i]}` : i < TOPO.motor_start ? `Temporizador ${SLOT_NAMES[i]}` : ['Motor · nadar à esquerda', 'Motor · nadar à direita', 'Motor · nadar acima', 'Motor · nadar abaixo', 'Motor · reproduzir', 'Motor · fagocitar', 'Motor · reforçar PG', 'Motor · emitir P1', 'Motor · emitir P2', 'Motor · emitir P3', 'Motor · doar energia'][i - TOPO.motor_start];
+  '←', '→', '↑', '↓', 'Rep', 'Fag', 'EG', 'E1', 'E2', 'E3', 'Doar', 'Qm'];
+const SLOT_DESC = ['Visão · entidade à esquerda', 'Visão · entidade à direita', 'Visão · entidade acima', 'Visão · entidade abaixo', 'Corrente no eixo X', 'Corrente no eixo Y', 'Energia relativa', 'Sinal constante', 'Contato com outra célula', 'Intensidade de PG (assinatura genética)', 'Gradiente X de PG', 'Gradiente Y de PG', 'Intensidade de P1', 'Gradiente X de P1', 'Gradiente Y de P1', 'Intensidade de P2', 'Gradiente X de P2', 'Gradiente Y de P2', 'Intensidade de P3', 'Gradiente X de P3', 'Gradiente Y de P3', 'Força externa X', 'Força externa Y', 'Intensidade de PF (fitoplâncton)', 'Gradiente X de PF', 'Gradiente Y de PF', 'Idade relativa: fração da própria vida já vivida (0 ao nascer, 1 ao morrer)', 'Contato com membrana: fração do perímetro encostada na membrana de uma colônia (1 = engolida)'];
+const slotDesc = i => i < TOPO.external ? SLOT_DESC[i] : i < TOPO.timer_start ? `Neurônio interno ${SLOT_NAMES[i]}` : i < TOPO.motor_start ? `Temporizador ${SLOT_NAMES[i]}` : ['Motor · nadar à esquerda', 'Motor · nadar à direita', 'Motor · nadar acima', 'Motor · nadar abaixo', 'Motor · reproduzir', 'Motor · fagocitar', 'Motor · reforçar PG', 'Motor · emitir P1', 'Motor · emitir P2', 'Motor · emitir P3', 'Motor · doar energia', 'Motor · queimar membrana'][i - TOPO.motor_start];
 
 let INFO = null;
 const S = {
@@ -90,7 +90,7 @@ const getF = path => { if (!path.includes('.')) return S[path]; const [g, k] = p
 const setF = (path, v) => { const [g, k] = path.split('.'); S[g][k] = v; };
 const isDirty = path => { const [g, k] = path.split('.'); if (g === 'env') return S.env[k] !== S.envApplied[k]; if (g === 'init') return S.init[k] !== S.initApplied[k]; return false; };
 const envPending = () => Object.keys(S.env).filter(k => S.env[k] !== S.envApplied[k]);
-const BIO_KEYS = ['min_repro', 'limit', 'mental', 'emission', 'lifetime', 'phyto_gen', 'phyto_limit', 'phyto_flip', 'membrane_knee', 'membrane_decay', 'membrane_regen', 'membrane_tension'];
+const BIO_KEYS = ['min_repro', 'limit', 'mental', 'emission', 'lifetime', 'phyto_gen', 'phyto_limit', 'phyto_flip', 'membrane_knee', 'membrane_decay', 'membrane_regen', 'membrane_tension', 'burn_intensity', 'burn_cost', 'membrane_adhesion'];
 const bioPending = () => envPending().filter(k => BIO_KEYS.includes(k));
 const physPending = () => envPending().filter(k => !BIO_KEYS.includes(k));
 const initPending = () => Object.keys(S.init).filter(k => S.init[k] !== S.initApplied[k]);
@@ -263,6 +263,9 @@ function tabBiologia() {
       ${slider('env.min_repro', 'Mínimo reprodução', 1, 5000, 1, 'energia', '<span>acima disso o motor Reproduzir é aceito</span>')}
       ${slider('env.limit', 'Limite obrigatório', 100, 20000, 50, 'energia', '<span>divisão forçada neste teto</span>')}
       ${slider('env.mental', 'Custo mental', 0, 400, 1, 'por conexão/tick', '<span>100 = 0,0025</span>', MENTAL_SCALE, 0)}
+      ${slider('env.burn_intensity', 'Queimar · intensidade', 0, 5, 0.05, 'pontos/tick', '<span>pontos de membrana por tick numa célula de raio R, com o motor no máximo; a grande queima mais</span>', 1, 2)}
+      ${slider('env.burn_cost', 'Queimar · custo', 0, 10, 0.1, 'energia/ponto', '<span>energia por ponto numa célula de raio R; a grande paga menos por ponto</span>', 1, 1)}
+      ${slider('env.membrane_adhesion', 'Adesão da membrana', 0, 0.2, 0.005, '', '<span>a membrana gruda no que toca; com a tensão, borda elástica pode engolir a célula</span>', 1, 3)}
     `)}
     ${section('b-fito', 'Fitoplâncton', `
       <div class="readouts">${ro('No mapa', fmt(F?.food_count), '', 'food')}${ro('Vida sob sol', fmt(Math.round(S.env.lifetime * 1.5)) + ' ticks', '', 'lifeSun')}</div>
@@ -556,7 +559,7 @@ function demoCharts(big) {
 }
 /* Livro-caixa de energia das células (V6.0.0): de onde vem e para onde vai. */
 const LEDGER_IN = [['ledger_food', 'comida (fito)'], ['ledger_prey', 'presas'], ['ledger_inserted', 'células inseridas']];
-const LEDGER_OUT = [['ledger_basal', 'basal'], ['ledger_swim', 'nado'], ['ledger_mental', 'mental'], ['ledger_pheromone', 'feromônio'], ['ledger_food_sensor', 'sensor de comida'], ['ledger_senescence', 'acréscimo pela idade'], ['ledger_suction', 'sucção'], ['ledger_donation_cost', 'taxa de doação']];
+const LEDGER_OUT = [['ledger_basal', 'basal'], ['ledger_swim', 'nado'], ['ledger_mental', 'mental'], ['ledger_pheromone', 'feromônio'], ['ledger_food_sensor', 'sensor de comida'], ['ledger_senescence', 'acréscimo pela idade'], ['ledger_suction', 'sucção'], ['ledger_donation_cost', 'taxa de doação'], ['ledger_burn', 'queimar membrana']];
 const LEDGER_LOSS = [['ledger_prey_removed', 'presas removidas'], ['ledger_death_age', 'morte por idade'], ['ledger_death_starvation', 'morte por fome'], ['ledger_food_cap_loss', 'comida perdida no teto']];
 function ledgerCosts(s) { return LEDGER_OUT.reduce((t, [k]) => t + (s[k] ?? 0), 0); }
 function ledgerCards(w, ticks, h, card, lg) {

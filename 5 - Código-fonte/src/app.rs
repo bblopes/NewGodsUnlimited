@@ -1316,7 +1316,7 @@ fn mental_cost_from_display(display_value: f32) -> f32 {
 const RUN_MAGIC: [u8; 8] = *b"ECSRUN01";
 /// V19 adiciona visão genérica, PF/PFx/PFy e a topologia neural de 56 slots.
 /// V20 (V5.0.0) adiciona o sensor de idade no slot 26: 57 slots.
-const RUN_FORMAT_VERSION: u32 = 23;
+const RUN_FORMAT_VERSION: u32 = 24;
 /// Unidade humana do controle de custo mental. O motor continua guardando o
 /// valor físico pequeno para preservar runs e presets; na interface, 100
 /// unidades equivalem ao custo-padrão de 0,0025 por conexão/tick.
@@ -1791,6 +1791,7 @@ fn load_run_file(path: &Path) -> io::Result<LoadedRun> {
         20 => World::read_checkpoint_pre_phyto_energy(&mut reader)?,
         21 => World::read_checkpoint_pre_phyto_colony(&mut reader)?,
         22 => World::read_checkpoint_pre_phyto_membrane(&mut reader)?,
+        23 => World::read_checkpoint_pre_burn_motor(&mut reader)?,
         _ => World::read_checkpoint(&mut reader)?,
     };
     // O limiar vem da configuração de sessão, não precisa alterar o formato
@@ -6906,9 +6907,9 @@ fn signal_curve(start: Vec2, end: Vec2, key: usize, color: Color, width: f32) {
 fn slot_label(slot: usize) -> &'static str {
     [
         "V<", "V>", "V^", "Vv", "Cx", "Cy", "En", "+1", "Ct", "PG", "PGx", "PGy", "P1", "P1x",
-        "P1y", "P2", "P2x", "P2y", "P3", "P3x", "P3y", "Fx", "Fy", "PF", "PFx", "PFy", "Id", "I0", "I1",
+        "P1y", "P2", "P2x", "P2y", "P3", "P3x", "P3y", "Fx", "Fy", "PF", "PFx", "PFy", "Id", "Mb", "I0", "I1",
         "I2", "I3", "I4", "I5", "I6", "I7", "I8", "I9", "I10", "I11", "I12", "I13", "I14", "I15",
-        "T1", "T2", "T3", "L", "R", "U", "D", "Re", "Fa", "EPG", "EP1", "EP2", "EP3", "Do",
+        "T1", "T2", "T3", "L", "R", "U", "D", "Re", "Fa", "EPG", "EP1", "EP2", "EP3", "Do", "Qm",
     ][slot]
 }
 

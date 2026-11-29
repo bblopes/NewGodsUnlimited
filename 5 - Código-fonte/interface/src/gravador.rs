@@ -396,6 +396,7 @@ pub fn livro_caixa_md(primeira: &Value, ultima: &Value) -> String {
         ("acréscimo pela idade", delta("ledger_senescence")),
         ("sucção (fagocitose)", delta("ledger_suction")),
         ("taxa de doação", delta("ledger_donation_cost")),
+        ("queimar membrana", delta("ledger_burn")),
     ];
     let perdas = [
         ("presas removidas", delta("ledger_prey_removed")),
