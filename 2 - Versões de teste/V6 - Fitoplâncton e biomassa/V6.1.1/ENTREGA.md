@@ -12,7 +12,16 @@
 - **O que muda para você:** a biomassa anda do mesmo jeito, em média, mas em passos de 4 ticks. Na tela isso não aparece, porque cada quadro mostra vários ticks. O hash muda: as contas da gravidade agora acontecem em outro ritmo.
 
 ## Medição
-*(preenchida com o CI desta entrega)*
+Mesma máquina do GitHub, V6.1.0 × V6.1.1 (1 thread):
+
+| Caso | V6.1.0 (ticks/s) | V6.1.1 (ticks/s) | Ganho | Estado igual | Comportamento igual |
+|---|---:|---:|---:|---|---|
+| realista-100 | 6188 | 6185 | 1,02× | não | sim |
+| estresse-300 | 950 | 955 | 0,99× | sim | sim |
+| sessao-100 | 484 | 526 | 1,09× | não | sim |
+| sessao-200 | 464 | 500 | 1,08× | não | sim |
+
+**Resultado honesto:** rendeu pouco. A etapa da biomassa caiu de 618 para 466 µs/tick, e a sessão ganhou só 8–9%. Ou seja, a gravidade **não** era o que mais pesava: o resto está no movimento, na fusão e nas grades de cada tick. O próximo passo é medir cada parte separada antes de mexer de novo. 101 testes passaram. O comportamento das células é o mesmo; o estado do mundo muda porque a biomassa anda em outro ritmo.
 
 ## Como testar
 1. Abra uma run da Baseline e deixe a biomassa se formar.
