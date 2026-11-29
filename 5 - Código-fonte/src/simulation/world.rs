@@ -1132,6 +1132,12 @@ pub struct World {
     pub energy_capacity: f32,
     pub food: Vec<Phytoplankton>,
     pub organisms: Vec<Organism>,
+    /// V6.0.7: pré-aquecimento. Fundadores esperando o fito crescer; entram
+    /// todos de uma vez quando há `warmup_phyto_target` fitos no mapa.
+    pub pending_founders: Vec<Genome>,
+    pub warmup_phyto_target: usize,
+    /// V6.0.7: tick em que os fundadores do pré-aquecimento entraram.
+    pub founders_released_at: Option<u64>,
     pub map: MapDefinition,
     /// Fotografia química apenas do tick atual; não é persistida em saves.
     pub pheromones: PheromoneField,
@@ -1212,6 +1218,9 @@ impl World {
             membrane_knee: DEFAULT_MEMBRANE_KNEE,
             membrane_decay: DEFAULT_MEMBRANE_DECAY,
             membrane_min_colony: DEFAULT_MEMBRANE_MIN_COLONY,
+            pending_founders: Vec::new(),
+            warmup_phyto_target: 0,
+            founders_released_at: None,
             membrane_block: DEFAULT_MEMBRANE_BLOCK,
             membrane_max: DEFAULT_MEMBRANE_MAX,
             membrane_regen: DEFAULT_MEMBRANE_REGEN,
@@ -1668,7 +1677,48 @@ impl World {
         // ── Etapa 13: dividir células aptas e criar descendentes ─────────
         observer.begin(TickPhase::Reproduction);
         self.reproduce_ready_organisms(reproduction_minimum, reproduction_limit);
+        self.release_founders_if_ready();
         observer.end(TickPhase::Reproduction);
+    }
+
+    /// V6.0.7: o pré-aquecimento está segurando os fundadores?
+    pub fn warming_up(&self) -> bool {
+        !self.pending_founders.is_empty()
+    }
+
+    /// V6.0.7: começa a run só com fito; os fundadores entram quando houver
+    /// `phyto_target` fitos no mapa (perto de fitos sorteados).
+    pub fn hold_founders(&mut self, founders: Vec<Genome>, phyto_target: usize) {
+        self.pending_founders = founders;
+        self.warmup_phyto_target = phyto_target;
+        self.founders_released_at = None;
+        self.release_founders_if_ready();
+    }
+
+    fn release_founders_if_ready(&mut self) {
+        if self.pending_founders.is_empty() || self.food.len() < self.warmup_phyto_target.max(1) {
+            return;
+        }
+        let founders = std::mem::take(&mut self.pending_founders);
+        for genome in founders {
+            // Até 8 tentativas ao lado de um fito sorteado; senão, ponto livre.
+            let mut placed = false;
+            for _ in 0..8 {
+                let index = ((self.next_random_unit() * self.food.len() as f32) as usize)
+                    .min(self.food.len() - 1);
+                let angle = self.next_random_unit() * std::f32::consts::TAU;
+                let distance = CELL_RADIUS + 10.0 + self.next_random_unit() * 40.0;
+                let position = self.food[index].position + Vec2::from_angle(angle) * distance;
+                if self.insert_organism_with_genome_at(position, genome.clone()) {
+                    placed = true;
+                    break;
+                }
+            }
+            if !placed {
+                self.spawn_organism(InitialNeuralConfiguration::Classic, Some(genome));
+            }
+        }
+        self.founders_released_at = Some(self.tick);
     }
 
     /// Atualiza a configuração; não executa uma etapa biológica por si só.
@@ -2344,6 +2394,9 @@ impl World {
             membrane_knee: DEFAULT_MEMBRANE_KNEE,
             membrane_decay: DEFAULT_MEMBRANE_DECAY,
             membrane_min_colony: DEFAULT_MEMBRANE_MIN_COLONY,
+            pending_founders: Vec::new(),
+            warmup_phyto_target: 0,
+            founders_released_at: None,
             membrane_block: DEFAULT_MEMBRANE_BLOCK,
             membrane_max: DEFAULT_MEMBRANE_MAX,
             membrane_regen: DEFAULT_MEMBRANE_REGEN,
@@ -5568,6 +5621,25 @@ mod tests {
         world.membrane_regen = 1_000.0;
         world.phytoplankton_colony_sources();
         assert!(world.food.iter().all(|p| p.membrane <= 40.0 + 1e-3 && p.membrane > 39.0), "grossura vai até o teto");
+    }
+
+    #[test]
+    fn warmup_holds_founders_until_there_is_phytoplankton() {
+        let mut world = World::new_with_map(96, 0, MapDefinition::default());
+        let founders = vec![Genome::baseline(); 5];
+        world.hold_founders(founders, 60);
+        assert!(world.warming_up());
+        assert!(world.organisms.is_empty());
+        let flow = FlowField::new(96);
+        for _ in 0..20_000 {
+            world.tick(&flow, 0.12, 0.12, 600, 50.0, 0.0025, 120.0, 5_000.0);
+            if !world.warming_up() {
+                break;
+            }
+        }
+        assert!(!world.warming_up(), "o fito cresce e os fundadores entram");
+        assert_eq!(world.organisms.len(), 5);
+        assert!(world.founders_released_at.is_some());
     }
 
     #[test]
