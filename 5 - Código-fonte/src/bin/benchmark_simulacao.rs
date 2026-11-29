@@ -30,7 +30,7 @@ use new_gods_unlimited::{
 };
 
 const RUN_MAGIC: [u8; 8] = *b"ECSRUN01";
-const MAX_RUN_FORMAT_VERSION: u32 = 24;
+const MAX_RUN_FORMAT_VERSION: u32 = 25;
 const MAX_VALIDATED_GENOMES: usize = 20_000;
 
 #[derive(Clone, Copy, Debug)]
@@ -172,6 +172,7 @@ struct Measurement {
     elapsed: Duration,
     final_population: usize,
     final_food: usize,
+    final_biomass: usize,
     digest: u64,
     /// Hash só do que as células e o alimento fazem (posições, energia,
     /// idade, motores, contadores), sem os valores de sensores.
@@ -266,11 +267,12 @@ fn run() -> Result<(), String> {
         profile_elapsed += profiled_measurement.elapsed;
         profiled.merge(&profile);
         println!(
-            "  repetição {}: {:.1} ticks/s; população final {}; alimento final {}; estado {:016x}; comportamento {:016x}",
+            "  repetição {}: {:.1} ticks/s; população final {}; alimento final {}; biomassa final {}; estado {:016x}; comportamento {:016x}",
             repetition + 1,
             ticks_per_second(options.ticks, measured.elapsed),
             measured.final_population,
             measured.final_food,
+            measured.final_biomass,
             measured.digest,
             measured.behavior,
         );
@@ -445,6 +447,7 @@ fn measurement(world: World, elapsed: Duration) -> Measurement {
         elapsed,
         final_population: world.organisms.len(),
         final_food: world.food.len(),
+        final_biomass: world.biomass.len(),
         digest: fnv1a(&checkpoint),
         behavior: fnv1a(&behavior),
     }
@@ -599,7 +602,8 @@ fn read_world_for_run_version(reader: &mut impl Read, version: u32) -> io::Resul
         21 => World::read_checkpoint_pre_phyto_colony(reader),
         22 => World::read_checkpoint_pre_phyto_membrane(reader),
         23 => World::read_checkpoint_pre_burn_motor(reader),
-        24 => World::read_checkpoint(reader),
+        24 => World::read_checkpoint_pre_biomass(reader),
+        25 => World::read_checkpoint(reader),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "versão de checkpoint desconhecida",

@@ -46,6 +46,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 | `V6 - Fitoplâncton e biomassa/V6.0.7/` | Pré-aquecimento: a run abre só com fito e as células entram com 3000 fitos; abre e já roda | 29/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.6/` | Membrana só em colônia com 8+ fitos, fina (<6) não bloqueia, teto de 40; a Baseline volta a comer | 29/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.5/` | Eficiência das colônias sem mudar o resultado (~1,8× na sessão: código + threads padrão) | 29/11/2026 |
+| `V6 - Fitoplâncton e biomassa/V6.1.0/` | Biomassa: fito e célula velhos deixam 70%; presa na colônia; flocos → bolota por gravidade; comida por contato; PF fraco | 29/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.3/` | Membrana: reserva por colônia, grossura com rendimento decrescente, nós da borda com regeneração, tensão que fecha reentrâncias, desenho da membrana | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.2/` | Colônias: filho nasce ligado à mãe, molas e coesão, fissão quando a ligação estica demais, colônias não se misturam, PF por colônia | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.1/` | Fito com energia e genoma de bits: engorda pela luz e se divide no limite, cor pelo genoma, vale conforme o tamanho, vida pelo gene | 28/11/2026 |
