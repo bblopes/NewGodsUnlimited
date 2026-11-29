@@ -329,6 +329,13 @@ pub struct InitSettings {
     pub warmup: bool,
     #[serde(default = "default_warmup_phyto")]
     pub warmup_phyto: usize,
+    /// V6.0.8: prazo do pré-aquecimento em ticks (0 = só a meta de fitos).
+    #[serde(default = "default_warmup_tick")]
+    pub warmup_tick: u64,
+}
+
+fn default_warmup_tick() -> u64 {
+    10_000
 }
 
 fn default_warmup() -> bool {
@@ -348,6 +355,7 @@ impl Default for InitSettings {
             amadeus: false,
             warmup: default_warmup(),
             warmup_phyto: default_warmup_phyto(),
+            warmup_tick: default_warmup_tick(),
         }
     }
 }
@@ -569,6 +577,8 @@ pub struct Frame {
     /// quantas células esperam.
     pub warmup_phyto: usize,
     pub warmup_cells: usize,
+    /// V6.0.8: prazo do pré-aquecimento (tick; 0 = sem prazo).
+    pub warmup_tick: u64,
     /// Ticks por segundo realmente simulados (relógio de parede).
     pub tps: f32,
     /// Teto de cálculo: quantos ticks/s o motor faria sem o limitador.
@@ -1242,7 +1252,7 @@ fn make_world(
         World::new_with_founder_genomes(seed, cells, map.clone(), &founders)
     };
     if warmup {
-        world.hold_founders(founders, init.warmup_phyto.min(50_000));
+        world.hold_founders_until(founders, init.warmup_phyto.min(50_000), init.warmup_tick.min(10_000_000));
     }
     if init.amadeus {
         if let Some(organism) = world.organisms.first_mut() {
@@ -1991,6 +2001,7 @@ impl WorkerState {
             food_count: world.food.len(),
             warmup_phyto: if world.warming_up() { world.warmup_phyto_target } else { 0 },
             warmup_cells: world.pending_founders.len(),
+            warmup_tick: if world.warming_up() { world.warmup_tick_limit } else { 0 },
             tps: if self.paused { 0.0 } else { self.effective_tps },
             capacity_tps: self.estimated_tps,
             publish_hz,

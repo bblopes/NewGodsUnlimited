@@ -1136,6 +1136,8 @@ pub struct World {
     /// todos de uma vez quando há `warmup_phyto_target` fitos no mapa.
     pub pending_founders: Vec<Genome>,
     pub warmup_phyto_target: usize,
+    /// V6.0.8: ou entram neste tick, o que vier primeiro (0 = sem prazo).
+    pub warmup_tick_limit: u64,
     /// V6.0.7: tick em que os fundadores do pré-aquecimento entraram.
     pub founders_released_at: Option<u64>,
     pub map: MapDefinition,
@@ -1220,6 +1222,7 @@ impl World {
             membrane_min_colony: DEFAULT_MEMBRANE_MIN_COLONY,
             pending_founders: Vec::new(),
             warmup_phyto_target: 0,
+            warmup_tick_limit: 0,
             founders_released_at: None,
             membrane_block: DEFAULT_MEMBRANE_BLOCK,
             membrane_max: DEFAULT_MEMBRANE_MAX,
@@ -1689,14 +1692,26 @@ impl World {
     /// V6.0.7: começa a run só com fito; os fundadores entram quando houver
     /// `phyto_target` fitos no mapa (perto de fitos sorteados).
     pub fn hold_founders(&mut self, founders: Vec<Genome>, phyto_target: usize) {
+        self.hold_founders_until(founders, phyto_target, 0);
+    }
+
+    /// V6.0.8: como `hold_founders`, com prazo: entram com `phyto_target`
+    /// fitos ou no tick `tick_limit` (0 = sem prazo), o que vier primeiro.
+    pub fn hold_founders_until(&mut self, founders: Vec<Genome>, phyto_target: usize, tick_limit: u64) {
         self.pending_founders = founders;
         self.warmup_phyto_target = phyto_target;
+        self.warmup_tick_limit = tick_limit;
         self.founders_released_at = None;
         self.release_founders_if_ready();
     }
 
     fn release_founders_if_ready(&mut self) {
-        if self.pending_founders.is_empty() || self.food.len() < self.warmup_phyto_target.max(1) {
+        if self.pending_founders.is_empty() {
+            return;
+        }
+        let enough_food = self.food.len() >= self.warmup_phyto_target.max(1);
+        let deadline = self.warmup_tick_limit > 0 && self.tick >= self.warmup_tick_limit;
+        if !(enough_food || deadline) {
             return;
         }
         let founders = std::mem::take(&mut self.pending_founders);
@@ -1704,6 +1719,9 @@ impl World {
             // Até 8 tentativas ao lado de um fito sorteado; senão, ponto livre.
             let mut placed = false;
             for _ in 0..8 {
+                if self.food.is_empty() {
+                    break;
+                }
                 let index = ((self.next_random_unit() * self.food.len() as f32) as usize)
                     .min(self.food.len() - 1);
                 let angle = self.next_random_unit() * std::f32::consts::TAU;
@@ -2396,6 +2414,7 @@ impl World {
             membrane_min_colony: DEFAULT_MEMBRANE_MIN_COLONY,
             pending_founders: Vec::new(),
             warmup_phyto_target: 0,
+            warmup_tick_limit: 0,
             founders_released_at: None,
             membrane_block: DEFAULT_MEMBRANE_BLOCK,
             membrane_max: DEFAULT_MEMBRANE_MAX,
@@ -5640,6 +5659,20 @@ mod tests {
         assert!(!world.warming_up(), "o fito cresce e os fundadores entram");
         assert_eq!(world.organisms.len(), 5);
         assert!(world.founders_released_at.is_some());
+    }
+
+    #[test]
+    fn warmup_deadline_releases_founders_by_tick() {
+        let mut world = World::new_with_map(95, 0, MapDefinition::default());
+        world.hold_founders_until(vec![Genome::baseline(); 3], 1_000_000, 50);
+        let flow = FlowField::new(95);
+        for _ in 0..49 {
+            world.tick(&flow, 0.12, 0.12, 600, 50.0, 0.0025, 120.0, 5_000.0);
+        }
+        assert!(world.warming_up());
+        world.tick(&flow, 0.12, 0.12, 600, 50.0, 0.0025, 120.0, 5_000.0);
+        assert!(!world.warming_up(), "o prazo vence antes da meta de fitos");
+        assert_eq!(world.founders_released_at, Some(50));
     }
 
     #[test]

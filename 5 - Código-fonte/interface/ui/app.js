@@ -167,7 +167,11 @@ setInterval(() => {
 
 /* ------------------------------ Barra superior ------------------------------ */
 function cellsText() { return F?.warmup_phyto ? `${fmt(F.warmup_cells)} aguardando` : fmt(F?.population); }
-function warmText() { return F?.warmup_phyto ? `${fmt(F.food_count)} / ${fmt(F.warmup_phyto)} fitos` : 'concluído'; }
+function warmText() {
+  if (!F?.warmup_phyto) return 'concluído';
+  const byTick = F.warmup_tick ? ` ou no tick ${fmt(F.warmup_tick)} (faltam ${fmt(Math.max(0, F.warmup_tick - F.tick))})` : '';
+  return `${fmt(F.warmup_cells)} células com ${fmt(F.food_count)} / ${fmt(F.warmup_phyto)} fitos${byTick}`;
+}
 let lastWarm = null;
 function renderTop() {
   const top = $('#top');
@@ -179,8 +183,9 @@ function renderTop() {
     <div class="runinfo">
       <div class="kv"><small>Run</small><b class="mono" data-live="run">#${String(F?.run_id ?? '').slice(-7)}</b></div>
       <div class="kv"><small>Tick</small><b class="mono" data-live="tick">${fmt(F?.tick)}</b></div>
+      ${F?.warmup_phyto ? `<div class="kv" title="Pré-aquecimento: as células entram quando o fito chegar na meta ou quando chegar o tick do prazo, o que vier primeiro. Enquanto isso a simulação roda na velocidade máxima."><small>Spawn de células programado</small><b class="mono" data-live="warm">${warmText()}</b></div>` : ''}
       <div class="kv"><small>Células</small><b class="mono" data-live="cells">${cellsText()}</b></div>
-      ${F?.warmup_phyto ? `<div class="kv" title="As células entram quando o fito chegar na meta; enquanto isso a simulação roda na velocidade máxima"><small>Pré-aquecimento</small><b class="mono" data-live="warm">${warmText()}</b></div>` : ''}
+
       <div class="kv"><small>Fitoplâncton</small><b class="mono" data-live="food">${fmt(F?.food_count)}</b></div>
       <div class="kv"><small>Ticks/s</small><b class="mono" data-live="tps">${fmt(F?.tps)}</b></div>
     </div>
@@ -244,6 +249,7 @@ function tabSessao() {
       ${slider('init.cells', 'Células iniciais', 1, 3000, 1)}
       ${toggle('init.warmup', 'Pré-aquecimento', 'A run começa só com fito, em velocidade máxima; as células entram quando houver fito suficiente')}
       ${S.init.warmup !== false ? slider('init.warmup_phyto', 'Fitos para as células entrarem', 200, 20000, 100, 'fitos', '<span>no mapa padrão, 3000 fitos levam uns 6 mil ticks</span>') : ''}
+      ${S.init.warmup !== false ? slider('init.warmup_tick', 'Ou entram no tick', 0, 100000, 500, 'tick', '<span>prazo: o que vier primeiro, fitos ou tick (0 = só os fitos)</span>') : ''}
       <div class="field"><div class="field-top"><label>População inicial</label><span class="unit" style="margin-left:auto">${ic('eye')} abre o indivíduo</span></div>
         <div class="hint">As células iniciais são cópias deste indivíduo, cada uma com uma rodada de mutação.</div>
         <div class="field-top" style="margin-top:6px"><label>Embutidos</label></div>
@@ -966,7 +972,7 @@ document.addEventListener('input', e => {
     else if (t.type === 'text') v = t.value;
     else { v = parseFloat(t.value); if (isNaN(v)) return; v = v / (parseFloat(t.dataset.scale) || 1); }
     if (path === 'keepAwake') { S.keepAwake = v; send({ type: 'keep_awake', value: v }); return; }
-    if (['init.cells', 'init.warmup_phyto', 'env.lifetime'].includes(path)) v = Math.round(v);
+    if (['init.cells', 'init.warmup_phyto', 'init.warmup_tick', 'env.lifetime'].includes(path)) v = Math.round(v);
     setF(path, v);
     document.querySelectorAll(`[data-f="${path}"]`).forEach(o => { if (o !== t) { if (o.type === 'checkbox') o.checked = t.checked; else o.value = t.value; } });
     document.querySelectorAll(`[data-row="${path}"]`).forEach(r => r.classList.toggle('dirty', isDirty(path)));
