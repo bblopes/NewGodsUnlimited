@@ -57,7 +57,7 @@ let CATALOG = { version: 0, bank_path: '', bank_error: null, options: [
 // Topologia da rede: vem do motor (INFO.topology); estes são os valores da V5.0.0.
 let TOPO = { external: 28, internal_start: 28, timer_start: 44, motor_start: 47, slot_count: 59, age_slot: 26 };
 const neuralOption = key => CATALOG.options.find(o => o.key === key) || CATALOG.options[0];
-const ENV_LABELS = { min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', membrane_knee: 'Joelho da membrana', membrane_decay: 'Desgaste da membrana', membrane_regen: 'Regeneração do trecho', membrane_tension: 'Tensão da membrana', burn_intensity: 'Queimar · intensidade', burn_cost: 'Queimar · custo', membrane_adhesion: 'Adesão da membrana', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir' };
+const ENV_LABELS = { min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', membrane_knee: 'Joelho da membrana', membrane_decay: 'Desgaste da membrana', membrane_regen: 'Regeneração do trecho', membrane_tension: 'Tensão da membrana', burn_intensity: 'Queimar · intensidade', burn_cost: 'Queimar · custo', membrane_adhesion: 'Adesão da membrana', membrane_min_colony: 'Membrana · colônia mínima', membrane_block: 'Membrana · grossura que bloqueia', membrane_max: 'Membrana · grossura máxima', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir' };
 const SLOT_NAMES = ['V<', 'V>', 'V^', 'Vv', 'Cx', 'Cy', 'En', '+1', 'Ct', 'PG', 'PGx', 'PGy', 'P1', 'P1x', 'P1y', 'P2', 'P2x', 'P2y', 'P3', 'P3x', 'P3y', 'Fx', 'Fy', 'PF', 'PFx', 'PFy', 'Id', 'Mb',
   'I0', 'I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7', 'I8', 'I9', 'I10', 'I11', 'I12', 'I13', 'I14', 'I15', 'T1', 'T2', 'T3',
   '←', '→', '↑', '↓', 'Rep', 'Fag', 'EG', 'E1', 'E2', 'E3', 'Doar', 'Qm'];
@@ -90,7 +90,7 @@ const getF = path => { if (!path.includes('.')) return S[path]; const [g, k] = p
 const setF = (path, v) => { const [g, k] = path.split('.'); S[g][k] = v; };
 const isDirty = path => { const [g, k] = path.split('.'); if (g === 'env') return S.env[k] !== S.envApplied[k]; if (g === 'init') return S.init[k] !== S.initApplied[k]; return false; };
 const envPending = () => Object.keys(S.env).filter(k => S.env[k] !== S.envApplied[k]);
-const BIO_KEYS = ['min_repro', 'limit', 'mental', 'emission', 'lifetime', 'phyto_gen', 'phyto_limit', 'phyto_flip', 'membrane_knee', 'membrane_decay', 'membrane_regen', 'membrane_tension', 'burn_intensity', 'burn_cost', 'membrane_adhesion'];
+const BIO_KEYS = ['min_repro', 'limit', 'mental', 'emission', 'lifetime', 'phyto_gen', 'phyto_limit', 'phyto_flip', 'membrane_knee', 'membrane_decay', 'membrane_regen', 'membrane_tension', 'burn_intensity', 'burn_cost', 'membrane_adhesion', 'membrane_min_colony', 'membrane_block', 'membrane_max'];
 const bioPending = () => envPending().filter(k => BIO_KEYS.includes(k));
 const physPending = () => envPending().filter(k => !BIO_KEYS.includes(k));
 const initPending = () => Object.keys(S.init).filter(k => S.init[k] !== S.initApplied[k]);
@@ -274,6 +274,9 @@ function tabBiologia() {
       ${slider('env.phyto_gen', 'Geração no sol', 0, 5.5, 0.01, 'energia/tick', '<span>energia que o fito gera em luz plena; só a parte do estoque faz ele crescer (taxa antiga × 276)</span>', 1, 2)}
       ${slider('env.phyto_limit', 'Limite do fito', 10, 500, 1, 'energia', '<span>estoque em que ele se divide (a área dobra)</span>')}
       ${slider('env.phyto_flip', 'Chance de flip por bit', 0, 20, 0.1, '%', '<span>mutação do genoma do fito em cada divisão</span>', 100, 1)}
+      ${slider('env.membrane_min_colony', 'Membrana · colônia mínima', 1, 60, 1, 'fitos', '<span>colônia menor que isto não forma membrana (nem aparece)</span>')}
+      ${slider('env.membrane_block', 'Membrana · grossura que bloqueia', 0, 100, 0.5, 'pontos', '<span>abaixo disto a membrana não segura células nem protege a comida; queimar até aqui abre passagem</span>', 1, 1)}
+      ${slider('env.membrane_max', 'Membrana · grossura máxima', 5, 500, 1, 'pontos', '<span>teto da grossura de qualquer colônia</span>')}
       ${slider('env.membrane_knee', 'Joelho da membrana', 10, 2000, 10, 'pontos', '<span>depois dele, engrossar rende cada vez menos</span>')}
       ${slider('env.membrane_decay', 'Desgaste da membrana', 0, 1, 0.01, '%/tick', '<span>sustentação: a reserva perde isso por tick</span>', 100, 2)}
       ${slider('env.membrane_regen', 'Regeneração do trecho', 0, 2, 0.01, 'pontos/tick', '<span>manutenção: um trecho atacado volta para a grossura da colônia</span>', 1, 2)}
@@ -596,11 +599,13 @@ function drawMembranes(cw, ch, d) {
   const rIn = 27 * view.s, light = document.documentElement.dataset.theme === 'light';
   const edge = light ? 'rgba(90,170,40,.9)' : 'rgba(184,239,122,.9)', inner = light ? 'rgba(120,190,90,.14)' : 'rgba(120,200,110,.12)';
   for (const idx of groups.values()) {
+    // V6.0.6: só desenha colônia que tem membrana (grupo pequeno não tem).
+    if (!idx.some(i => th[i] > 0.5)) continue;
     const sx = [], sy = []; let visible = false;
     for (const i of idx) { const [x, y] = toScreen(F.food[i * 2], F.food[i * 2 + 1]); sx.push(x); sy.push(y); if (x > -60 && y > -60 && x < cw + 60 && y < ch + 60) visible = true; }
     if (!visible) continue;
     m.globalCompositeOperation = 'source-over'; m.fillStyle = edge; m.beginPath();
-    idx.forEach((i, k) => { const t = th[i]; const w = (t >= 0 ? 1.5 + Math.min(10, t / 25) : 0) * view.s * 4; m.moveTo(sx[k] + rIn + w, sy[k]); m.arc(sx[k], sy[k], rIn + w, 0, 6.2832); });
+    idx.forEach((i, k) => { const t = th[i]; const w = (t > 0.5 ? 0.6 + t / 5 : 0) * view.s; m.moveTo(sx[k] + rIn + w, sy[k]); m.arc(sx[k], sy[k], rIn + w, 0, 6.2832); });
     m.fill();
     m.globalCompositeOperation = 'destination-out'; m.beginPath();
     idx.forEach((i, k) => { m.moveTo(sx[k] + rIn, sy[k]); m.arc(sx[k], sy[k], rIn, 0, 6.2832); });
