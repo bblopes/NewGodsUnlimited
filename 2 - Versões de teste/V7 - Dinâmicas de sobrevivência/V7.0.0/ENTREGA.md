@@ -26,7 +26,7 @@ Velocidade e estado (CI, mesma máquina, V6.1.0 × V7.0.0, mediana de 5 rodadas 
 | sessao-100 | 527 | 509 | 0,97× | 0,58–0,97× | sim | sim |
 | sessao-200 | 497 | 484 | 0,97× | 0,96–0,99× | sim | sim |
 
-**Resultado honesto:** a simulação é idêntica à da V6.1.0 (mesmo hash em todos os casos). Contar os motores custa ~3% na sessão. O 0,83× do caso realista está dentro da variação da máquina (a faixa vai até 1,07×). A V7.0.0 já inclui a biomassa da V6.1.0.
+**Resultado honesto:** a simulação é idêntica à da V6.1.0 (mesmo hash em todos os casos). Contar os motores custa ~3% na sessão. O 0,83× do caso realista está dentro da variação da máquina (a faixa vai até 1,07×). A V7.0.0 já inclui a biomassa da V6.1.0 e a V6.1.1, que entrou na main depois desta medição (as medidas só contam, então não mudam o resultado dela).
 
 ## Como testar
 1. Abra o `.exe`, carregue uma run da V6 (ou deixe a run padrão rodar) e deixe rodar alguns milhares de ticks.
