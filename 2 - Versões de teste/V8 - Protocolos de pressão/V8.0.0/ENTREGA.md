@@ -19,7 +19,16 @@
 - **O que muda para você:** com o protocolo desligado (padrão), nada muda na simulação. Mexer à mão em outro parâmetro adia o próximo desligamento por 2 janelas. Ajustar o próprio protocolo não conta como mudança manual. Runs antigas abrem com o protocolo desligado.
 
 ## Medição
-(preenchida pelo CI antes do merge)
+Velocidade e estado (CI, mesma máquina, main V7.0.0 × V8.0.0, mediana de 5 rodadas alternadas):
+
+| Caso | V7.0.0 (ticks/s) | V8.0.0 (ticks/s) | Ganho | Faixa | Estado igual | Comportamento igual |
+|---|---:|---:|---:|---|---|---|
+| realista-100 | 8353 | 7961 | 1,00× | 0,80–1,67× | sim | sim |
+| estresse-300 | 1144 | 1173 | 1,06× | 0,88–1,37× | sim | sim |
+| sessao-100 | 689 | 687 | 1,00× | 0,60–1,00× | sim | sim |
+| sessao-200 | 653 | 654 | 1,00× | 0,99–1,01× | sim | sim |
+
+**Resultado honesto:** o motor da simulação é o mesmo da V7.0.0 (mesmo hash em todos os casos). O protocolo mora na interface, que o benchmark não mede: ele lê o número de células e de fitos a cada 500 ticks e calcula uma mediana por janela, o que é desprezível perto do tick. Com o protocolo ligado, a simulação muda de propósito (o sol desliga e religa). Testes novos do protocolo (ciclo completo, oscilação grande não é estável, mudança manual segura o desligamento, freio) passaram no CI.
 
 ## Como testar
 1. Abra o `.exe`, carregue sua run (ou deixe a padrão rodar) e abra a aba **Pressão** na barra lateral.
