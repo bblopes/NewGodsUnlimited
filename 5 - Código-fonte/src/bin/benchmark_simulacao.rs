@@ -172,6 +172,7 @@ struct Measurement {
     elapsed: Duration,
     final_population: usize,
     final_food: usize,
+    final_biomass: usize,
     digest: u64,
     /// Hash só do que as células e o alimento fazem (posições, energia,
     /// idade, motores, contadores), sem os valores de sensores.
@@ -266,11 +267,12 @@ fn run() -> Result<(), String> {
         profile_elapsed += profiled_measurement.elapsed;
         profiled.merge(&profile);
         println!(
-            "  repetição {}: {:.1} ticks/s; população final {}; alimento final {}; estado {:016x}; comportamento {:016x}",
+            "  repetição {}: {:.1} ticks/s; população final {}; alimento final {}; biomassa final {}; estado {:016x}; comportamento {:016x}",
             repetition + 1,
             ticks_per_second(options.ticks, measured.elapsed),
             measured.final_population,
             measured.final_food,
+            measured.final_biomass,
             measured.digest,
             measured.behavior,
         );
@@ -445,6 +447,7 @@ fn measurement(world: World, elapsed: Duration) -> Measurement {
         elapsed,
         final_population: world.organisms.len(),
         final_food: world.food.len(),
+        final_biomass: world.biomass.len(),
         digest: fnv1a(&checkpoint),
         behavior: fnv1a(&behavior),
     }

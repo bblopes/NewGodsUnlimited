@@ -32,7 +32,14 @@ const CELL_AGGREGATE_LIMIT: usize = 64;
 const COLONY_PULL: f32 = 0.02;
 
 pub const DEFAULT_BIOMASS_YIELD: f32 = 0.7;
-pub const DEFAULT_BIOMASS_GRAVITY: f32 = 20.0;
+pub const DEFAULT_BIOMASS_GRAVITY: f32 = 40.0;
+/// Folga do contato na fusão: flocos grudam um pouco antes de encostar.
+const MERGE_SLACK: f32 = 4.0;
+/// Biomassa nova cai na bolota mais próxima (mesma colônia) dentro deste
+/// raio em vez de virar partícula nova. Presa: raio maior (a colônia junta
+/// os restos num lugar só).
+pub const ACCRETE_RANGE_FREE: f32 = 60.0;
+pub const ACCRETE_RANGE_TRAPPED: f32 = 150.0;
 pub const DEFAULT_BIOMASS_RANGE: f32 = 150.0;
 pub const DEFAULT_BIOMASS_BITE: f32 = 0.25;
 pub const DEFAULT_BIOMASS_SMELL: f32 = 0.1;
@@ -253,6 +260,43 @@ pub fn displacements(
     })
 }
 
+/// V6.1.0: deposita `energy` em `position`: soma na bolota mais próxima da
+/// mesma colônia dentro do raio de acreção (centro de massa), ou cria uma
+/// partícula nova. `grid` foi montada com as `built` primeiras partículas.
+pub fn deposit(items: &mut Vec<Biomass>, grid: &BiomassGrid, built: usize, position: Vec2, energy: f32, colony: u32) {
+    let range = if colony != 0 { ACCRETE_RANGE_TRAPPED } else { ACCRETE_RANGE_FREE };
+    let range_squared = range * range;
+    let mut best: Option<(f32, usize)> = None;
+    grid.for_each_near(position, |j| {
+        if j >= built {
+            return;
+        }
+        let item = items[j];
+        if item.colony != colony {
+            return;
+        }
+        let distance_squared = item.position.distance_squared(position);
+        if distance_squared > range_squared {
+            return;
+        }
+        match best {
+            Some((known, index)) if known < distance_squared || (known == distance_squared && index < j) => {}
+            _ => best = Some((distance_squared, j)),
+        }
+    });
+    match best {
+        Some((_, j)) => {
+            let item = &mut items[j];
+            let total = item.energy + energy;
+            if total > 0.0 {
+                item.position = (item.position * item.energy + position * energy) / total;
+            }
+            item.energy = total;
+        }
+        None => items.push(Biomass { position, energy, colony }),
+    }
+}
+
 /// Funde quem encosta (mesma colônia, ou ambas soltas), em ordem de índice.
 /// Conserva energia e centro de massa. Devolve quantas fusões houve.
 pub fn merge_touching(items: &mut Vec<Biomass>, grid: &mut BiomassGrid) -> usize {
@@ -262,11 +306,12 @@ pub fn merge_touching(items: &mut Vec<Biomass>, grid: &mut BiomassGrid) -> usize
     grid.build(items);
     let mut alive = vec![true; items.len()];
     let mut merges = 0;
+    let mut absorbed: Vec<usize> = Vec::new();
     for i in 0..items.len() {
         if !alive[i] {
             continue;
         }
-        let mut absorbed: Vec<usize> = Vec::new();
+        absorbed.clear();
         let me = items[i];
         grid.for_each_near(me.position, |j| {
             if j <= i || !alive[j] {
@@ -276,7 +321,7 @@ pub fn merge_touching(items: &mut Vec<Biomass>, grid: &mut BiomassGrid) -> usize
             if other.colony != me.colony {
                 return;
             }
-            let touch = me.radius() + other.radius();
+            let touch = me.radius() + other.radius() + MERGE_SLACK;
             if me.position.distance_squared(other.position) <= touch * touch {
                 absorbed.push(j);
             }
@@ -358,6 +403,21 @@ mod tests {
             (c == 3).then_some(vec2(200.0, 100.0))
         });
         assert!(steps[0].x > 0.0);
+    }
+
+    #[test]
+    fn new_biomass_accretes_onto_a_nearby_blob() {
+        let mut items = vec![bit(100.0, 100.0, 100.0)];
+        let mut grid = BiomassGrid::default();
+        grid.build(&items);
+        deposit(&mut items, &grid, 1, vec2(130.0, 100.0), 100.0, 0);
+        assert_eq!(items.len(), 1);
+        assert!((items[0].energy - 200.0).abs() < 1e-4);
+        assert!((items[0].position.x - 115.0).abs() < 1e-3);
+        deposit(&mut items, &grid, 1, vec2(1000.0, 100.0), 10.0, 0);
+        assert_eq!(items.len(), 2, "longe: partícula nova");
+        deposit(&mut items, &grid, 1, vec2(110.0, 100.0), 10.0, 5);
+        assert_eq!(items.len(), 3, "presa não cai na solta");
     }
 
     #[test]

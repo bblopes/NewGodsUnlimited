@@ -1688,6 +1688,8 @@ impl World {
         // colônia, a biomassa fica presa nela.
         let biomass_yield = self.biomass_settings.yield_fraction;
         if biomass_yield > 0.0 {
+            let mut grid = std::mem::take(&mut self.biomass_grid);
+            let mut built = None;
             for ((particle, winner), expired) in self.food.iter().zip(winners.iter()).zip(food_expired.iter()) {
                 if !*expired || winner.is_some() {
                     continue;
@@ -1699,13 +1701,21 @@ impl World {
                 if energy < BIOMASS_DUST {
                     continue;
                 }
-                self.biomass_ledger.from_phyto += energy as f64;
-                self.biomass.push(Biomass {
-                    position: particle.position,
-                    energy,
-                    colony: if particle.link_count > 0 { particle.colony } else { 0 },
+                let built = *built.get_or_insert_with(|| {
+                    grid.build(&self.biomass);
+                    self.biomass.len()
                 });
+                self.biomass_ledger.from_phyto += energy as f64;
+                biomass::deposit(
+                    &mut self.biomass,
+                    &grid,
+                    built,
+                    particle.position,
+                    energy,
+                    if particle.link_count > 0 { particle.colony } else { 0 },
+                );
             }
+            self.biomass_grid = grid;
         }
         let mut keep = winners
             .iter()
