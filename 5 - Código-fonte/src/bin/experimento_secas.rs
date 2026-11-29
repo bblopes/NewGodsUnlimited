@@ -12,6 +12,8 @@
 
 use std::{collections::HashMap, env, time::Instant};
 
+use macroquad::prelude::Vec2;
+
 use new_gods_unlimited::{
     environment::{
         flow::{FlowField, FlowPreset},
@@ -109,7 +111,7 @@ fn novo_mundo(seed: u64, celulas: usize) -> World {
     let mut estado = seed ^ 0xF0DE_5EED_A11C_E5u64;
     let base = Genome::baseline();
     let fundadores: Vec<Genome> =
-        (0..celulas).map(|_| Genome::mutated_from(&base, &mut estado)).collect();
+        (0..celulas.max(1)).map(|_| Genome::mutated_from(&base, &mut estado)).collect();
     let mut w = World::new_with_founder_genomes(seed, celulas, MapDefinition::default(), &fundadores);
     w.set_phytoplankton_reproduction_rate(FITO_GERACAO);
     w.set_phytoplankton_genetics(FITO_LIMITE, FITO_FLIP);
@@ -122,7 +124,40 @@ fn novo_mundo(seed: u64, celulas: usize) -> World {
     w.sun = sol(SOL_NORMAL);
     w.set_anti_cramming(AntiCrammingConfig { enabled: true, force: 1.0, exclusion_distance: AC_DISTANCIA });
     w.reproduction_minimum = MIN_REPRO;
+    w.organisms.clear();
+    // Aquecimento sem células, com o começo da sessão (sol 1,0, emissão 0,12),
+    // até o fitoplâncton chegar a ~5 mil, como estava quando o Bruno inseriu
+    // as Baseline.
+    w.sun = sol(1.0);
+    let fluxo = FlowField::new(seed).with_preset(FlowPreset::Whirlpool).with_intensity(CORRENTE);
+    let mut n = 0;
+    while w.food.len() < 5_000 && n < 300_000 {
+        w.tick(&fluxo, 0.12, 0.12, 600, 50.0, MENTAL, MIN_REPRO, LIMITE);
+        n += 1;
+    }
+    w.sun = sol(SOL_NORMAL);
+    semear(&mut w, celulas, seed);
     w
+}
+
+/// Insere `n` Baseline (cada uma com uma rodada de mutação) perto do centro.
+fn semear(w: &mut World, n: usize, seed: u64) -> usize {
+    let base = Genome::baseline();
+    let mut estado = seed ^ 0x5EED_BA5E ^ w.tick;
+    let mut postas = 0;
+    let mut tentativas = 0;
+    while postas < n && tentativas < 10_000 {
+        tentativas += 1;
+        estado = estado.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let a = ((estado >> 33) as f32 / (1u64 << 31) as f32) * std::f32::consts::TAU;
+        estado = estado.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let r = ((estado >> 33) as f32 / (1u64 << 31) as f32) * 1_500.0;
+        let pos = Vec2::new(6_400.0 + r * a.cos(), 3_600.0 + r * a.sin());
+        if w.insert_organism_with_genome_at(pos, Genome::mutated_from(&base, &mut estado)) {
+            postas += 1;
+        }
+    }
+    postas
 }
 
 fn ganho_gasto(w: &World) -> (f64, f64) {
@@ -236,9 +271,12 @@ fn main() {
         if celulas == 0 {
             extincoes += 1;
             println!("E {{\"tick\":{},\"relogio_s\":{relogio:.1},\"tipo\":\"extincao\",\"resumo\":\"extinção nº {extincoes}; recomeça com {} Baseline\"}}", w.tick, o.celulas);
-            let tick = w.tick;
-            w = novo_mundo(o.seed.wrapping_add(extincoes as u64), o.celulas);
-            w.tick = tick;
+            if extincoes > 30 {
+                println!("E {{\"tick\":{},\"tipo\":\"fim\",\"resumo\":\"abortado: mais de 30 extinções\"}}", w.tick);
+                break;
+            }
+            w.sun = sol(SOL_NORMAL);
+            semear(&mut w, o.celulas, o.seed.wrapping_add(extincoes as u64));
             let (a, b) = ganho_gasto(&w);
             g0 = a;
             c0 = b;
