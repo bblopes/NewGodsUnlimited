@@ -28,6 +28,17 @@ Origem: conversa NGU-2026-11-29-1341 (relatório no cérebro: `_cerebro/ngu/labo
 - **Colônia sem predação não deveria acabar (17:07).** Hoje cada fito morre de idade e a reposição depende de luz ≥ limiar e do limite de densidade (6 por casa de 120). Opções: C1 morte por energia (manutenção paga pelo estoque) em vez de idade; C2 reposição no buraco; C3 densidade contada por colônia. Recomendado: C1.
 - **Biomassa:** não some sozinha (só comida; farelo < 0,5 vira "poeira" contabilizada). Só 70% da energia de quem morre de velhice vira biomassa; fome não deixa nada.
 
+### Biomassa, eficiência e método (29/11/2026, noite — guardado pelo Bruno)
+
+Origem: conversa NGU-2026-11-29-1341. V6.1.0 (biomassa) e V6.1.1 (⚡ gravidade a cada 4 ticks) entregues.
+
+- **V6.1.2 🧰 + ⚡ — medir as partes da biomassa e cortar o que pesa.** A biomassa ainda custa ~0,47 ms/tick com ~2 mil bolotas (sessão a ~0,7× da V6.0.5). A gravidade não era o gargalo (V6.1.1 rendeu só 1,08×). Passo 1: profile separado de movimento, fusão, nascimento (acreção) e mordida. Passo 2: otimizar o que pesar (candidatos: fusão a cada N ticks, uma grade só por tick em vez de três, grade grossa para a gravidade).
+- **V6.1.3 ✨ — PF atenuado pela membrana + relatório.**
+- **V6.2 ⚡ — colônia como corpo único** (borda com molas, interior anda junto) ou fito interno que "dorme". Propostas C/D do `RELATORIO_EFICIENCIA_V6_2026-11-29.md`.
+- **Outras propostas de regra da eficiência, ainda sem decisão:** B — PF recalculado a cada 4 ticks (~1,15×); E — menos fitos por casa (6 → 4).
+- **Biomassa, pontas soltas:** célula engolida que morre de fome dentro da colônia não deixa biomassa (morre com 0); gravidade atravessa parede (D3); sem sensor próprio de biomassa (`Cb`).
+- **Método — rótulos nas atividades.** Todo item de cronograma leva versão + categoria: ✨ Funcionalidade · ⚡ Otimização · 🎛️ Calibração · 🐛 Correção · 🖥️ Interface · 🧪 Estudo · 🧰 Ferramenta. ✨ abre versão menor; os outros sobem o patch. O rótulo vai no cronograma, no `ENTREGA.md`, no LEIA-ME de testes e no título do PR. Proposta de mudança na skill `ngu-coworking` mostrada como card (falta o Bruno salvar).
+
 ### Presets da simulação (V7?, a decidir)
 
 Aba nova **Simulação** antes de Biologia, que junta um preset de cada parte; Biologia em sub-abas Células | Fitoplâncton; Física em Corrente | Sol | Interações; barra de preset no topo de cada sub-aba (salvar, carregar, "modificado").
