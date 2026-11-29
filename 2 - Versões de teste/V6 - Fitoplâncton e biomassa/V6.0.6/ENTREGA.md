@@ -24,7 +24,16 @@ Laboratório do Claude (motor sem interface, mapa padrão, seed 847291530, 40 Ba
 | Padrões (vida do fito 600), tick 14000 | 0 / 0 | 959 / 2348 | 99,6% → 2,6% |
 | Vida do fito 4240, tick 17500 | 32 / 238 (sem teto) | 207 / 677 | 82% → 47% |
 
-**Resultado honesto:** o hash do estado muda (regra nova, de propósito). Com os padrões, quase nenhuma colônia chega a 8 fitos, então quase não há membrana: as células comem, a população explode e oscila com o fito. A membrana aparece de verdade com vida do fito longa. O começo da run continua difícil: no tick 0 há ~80 fitos no mapa e as células iniciais morrem de fome em ~450 ticks. Insira as células depois que o fito crescer (pré-aquecimento fica para a próxima).
+Velocidade (CI, mesma máquina, V6.0.5 × V6.0.6):
+
+| Caso | V6.0.5 (ticks/s) | V6.0.6 (ticks/s) | Ganho | Estado igual | Comportamento igual |
+|---|---:|---:|---:|---|---|
+| realista-100 | 6054 | 6774 | 1,11× | não (regra nova) | não |
+| estresse-300 | 998 | 955 | 0,97× | não (regra nova) | não |
+| sessao-100 | 730 | 780 | 1,06× | não (regra nova) | não |
+| sessao-200 | 759 | 726 | 0,96× | não (regra nova) | não |
+
+**Resultado honesto:** a velocidade fica igual (as diferenças estão dentro da variação da máquina). O hash do estado muda (regra nova, de propósito). Com os padrões, quase nenhuma colônia chega a 8 fitos, então quase não há membrana: as células comem, a população explode e oscila com o fito. A membrana aparece de verdade com vida do fito longa. O começo da run continua difícil: no tick 0 há ~80 fitos no mapa e as células iniciais morrem de fome em ~450 ticks. Insira as células depois que o fito crescer (pré-aquecimento fica para a próxima).
 
 ## Como testar
 1. Biologia › Fitoplâncton: confira os três controles novos (8 · 6 · 40).
