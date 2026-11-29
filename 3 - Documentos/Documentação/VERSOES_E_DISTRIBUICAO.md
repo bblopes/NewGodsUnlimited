@@ -31,6 +31,7 @@ título das Releases do GitHub:
 | V5 | **Funções novas** | mecânicas novas: sensor de idade e Baseline, gravador, Behavior Spotter, abas Física e Mapa, sol contínuo, presets, correntes novas; encerrada na V5.1.3 |
 | V6 | **Fitoplâncton e biomassa** | fito com energia e genoma, colônias com membrana, perfuração e biomassa; começa pelo livro-caixa de energia (V6.0.0); ver `Propostas/PROPOSTA_V6_FITOPLANCTON_E_BIOMASSA.md` |
 | V7 | **Dinâmicas de sobrevivência** | decisões caras: ligar Queimar, Fagocitar e outros motores custa com ou sem alvo, fadiga, custo dos sensores lidos; começa pelas medidas de comportamento (V7.0.0); ver `Propostas/PROPOSTA_V7_DECISOES_CARAS.md` |
+| V8 | **Protocolos de pressão** | pressões automáticas na sessão: status de estabilidade da simulação e ciclos controlados de estabilidade (desliga o sol quando estabiliza, religa quando sobra X% dos fitos), painel lateral e aba de estatísticas ao vivo; sai da V7.0.0, junção com a V7 depois |
 
 Uma nova versão maior (V3…) ganha o título da mudança grande que ela traz.
 

@@ -6,6 +6,7 @@
 //! as mesmas do executável antigo; este arquivo só reproduz o laço de execução
 //! que antes ficava em `app.rs`.
 
+use crate::pressao;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::path::PathBuf;
@@ -179,6 +180,54 @@ pub struct EnvSettings {
     /// V6.0.6: teto da grossura.
     #[serde(default = "default_membrane_max")]
     pub membrane_max: f32,
+    /// V8.0.0 — Protocolo de pressão (ciclos controlados de estabilidade).
+    #[serde(default)]
+    pub pressure_on: bool,
+    /// Fração dos fitos do momento do desligamento que precisa sobrar para o sol voltar.
+    #[serde(default = "default_pressure_survive")]
+    pub pressure_survive: f32,
+    /// Regras de estabilidade: janela (ticks), janelas seguidas, tolerância
+    /// (fração), células mínimas, janelas sem mudança manual e freio (células).
+    #[serde(default = "default_stab_window")]
+    pub stab_window: f32,
+    #[serde(default = "default_stab_windows")]
+    pub stab_windows: f32,
+    #[serde(default = "default_stab_tolerance")]
+    pub stab_tolerance: f32,
+    #[serde(default = "default_stab_min_cells")]
+    pub stab_min_cells: f32,
+    #[serde(default = "default_stab_quiet")]
+    pub stab_quiet: f32,
+    #[serde(default = "default_pressure_brake")]
+    pub pressure_brake: f32,
+}
+
+fn default_pressure_survive() -> f32 {
+    0.5
+}
+
+fn default_stab_window() -> f32 {
+    100_000.0
+}
+
+fn default_stab_windows() -> f32 {
+    4.0
+}
+
+fn default_stab_tolerance() -> f32 {
+    0.25
+}
+
+fn default_stab_min_cells() -> f32 {
+    20.0
+}
+
+fn default_stab_quiet() -> f32 {
+    2.0
+}
+
+fn default_pressure_brake() -> f32 {
+    10.0
 }
 
 fn default_biomass_yield() -> f32 {
@@ -340,6 +389,14 @@ impl Default for EnvSettings {
             membrane_min_colony: DEFAULT_MEMBRANE_MIN_COLONY,
             membrane_block: DEFAULT_MEMBRANE_BLOCK,
             membrane_max: DEFAULT_MEMBRANE_MAX,
+            pressure_on: false,
+            pressure_survive: default_pressure_survive(),
+            stab_window: default_stab_window(),
+            stab_windows: default_stab_windows(),
+            stab_tolerance: default_stab_tolerance(),
+            stab_min_cells: default_stab_min_cells(),
+            stab_quiet: default_stab_quiet(),
+            pressure_brake: default_pressure_brake(),
         }
     }
 }
@@ -412,10 +469,46 @@ impl EnvSettings {
         self.membrane_min_colony = self.membrane_min_colony.clamp(1.0, 500.0).round();
         self.membrane_block = self.membrane_block.clamp(0.0, 500.0);
         self.membrane_max = self.membrane_max.clamp(1.0, 5_000.0);
+        self.pressure_survive = self.pressure_survive.clamp(0.0, 0.99);
+        self.stab_window = self.stab_window.clamp(5_000.0, 5_000_000.0).round();
+        self.stab_windows = self.stab_windows.clamp(2.0, 20.0).round();
+        self.stab_tolerance = self.stab_tolerance.clamp(0.01, 2.0);
+        self.stab_min_cells = self.stab_min_cells.clamp(0.0, 100_000.0).round();
+        self.stab_quiet = self.stab_quiet.clamp(0.0, 20.0).round();
+        self.pressure_brake = self.pressure_brake.clamp(0.0, 10_000.0).round();
         self.ac_distance = self
             .ac_distance
             .clamp(MIN_EXCLUSION_DISTANCE, MAX_EXCLUSION_DISTANCE);
         self
+    }
+
+    /// V8.0.0: regras do protocolo de pressão.
+    fn pressure_rules(&self) -> pressao::Regras {
+        pressao::Regras {
+            janela: self.stab_window as u64,
+            janelas: self.stab_windows as usize,
+            tolerancia: self.stab_tolerance,
+            min_celulas: self.stab_min_cells,
+            quietas: self.stab_quiet as usize,
+            sobrevivem: self.pressure_survive,
+            freio: self.pressure_brake as usize,
+        }
+    }
+
+    /// Cópia sem os campos do protocolo, para saber se houve mudança manual
+    /// de parâmetro de verdade.
+    fn without_pressure(&self) -> Self {
+        let mut c = self.clone();
+        let d = Self::default();
+        c.pressure_on = d.pressure_on;
+        c.pressure_survive = d.pressure_survive;
+        c.stab_window = d.stab_window;
+        c.stab_windows = d.stab_windows;
+        c.stab_tolerance = d.stab_tolerance;
+        c.stab_min_cells = d.stab_min_cells;
+        c.stab_quiet = d.stab_quiet;
+        c.pressure_brake = d.pressure_brake;
+        c
     }
 
     fn sun(&self) -> SunSettings {
@@ -771,6 +864,8 @@ pub struct Frame {
     /// Configurações que o motor trocou sozinho (preset de mapa, run
     /// carregada). A interface copia quando `env_version` muda.
     pub env_version: u64,
+    /// V8.0.0: estado do protocolo de pressão.
+    pub pressure: pressao::PressaoInfo,
     pub env: Option<EnvSettings>,
     pub init: Option<InitSettings>,
 }
@@ -1441,6 +1536,8 @@ fn target_publish_hz(speed: usize) -> f32 {
 }
 
 struct WorkerState {
+    /// V8.0.0: protocolo de pressão.
+    pressao: pressao::Pressao,
     env: EnvSettings,
     init: InitSettings,
     world: World,
@@ -1515,6 +1612,55 @@ impl WorkerState {
         }
     }
 
+    /// V8.0.0: amostra o protocolo de pressão e liga/desliga o sol.
+    fn passo_pressao(&mut self) {
+        let tick = self.world.tick;
+        let regras = self.env.pressure_rules();
+        let acao = self.pressao.amostra(tick, self.world.organisms.len(), self.world.food.len(), &regras, self.env.pressure_on);
+        let Some(acao) = acao else { return };
+        let antes = self.world.sun.intensity;
+        let (depois, resumo, fase) = match &acao {
+            pressao::Acao::Desligar => {
+                let n = self.pressao.cortes.last().map(|c| c.numero).unwrap_or(0);
+                let fitos = self.world.food.len();
+                (0.0, format!(
+                    "Protocolo de pressão: sol desligado ({n}º desligamento; estável com {} células e {fitos} fitos; volta com {} fitos)",
+                    self.world.organisms.len(),
+                    (fitos as f32 * regras.sobrevivem).floor() as usize
+                ), "desligado")
+            }
+            pressao::Acao::Religar(motivo) => {
+                let porque = match motivo.as_str() {
+                    "fitos" => "sobrou o percentual de fitos escolhido",
+                    "freio" => "freio de extinção",
+                    _ => "protocolo desligado",
+                };
+                (self.env.sun_intensity, format!("Protocolo de pressão: sol religado ({porque}; {} células, {} fitos)", self.world.organisms.len(), self.world.food.len()), "religado")
+            }
+        };
+        match acao {
+            pressao::Acao::Desligar => self.world.sun.intensity = 0.0,
+            pressao::Acao::Religar(_) => self.world.sun = self.env.sun(),
+        }
+        let numero = self.pressao.cortes.last().map(|c| c.numero).unwrap_or(0);
+        if let Some(gravacao) = self.gravacao.as_mut() {
+            let variacao = if antes.abs() > f32::EPSILON { (depois - antes) / antes * 100.0 } else { 0.0 };
+            gravacao.eco(
+                tick,
+                "parametros_aplicados",
+                serde_json::json!({
+                    "resumo": resumo,
+                    "origem": "protocolo",
+                    "protocolo": "ciclos_controlados_de_estabilidade",
+                    "fase": fase,
+                    "desligamento": numero,
+                    "mudancas": { "sun_intensity": { "antes": antes, "depois": depois, "variacao_pct": variacao } },
+                }),
+            );
+        }
+        self.say(resumo, true);
+    }
+
     fn reset_telemetry(&mut self, shared: &Shared) {
         self.epoch += 1;
         if let Ok(mut log) = shared.telemetry.lock() {
@@ -1550,7 +1696,11 @@ impl WorkerState {
             }
             UiCommand::Apply { env } => {
                 let anterior = serde_json::to_value(&self.env).unwrap_or_default();
+                let manual_antes = serde_json::to_value(self.env.without_pressure()).unwrap_or_default();
                 self.env = env.sanitized();
+                if serde_json::to_value(self.env.without_pressure()).unwrap_or_default() != manual_antes {
+                    self.pressao.mudanca_manual(self.world.tick);
+                }
                 self.flow = self.env.flow_field(self.init.seed());
                 self.world.set_phytoplankton_reproduction_rate(self.env.phyto_gen);
                 self.world.set_phytoplankton_genetics(self.env.phyto_limit, self.env.phyto_flip);
@@ -1560,6 +1710,10 @@ impl WorkerState {
                 self.world.set_biomass_settings(self.env.biomass());
                 self.world.set_membrane_rules(self.env.membrane_min_colony, self.env.membrane_block, self.env.membrane_max);
                 self.world.sun = self.env.sun();
+                // V8.0.0: o sol continua desligado se o protocolo está no meio de um desligamento.
+                if self.pressao.sol_desligado && self.env.pressure_on {
+                    self.world.sun.intensity = 0.0;
+                }
                 self.world.set_anti_cramming(self.env.anti_cramming());
                 self.world.reproduction_minimum = self.env.min_repro;
                 self.publish_flow(shared);
@@ -1591,6 +1745,7 @@ impl WorkerState {
                     }
                 };
                 self.world = make_world(&self.init, &self.env, &self.applied_map, &founder);
+                self.pressao.reiniciar(self.world.tick);
                 self.spotter_started.clear();
                 self.spotter_ended.clear();
                 self.flow = self.env.flow_field(self.init.seed());
@@ -1836,6 +1991,7 @@ impl WorkerState {
             UiCommand::RunLoad { file } => match arquivos::ler_run(&pasta_dados(shared), &file) {
                 Ok((cabecalho, mundo)) => {
                     self.world = mundo;
+                    self.pressao.reiniciar(self.world.tick);
                     self.env = cabecalho.env.sanitized();
                     self.init = cabecalho.init;
                     self.run_id = cabecalho.run_id;
@@ -2194,6 +2350,7 @@ impl WorkerState {
         };
         frame.spotter_pause = self.spotter_pause;
         frame.env_version = self.env_version;
+        frame.pressure = self.pressao.info(world.tick, &self.env.pressure_rules(), self.env.pressure_on);
         frame.env = Some(self.env.clone());
         frame.init = Some(self.init.clone());
         frame.spotter_ended = self.spotter_ended.clone();
@@ -2315,6 +2472,7 @@ fn worker(
     let world = make_world(&init, &env, &map, &Genome::baseline());
     let flow = env.flow_field(init.seed());
     let mut state = WorkerState {
+        pressao: pressao::Pressao::new(0),
         run_id: init.seed(),
         env,
         init,
@@ -2452,6 +2610,9 @@ fn worker(
                     );
                 }
                 break;
+            }
+            if state.world.tick % pressao::AMOSTRA_TICKS == 0 {
+                state.passo_pressao();
             }
             if state.world.tick.saturating_sub(state.last_telemetry_tick) >= state.telemetry_interval {
                 if let Ok(mut log) = shared.telemetry.lock() {

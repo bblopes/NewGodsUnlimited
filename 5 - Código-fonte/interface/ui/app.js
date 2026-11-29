@@ -17,6 +17,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 const IC = {
+  pulse: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
   flag: '<path d="M5 21V4h12l-2 4 2 4H5"/>',
   play: '<path d="M7 4.5v15l12-7.5z"/>', pause: '<path d="M8 5v14M16 5v14"/>',
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
@@ -47,6 +48,7 @@ const TABS = [
   { id: 'mapa', label: 'Mapa', icon: 'map' }, { id: 'celulas', label: 'Células', icon: 'cells' },
   { id: 'demografia', label: 'Demografia', icon: 'demo' }, { id: 'camadas', label: 'Camadas', icon: 'layers' },
   { id: 'spotter', label: 'Behavior Spotter', icon: 'target' },
+  { id: 'pressao', label: 'Pressão', icon: 'pulse' },
 ];
 // Configurações neurais: geradores fixos + indivíduos salvos no banco (vem do motor).
 // População inicial: indivíduos embutidos (Baseline, PF guia) + os salvos no banco (vem do motor).
@@ -57,7 +59,7 @@ let CATALOG = { version: 0, bank_path: '', bank_error: null, options: [
 // Topologia da rede: vem do motor (INFO.topology); estes são os valores da V5.0.0.
 let TOPO = { external: 28, internal_start: 28, timer_start: 44, motor_start: 47, slot_count: 59, age_slot: 26 };
 const neuralOption = key => CATALOG.options.find(o => o.key === key) || CATALOG.options[0];
-const ENV_LABELS = { min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', membrane_knee: 'Joelho da membrana', membrane_decay: 'Desgaste da membrana', membrane_regen: 'Regeneração do trecho', membrane_tension: 'Tensão da membrana', burn_intensity: 'Queimar · intensidade', dc_idle: 'Cobrança sem alvo', dc_phago: 'Fagocitar · custo', dc_fatigue: 'Fadiga', dc_threshold: 'Limiar de ação', dc_division: 'Perda na divisão', dc_donation: 'Doar · canal aberto', dc_signal: 'Sinais químicos · custo', dc_sensor: 'Sensores · custo de órgão', burn_cost: 'Queimar · custo', membrane_adhesion: 'Adesão da membrana', biomass_yield: 'Biomassa · rendimento', biomass_gravity: 'Biomassa · gravidade', biomass_range: 'Biomassa · alcance', biomass_bite: 'Biomassa · mordida', biomass_smell: 'Biomassa · cheiro', membrane_min_colony: 'Membrana · colônia mínima', membrane_block: 'Membrana · grossura que bloqueia', membrane_max: 'Membrana · grossura máxima', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir' };
+const ENV_LABELS = { min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', membrane_knee: 'Joelho da membrana', membrane_decay: 'Desgaste da membrana', membrane_regen: 'Regeneração do trecho', membrane_tension: 'Tensão da membrana', burn_intensity: 'Queimar · intensidade', dc_idle: 'Cobrança sem alvo', dc_phago: 'Fagocitar · custo', dc_fatigue: 'Fadiga', dc_threshold: 'Limiar de ação', dc_division: 'Perda na divisão', dc_donation: 'Doar · canal aberto', dc_signal: 'Sinais químicos · custo', dc_sensor: 'Sensores · custo de órgão', burn_cost: 'Queimar · custo', membrane_adhesion: 'Adesão da membrana', biomass_yield: 'Biomassa · rendimento', biomass_gravity: 'Biomassa · gravidade', biomass_range: 'Biomassa · alcance', biomass_bite: 'Biomassa · mordida', biomass_smell: 'Biomassa · cheiro', membrane_min_colony: 'Membrana · colônia mínima', membrane_block: 'Membrana · grossura que bloqueia', membrane_max: 'Membrana · grossura máxima', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir', pressure_on: 'Protocolo de pressão', pressure_survive: 'Fitos que sobrevivem (protocolo)', stab_window: 'Janela de estabilidade', stab_windows: 'Janelas seguidas', stab_tolerance: 'Variação máxima', stab_min_cells: 'População mínima', stab_quiet: 'Sem mudança manual', pressure_brake: 'Freio de extinção' };
 const SLOT_NAMES = ['V<', 'V>', 'V^', 'Vv', 'Cx', 'Cy', 'En', '+1', 'Ct', 'PG', 'PGx', 'PGy', 'P1', 'P1x', 'P1y', 'P2', 'P2x', 'P2y', 'P3', 'P3x', 'P3y', 'Fx', 'Fy', 'PF', 'PFx', 'PFy', 'Id', 'Mb',
   'I0', 'I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7', 'I8', 'I9', 'I10', 'I11', 'I12', 'I13', 'I14', 'I15', 'T1', 'T2', 'T3',
   '←', '→', '↑', '↓', 'Rep', 'Fag', 'EG', 'E1', 'E2', 'E3', 'Doar', 'Qm'];
@@ -68,7 +70,7 @@ let INFO = null;
 const S = {
   mode: 'sessao', tab: 'sessao', collapsed: false, speedMenu: false, recMenu: false, keepAwake: true,
   insert: false, insertOk: false, selected: null, follow: false,
-  cellsView: 'ind', genView: 'resumo', circView: 'con', demoWin: '30k', demoFull: false,
+  cellsView: 'ind', genView: 'resumo', circView: 'con', demoWin: '30k', demoFull: false, pressFull: false, pressWin: 'ult',
   cellGroups: { resumo: true, corpo: false, sensores: false, rede: true, genoma: false }, showRecords: false,
   layers: { flow: false, cones: false, conflicts: false, sun: true, chem: false, chemSel: 'PF', biomass: true },
   sections: {}, mapTool: 'none', brush: 3,
@@ -216,7 +218,7 @@ function renderRail() {
 function renderPanel() {
   if (S.mode === 'lab') { $('#sideInner').innerHTML = ''; return; }
   const keep = $('.side-body')?.scrollTop || 0;
-  const fn = { sessao: tabSessao, biologia: tabBiologia, ambiente: tabAmbiente, mapa: tabMapa, celulas: tabCelulas, demografia: tabDemografia, camadas: tabCamadas, spotter: tabSpotter }[S.tab];
+  const fn = { sessao: tabSessao, biologia: tabBiologia, ambiente: tabAmbiente, mapa: tabMapa, celulas: tabCelulas, demografia: tabDemografia, camadas: tabCamadas, spotter: tabSpotter, pressao: tabPressao }[S.tab];
   $('#sideInner').innerHTML = fn();
   const sb = $('.side-body'); if (sb && renderPanel.lastTab === S.tab) sb.scrollTop = keep;
   renderPanel.lastTab = S.tab;
@@ -672,7 +674,7 @@ function drawMembranes(cw, ch, d) {
   }
   ctx.drawImage(memCv, 0, 0, cw, ch);
 }
-function lineChart(ticks, series, { h = 96, step }) {
+function lineChart(ticks, series, { h = 96, step, bands }) {
   const w = 320, pad = 4, all = series.flatMap(s => s.d).concat(step || []).filter(Number.isFinite);
   if (!all.length || ticks.length < 2) return `<svg viewBox="0 0 ${w} ${h}" style="height:${h}px"></svg>`;
   let mn = Math.min(...all), mx = Math.max(...all); if (mx - mn < 1e-6) mx = mn + 1; const span = mx - mn; mn -= span * 0.08; mx += span * 0.08;
@@ -682,7 +684,8 @@ function lineChart(ticks, series, { h = 96, step }) {
   const grid = [0.25, 0.5, 0.75].map(f => `<line x1="0" x2="${w}" y1="${h * f}" y2="${h * f}" stroke="var(--bd)"/>`).join('');
   const stepPath = step ? `<path d="${step.map((v, i) => `${i ? 'H' + X(ticks[i]).toFixed(1) + 'V' : 'M' + X(ticks[i]).toFixed(1) + ' '}${Y(v).toFixed(1)}`).join('')}" stroke="var(--wa)" stroke-dasharray="4 3" fill="none" stroke-width="1.2" vector-effect="non-scaling-stroke"/>` : '';
   const markers = S.events.filter(e => e.tick >= t0 && e.tick <= t1).map(e => { const x = X(e.tick); return `<line x1="${x}" x2="${x}" y1="0" y2="${h}" stroke="var(--wa)" stroke-dasharray="3 3" stroke-opacity=".7"><title>tick ${fmt(e.tick)} · ${esc(e.label)}</title></line><circle cx="${x}" cy="5" r="3" fill="var(--wa)"><title>tick ${fmt(e.tick)} · ${esc(e.label)}</title></circle>`; }).join('');
-  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="height:${h}px">${grid}${stepPath}${series.map(s => `<path d="${path(s.d)}" stroke="${s.c}" fill="none" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`).join('')}${markers}</svg>`;
+  const bandSvg = (bands || []).filter(b => (b.t1 ?? t1) >= t0 && b.t0 <= t1).map(b => { const x0 = X(Math.max(b.t0, t0)), x1 = X(Math.min(b.t1 ?? t1, t1)); return `<rect x="${x0}" y="0" width="${Math.max(1, x1 - x0)}" height="${h}" fill="var(--dg)" fill-opacity=".12"><title>${esc(b.label)}</title></rect><line x1="${X(b.t0)}" x2="${X(b.t0)}" y1="0" y2="${h}" stroke="var(--dg)" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"><title>${esc(b.label)}</title></line>`; }).join('');
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="height:${h}px">${grid}${bandSvg}${stepPath}${series.map(s => `<path d="${path(s.d)}" stroke="${s.c}" fill="none" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`).join('')}${markers}</svg>`;
 }
 function histogram(h) {
   const w = 320, b = 14, cap = F?.energy_capacity || 1, counts = new Array(b).fill(0);
@@ -702,6 +705,101 @@ function samplingControl() {
   const cur = F?.telemetry_interval ?? 500;
   return `<div class="field"><div class="field-top"><label>Coleta da demografia</label><span class="unit" style="margin-left:auto">a cada N ticks</span></div>
     <div class="seg">${SAMPLING.map(n => `<button class="${n === cur ? 'on' : ''}" data-act="sampling" data-v="${n}">${fmt(n)}</button>`).join('')}</div></div>`;
+}
+
+/* ------------------------------ V8.0.0 · Protocolo de pressão ------------------------------ */
+const hhmm = ms => ms ? new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—';
+function pressStatus() {
+  const p = F?.pressure;
+  if (!p) return { t: '—', s: '', c: 'var(--mu)' };
+  if (p.estado === 'sol_desligado') return { t: 'SOL DESLIGADO', s: `${fmt(F.food_count)} fitos · religa com ${fmt(p.alvo_fitos)} (de ${fmt(p.fitos_no_corte)} no desligamento)`, c: 'var(--dg)' };
+  const sub = p.estavel ? 'simulação estável' : `${p.janelas_ok} de ${p.janelas_exigidas} janelas estáveis · janela atual ${fmt(p.progresso_janela * 100)}%`;
+  if (!p.ligado) return { t: 'PROTOCOLO DESLIGADO', s: 'só medindo · ' + sub, c: 'var(--mu)' };
+  return { t: 'AGUARDANDO ESTABILIDADE', s: p.estavel ? 'estável: o sol desliga na próxima amostra' : sub, c: p.estavel ? 'var(--ok)' : 'var(--wa)' };
+}
+function pressLiveHtml() {
+  const p = F?.pressure, st = pressStatus(), n = p?.janelas_exigidas || 4, ok = p?.janelas_ok || 0;
+  return `<div class="pst" style="border-color:${st.c}"><span class="pdot" style="background:${st.c}"></span><div style="min-width:0"><b style="color:${st.c}">${st.t}</b><small>${st.s}</small></div></div>
+    <div class="pbars">${Array.from({ length: n }, (_, i) => `<i style="background:${i < ok ? 'var(--ok)' : 'var(--s4)'}"></i>`).join('')}</div>
+    <div class="hint">Janelas estáveis seguidas · ${fmt(p?.cortes?.length || 0)} desligamentos nesta run</div>`;
+}
+function pressRulesHtml() {
+  const p = F?.pressure, e = S.envApplied;
+  if (!p || !e) return '';
+  const r = [
+    [p.janelas_ok >= p.janelas_exigidas, 'Janelas seguidas estáveis', `${p.janelas_ok} / ${p.janelas_exigidas}`],
+    [p.desvio_celulas < e.stab_tolerance, 'Variação das células', `${fmt(p.desvio_celulas * 100)}% · máx. ${fmt(e.stab_tolerance * 100)}%`],
+    [p.desvio_fitos < e.stab_tolerance, 'Variação dos fitos', `${fmt(p.desvio_fitos * 100)}% · máx. ${fmt(e.stab_tolerance * 100)}%`],
+    [p.mediana_celulas >= e.stab_min_cells, 'População mínima', `${fmt(p.mediana_celulas)} · mín. ${fmt(e.stab_min_cells)}`],
+    [p.quieto, 'Sem mudança manual', `${fmt(e.stab_quiet)} janelas`],
+  ];
+  return `<div class="prules">${r.map(([ok, t, v]) => `<div><span style="color:${ok ? 'var(--ok)' : 'var(--mu2)'}">${ok ? '✓' : '·'}</span><span>${t}</span><span class="mono muted">${v}</span></div>`).join('')}</div>`;
+}
+function pressRows(cortes) {
+  if (!cortes.length) return `<div class="empty">Nenhum desligamento ainda.</div>`;
+  return `<div class="ptab"><div class="ph"><span>Nº</span><span>Hora</span><span>Tick</span><span>Células</span><span>Fitos</span><span>Mín. cél.</span><span>Duração</span></div>${cortes.slice().reverse().map(c => `<div><b>${c.numero}º</b><span class="muted">${hhmm(c.unix_ms)}</span><span>${fmt(c.tick)}</span><span>${fmt(c.celulas)}</span><span>${fmt(c.fitos)} → ${c.fim_tick != null ? fmt(c.fitos_fim) : '…'}</span><span style="color:${c.celulas_min <= (S.envApplied?.pressure_brake ?? 10) ? 'var(--dg)' : 'inherit'}">${fmt(c.celulas_min)}</span><span>${c.fim_tick != null ? fmt(c.fim_tick - c.tick) : 'em curso'}</span></div>`).join('')}</div>`;
+}
+function tabPressao() {
+  const cortes = F?.pressure?.cortes || [];
+  const body = `<div class="sec-b" style="padding-top:12px">
+      ${toggle('env.pressure_on', 'Protocolo de pressão', 'Desliga o sol quando a simulação estabiliza e religa quando sobra o % escolhido de fitos')}
+      <div class="field"><div class="field-top"><label>Status da simulação</label></div><div id="pressLive">${pressLiveHtml()}</div></div>
+      <div class="field"><div class="field-top"><label>Modelo</label></div><select class="txt psel"><option>Ciclos controlados de estabilidade</option></select></div>
+      ${slider('env.pressure_survive', 'Fitos que sobrevivem para religar o sol', 0, 95, 1, '%', '<span>em relação aos fitos no momento do desligamento</span>', 100, 0)}
+    </div>
+    ${section('pr-regras', 'Regras de estabilidade', `<div id="pressRules">${pressRulesHtml()}</div>
+      ${slider('env.stab_window', 'Janela de medição', 5000, 1000000, 5000, 'ticks')}
+      ${slider('env.stab_windows', 'Janelas seguidas', 2, 12, 1)}
+      ${slider('env.stab_tolerance', 'Variação máxima da mediana', 1, 100, 1, '%', '', 100, 0)}
+      ${slider('env.stab_min_cells', 'População mínima', 0, 1000, 1, 'células')}
+      ${slider('env.stab_quiet', 'Sem mudança manual há', 0, 10, 1, 'janelas')}
+      ${slider('env.pressure_brake', 'Freio: religa o sol com células ≤', 0, 200, 1)}
+      <div class="hint">Estável = as medianas de células e de fitos das últimas janelas ficam dentro da variação máxima, sem mudança manual recente. Calibrado em 6 gravações (22/11 a 29/11/2026).</div>`, '', false)}
+    ${section('pr-hist', 'Desligamentos', `<div id="pressHist">${pressRows(cortes.slice(-8))}</div>`)}`;
+  return head('Protocolos de pressão', 'Valem ao aplicar', `<span data-pending="phys">${pendingPill(physPending())}</span><button class="btn sm" data-act="pressFull">${ic('maxim')}Abrir em aba</button>`) + `<div class="side-body">${body}</div>`;
+}
+function pressSamples() {
+  const all = TEL.samples || [], cortes = F?.pressure?.cortes || [];
+  if (S.pressWin === 'ult' && cortes.length) {
+    const first = cortes[Math.max(0, cortes.length - 10)].tick, last = all.length ? all[all.length - 1].tick : first;
+    const from = first - Math.max(20000, (last - first) * 0.08);
+    return all.filter(x => x.tick >= from);
+  }
+  return all;
+}
+const INC = ['ledger_food', 'ledger_prey', 'ledger_biomass'];
+const COST = ['ledger_basal', 'ledger_swim', 'ledger_mental', 'ledger_pheromone', 'ledger_food_sensor', 'ledger_senescence', 'ledger_suction', 'ledger_donation_cost', 'ledger_burn'];
+function roiSeries(w) {
+  const out = [w.length ? 0 : 0];
+  for (let i = 1; i < w.length; i++) {
+    const a = w[Math.max(0, i - 5)], b = w[i];
+    const g = INC.reduce((t, k) => t + ((b[k] ?? 0) - (a[k] ?? 0)), 0), c = COST.reduce((t, k) => t + ((b[k] ?? 0) - (a[k] ?? 0)), 0);
+    out.push(c > 0 ? g / c : out[out.length - 1]);
+  }
+  return out;
+}
+function pressFullHtml() {
+  const p = F?.pressure, st = pressStatus(), cortes = p?.cortes || [], w = pressSamples();
+  const bands = cortes.map(c => ({ t0: c.tick, t1: c.fim_tick, label: `${c.numero}º desligamento · ${hhmm(c.unix_ms)} · tick ${fmt(c.tick)}` }));
+  const roi = roiSeries(w), last = w[w.length - 1] || {};
+  const kpis = `<div class="kpis pk">${ro('Status', `<span style="color:${st.c}">${st.t}</span>`)}${ro('Desligamentos', fmt(cortes.length))}${ro('Células', fmt(F?.population), '', 'cells')}${ro('Fitos', fmt(F?.food_count), '', 'food')}${ro('ROI (últimas amostras)', fmt(roi[roi.length - 1] ?? 0, 2))}${ro('Velocidade', fmt(F?.tps) + ' ticks/s', '', 'tps')}</div>`;
+  let charts = `<div class="empty">Os gráficos aparecem a partir da segunda amostra da demografia.</div>`;
+  if (w.length >= 2) {
+    const ticks = w.map(x => x.tick), h = 150;
+    const card = (t, right, svg) => `<div class="chartcard"><div class="ct"><b>${t}</b><span class="mono">${right}</span></div>${svg}</div>`;
+    charts = [
+      card('Células', fmt(last.population), lineChart(ticks, [{ d: w.map(x => x.population), c: 'var(--ac)' }], { h, bands })),
+      card('Fitoplâncton', fmt(last.phytoplankton ?? 0), lineChart(ticks, [{ d: w.map(x => x.phytoplankton ?? 0), c: 'var(--ok)' }], { h, bands })),
+      card('ROI das células (ganho ÷ gasto)', fmt(roi[roi.length - 1] ?? 0, 2), lineChart(ticks, [{ d: roi, c: '#b48cf0' }], { h, bands })),
+      card('Energia média', fmt(last.average_energy ?? 0), lineChart(ticks, [{ d: w.map(x => x.average_energy), c: '#e3a14a' }], { h, bands })),
+      card('Velocidade', fmt(last.tps ?? 0) + ' ticks/s', lineChart(ticks, [{ d: w.map(x => x.tps ?? 0), c: 'var(--mu)' }], { h, bands })),
+      card('Gerações', `máx ${fmt(last.max_generation)}`, lineChart(ticks, [{ d: w.map(x => x.max_generation), c: 'var(--ac)' }, { d: w.map(x => x.average_generation), c: 'var(--mu)' }], { h, bands })),
+    ].join('');
+  }
+  return `<div class="demofull"><div class="demofull-h"><h2>Protocolo de pressão</h2><span class="pill" style="color:${st.c}">${st.t}</span><span class="muted">${st.s}</span><div class="grow"></div>
+      <div style="width:300px">${segUI('pressWin', [['ult', 'Últimos 10 desligamentos'], ['tudo', 'Completo']], S.pressWin)}</div><button class="btn" data-act="pressFull">${ic('x')}Fechar</button></div>
+    ${kpis}<div class="demogrid" style="margin-top:12px">${charts}</div>
+    <div class="chartcard" style="margin-top:12px"><div class="ct"><b>Desligamentos</b><span>faixas vermelhas nos gráficos = sol desligado</span></div>${pressRows(cortes)}</div></div>`;
 }
 function tabDemografia() {
   const body = `<div class="sec-b" style="padding-top:12px">${samplingControl()}<div class="field"><div class="field-top"><label>Janela do gráfico</label></div>${segUI('demoWin', [['5k', '5k'], ['30k', '30k'], ['100k', '100k'], ['25%', '25%'], ['Tudo', 'Tudo']], S.demoWin)}</div>
@@ -878,7 +976,9 @@ function renderStage() {
       <div class="row"><button class="btn" data-act="pause">${ic(F.paused ? 'play' : 'pause')}${F.paused ? 'Retomar' : 'Pausar'}</button><div class="grow"></div><button class="btn pri" data-act="headlessOff">Voltar à visualização <span class="kbd">Esc</span></button></div></div></div>`;
     return;
   }
-  if (S.demoFull) {
+  if (S.pressFull) {
+    ov.innerHTML = pressFullHtml();
+  } else if (S.demoFull) {
     ov.innerHTML = `<div class="demofull"><div class="demofull-h"><h2>Demografia da sessão</h2><span class="muted mono">${demoHeader()}</span><div class="grow"></div><div style="width:320px">${samplingControl()}</div><div style="width:300px">${segUI('demoWin', [['5k', '5k'], ['30k', '30k'], ['100k', '100k'], ['25%', '25%'], ['Tudo', 'Tudo']], S.demoWin)}</div><button class="btn" data-act="demoFull">${ic('x')}Fechar</button></div>
       <div class="demogrid">${demoKpis()}${demoCharts(true)}</div></div>`;
   } else ov.innerHTML = '';
@@ -897,6 +997,7 @@ function renderChips() {
   if (L.sun) chips.push(`<span class="pill">iluminação</span>`);
   if (L.cones) chips.push(`<span class="pill">cones</span>`);
   if (L.conflicts) chips.push(`<span class="pill dg">conflitos</span>`);
+  if (F?.pressure?.ligado) chips.push(F.pressure.estado === 'sol_desligado' ? `<span class="pill dg">protocolo · sol desligado</span>` : `<span class="pill">protocolo · aguardando estabilidade</span>`);
   $('#layerChips').innerHTML = chips.join('');
 }
 
@@ -912,7 +1013,7 @@ function renderAll() { renderTop(); renderRail(); renderPanel(); renderStage(); 
 
 /* ------------------------------ Ações ------------------------------ */
 const ACT = {
-  mode(v) { S.mode = v; S.speedMenu = false; S.demoFull = false; renderAll(); },
+  mode(v) { S.mode = v; S.speedMenu = false; S.demoFull = false; S.pressFull = false; renderAll(); },
   tab(v) { if (S.tab === v && !S.collapsed) S.collapsed = true; else { S.tab = v; S.collapsed = false; } S.mapTool = 'none'; renderRail(); renderPanel(); renderStage(); },
   collapse() { S.collapsed = !S.collapsed; renderRail(); if (!S.collapsed) renderPanel(); },
   pause() { send({ type: 'pause', value: !F?.paused }); },
@@ -977,7 +1078,8 @@ const ACT = {
   follow() { S.follow = !S.follow; if (S.follow && S.selected == null && F?.ids.length) selectCell(F.ids[0]); renderStage(); if (S.tab === 'celulas') renderPanel(); },
   fit() { cam.zoom = 1; cam.cx = INFO.world_width / 2; cam.cy = INFO.world_height / 2; S.follow = false; renderStage(); },
   openRep(v) { selectCell(+v); S.cellsView = 'ind'; renderPanel(); },
-  demoFull() { S.demoFull = !S.demoFull; renderStage(); },
+  demoFull() { S.demoFull = !S.demoFull; if (S.demoFull) S.pressFull = false; renderStage(); },
+  pressFull() { S.pressFull = !S.pressFull; if (S.pressFull) S.demoFull = false; renderStage(); },
   threads(v) { send({ type: 'threads', count: +v }); setTimeout(() => { if (S.tab === 'sessao') renderPanel(); }, 200); },
   sampling(v) { send({ type: 'telemetry_interval', ticks: +v }); setTimeout(() => { if (S.tab === 'demografia') renderPanel(); if (S.demoFull) renderStage(); }, 150); },
   toggleRecords() { S.showRecords = !S.showRecords; if (S.drawer === 'individual') renderLayer(); else renderPanel(); },
@@ -1053,6 +1155,7 @@ document.addEventListener('keydown', e => {
     if (F?.headless) { ACT.headlessOff(); return; }
     if (S.insert) { ACT.insert(); return; }
     if (S.mapTool !== 'none') { ACT.tool('none'); return; }
+    if (S.pressFull) { ACT.pressFull(); return; }
     if (S.demoFull) { ACT.demoFull(); return; }
     return;
   }
@@ -1353,6 +1456,16 @@ function updateLive() {
   if (F.rec_mode) set('rec', mmss(F.rec_seconds));
   set('run', '#' + String(F.run_id).slice(-7)); set('conflicts', `${fmt(F.crowding_pairs)} pares em conflito`);
   if (F.chem) set('peak', 'pico ' + fmt(F.chem.max, 2) + ' ppm');
+  if (S.tab === 'pressao' && F.pressure) {
+    const key = JSON.stringify([F.pressure.estado, F.pressure.janelas_ok, F.pressure.estavel, Math.round(F.pressure.progresso_janela * 50), F.pressure.cortes.length, F.pressure.ligado, F.food_count >> 6]);
+    if (key !== updateLive.pk) {
+      updateLive.pk = key;
+      const a = document.getElementById('pressLive'); if (a) a.innerHTML = pressLiveHtml();
+      const b = document.getElementById('pressRules'); if (b) b.innerHTML = pressRulesHtml();
+      const c = document.getElementById('pressHist'); if (c) c.innerHTML = pressRows(F.pressure.cortes.slice(-8));
+    }
+  }
+  if (F.pressure) { const sk = F.pressure.ligado + F.pressure.estado; if (sk !== updateLive.sk) { updateLive.sk = sk; renderChips(); } }
   const d = F.detail;
   if (d && S.tab === 'celulas' && S.cellsView === 'ind') {
     if (!document.querySelector(`.cellhead`) || !document.querySelector('.cellhead b')?.textContent.includes('#' + d.id)) { renderPanel(); return; }
@@ -1405,7 +1518,7 @@ async function boot() {
   renderAll();
   setInterval(pollFrame, 33);
   setInterval(updateLive, 250);
-  setInterval(async () => { await pollTelemetry(); if (S.tab === 'demografia' && !S.collapsed) renderPanel(); if (S.demoFull) renderStage(); }, 1500);
+  setInterval(async () => { await pollTelemetry(); if (S.tab === 'demografia' && !S.collapsed) renderPanel(); if (S.demoFull || S.pressFull) renderStage(); }, 1500);
   setInterval(() => pollGenetics(false), 2000);
   setInterval(renderChips, 1000);
   requestAnimationFrame(loop);

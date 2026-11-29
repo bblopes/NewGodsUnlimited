@@ -12,6 +12,7 @@ grande mudança dela:
 | `V4 - Paralelismo/` | V4.x | **paralelismo**: partes pesadas do tick divididas entre os núcleos, com o mesmo resultado |
 | `V5 - Funções novas/` | V5.x | **funções novas**: mecânicas novas da simulação e da interface, em paralelo à V4 |
 | `V7 - Dinâmicas de sobrevivência/` | V7.x | **dinâmicas de sobrevivência**: decisões caras (ligar um motor custa, com ou sem alvo), fadiga, custo dos sensores; começa pelas medidas de comportamento |
+| `V8 - Protocolos de pressão/` | V8.x | **protocolos de pressão**: o programa aplica pressões sozinho na sessão (secas pelo sol em ciclos de estabilidade) e mostra estatísticas ao vivo; passo antes do Laboratório |
 | `V6 - Fitoplâncton e biomassa/` | V6.x | **fitoplâncton e biomassa**: fito com energia e genoma, colônias com membrana, biomassa; começa pelo livro-caixa de energia |
 
 ```text
@@ -43,6 +44,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 | --- | --- | --- |
 | `V7 - Dinâmicas de sobrevivência/V7.1.0/` | Decisões caras: Queimar e Fagocitar cobram sempre (Fagocitar 10×), fadiga, limiar 0,5, perda de 5% na divisão, canal de doação, sinais 20×, custo dos sensores lidos; um slider por mecanismo | 29/11/2026 |
 | `V7 - Dinâmicas de sobrevivência/V7.0.0/` | Medidas de comportamento: tempo ligado, ativação e precisão de cada motor, sensores lidos; na Telemetria e no RESUMO.md (não muda a simulação) | 29/11/2026 |
+| `V8 - Protocolos de pressão/V8.0.0/` | Protocolo de pressão: status de estabilidade da simulação e ciclos controlados de estabilidade (desliga o sol quando estabiliza, religa quando sobra X% dos fitos); aba lateral Pressão e aba de estatísticas ao vivo | 29/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.4/` | Sensor de contato com membrana (Mb) e motor Queimar (Qm); Baseline já perfura; membrana segura a comida; empuxo × coesão, adesão e fagocitose pela colônia | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.7/` | Pré-aquecimento: a run abre só com fito e as células entram com 3000 fitos; abre e já roda | 29/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.6/` | Membrana só em colônia com 8+ fitos, fina (<6) não bloqueia, teto de 40; a Baseline volta a comer | 29/11/2026 |

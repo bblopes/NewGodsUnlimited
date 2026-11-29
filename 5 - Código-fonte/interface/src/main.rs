@@ -6,6 +6,7 @@ mod embutidos;
 mod banco;
 mod engine;
 mod gravador;
+mod pressao;
 
 use engine::{
     Engine, EngineInfo, Frame, Genetics, IndividualView, MapData, NeuralCatalog, TelemetryBatch,
