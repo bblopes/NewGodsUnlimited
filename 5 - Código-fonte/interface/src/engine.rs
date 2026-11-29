@@ -55,6 +55,11 @@ fn max_threads() -> usize {
     thread::available_parallelism().map_or(1, |count| count.get())
 }
 
+/// V6.0.5: threads do motor ao abrir o programa.
+fn default_threads() -> usize {
+    max_threads().clamp(1, 8)
+}
+
 /// 0 = um thread por núcleo lógico.
 fn build_pool(threads: usize) -> Result<rayon::ThreadPool, rayon::ThreadPoolBuildError> {
     rayon::ThreadPoolBuilder::new()
@@ -2007,8 +2012,11 @@ impl WorkerState {
         frame.food.reserve(world.food.len() * 2);
         frame.food_style.reserve(world.food.len());
         let stock_limit = world.phytoplankton_stock_limit;
-        let index_of: HashMap<u32, u32> =
-            world.food.iter().enumerate().map(|(index, particle)| (particle.id, index as u32)).collect();
+        // A lista de fitos está em ordem de id: busca binária, sem montar
+        // uma tabela de 10 mil entradas a cada quadro.
+        let index_of = |id: u32| -> Option<u32> {
+            world.food.binary_search_by_key(&id, |particle| particle.id).ok().map(|index| index as u32)
+        };
         for (index, particle) in world.food.iter().enumerate() {
             frame.food.push(particle.position.x);
             frame.food.push(particle.position.y);
@@ -2017,7 +2025,7 @@ impl WorkerState {
             frame.food_membrane.push(if particle.node { particle.membrane } else { -1.0 });
             for link in particle.linked_ids() {
                 if *link > particle.id {
-                    if let Some(&other) = index_of.get(link) {
+                    if let Some(other) = index_of(*link) {
                         frame.food_links.push(index as u32);
                         frame.food_links.push(other);
                     }
@@ -2083,11 +2091,12 @@ fn worker(
         rate_window_ticks: 0,
         last_telemetry_tick: 0,
         telemetry_interval: DEFAULT_TELEMETRY_INTERVAL_TICKS,
-        // Padrão: 1 thread. Na medição da V3.0.3 o tick (~0,5 ms) é curto
-        // demais para compensar acordar várias threads a cada etapa; o
-        // seletor da Sessão permite testar mais núcleos em cada máquina.
-        pool: Arc::new(build_pool(1).expect("pool de threads do motor")),
-        threads_requested: 1,
+        // V6.0.5: padrão = núcleos da máquina (até 8). Com o fitoplâncton o
+        // tick passou de ~1 ms e as etapas das colônias rendem 1,5–1,6× em
+        // paralelo, com o mesmo estado da run em 1 thread. O seletor da
+        // Sessão continua trocando.
+        pool: Arc::new(build_pool(default_threads()).expect("pool de threads do motor")),
+        threads_requested: default_threads(),
         gravacao: None,
         env_version: 1,
         spotter_pause: false,

@@ -785,9 +785,26 @@ impl ColonyForce {
     }
 }
 
+/// V6.0.5: cópia enxuta de um fito para as forças da colônia. Os vizinhos
+/// são lidos milhares de vezes por tick; 24 bytes contíguos cabem no cache,
+/// o fito inteiro (~100 bytes) não. Os valores são os mesmos: o resultado
+/// não muda.
+#[derive(Clone, Copy, Default)]
+struct PhytoLite {
+    position: Vec2,
+    id: u32,
+    colony: u32,
+    cohesion: f32,
+    pin: f32,
+}
+
 #[derive(Clone, Default)]
 struct PhytoScratch {
     grid: FlatGrid,
+    lite: Vec<PhytoLite>,
+    ids: Vec<u32>,
+    /// V6.0.5: fitos por casa de densidade (grade plana no lugar da tabela).
+    density: Vec<u8>,
     spots: FlatGrid,
     force: Vec<Vec2>,
     neighbours: Vec<u8>,
@@ -3204,26 +3221,37 @@ impl World {
         }
         let mut scratch = std::mem::take(&mut self.phyto_scratch);
         let reach = PHYTOPLANKTON_SPACING * 1.6;
-        scratch.grid.build(self.food.iter().map(|particle| particle.position), reach);
+        scratch.lite.clear();
+        scratch.lite.extend(self.food.iter().map(|particle| PhytoLite {
+            position: particle.position,
+            id: particle.id,
+            colony: particle.colony,
+            cohesion: particle.cohesion,
+            pin: particle.channel_fractions()[2],
+        }));
+        scratch.ids.clear();
+        scratch.ids.extend(scratch.lite.iter().map(|particle| particle.id));
+        scratch.grid.build(scratch.lite.iter().map(|particle| particle.position), reach);
         // Cada fito soma as próprias forças (o par é visto dos dois lados), em
         // paralelo e sem escrever em nada compartilhado: o resultado não
         // depende do número de threads. Rupturas e ligações novas são
         // anotadas só pelo lado de menor id.
         let food = &self.food;
+        let lite = &scratch.lite;
+        let ids = &scratch.ids;
         let grid = &scratch.grid;
         let tension = self.membrane_tension;
-        let world = &*self;
         let results: Vec<ColonyForce> = map_indices(count, 1_024, 256, |i| {
             let a = food[i];
             let mut out = ColonyForce::default();
-            let a_pin = a.channel_fractions()[2];
+            let a_pin = lite[i].pin;
             for &link in a.linked_ids() {
-                let Some(j) = world.phytoplankton_index(link) else { continue };
-                let b = food[j];
+                let Ok(j) = ids.binary_search(&link) else { continue };
+                let b = lite[j];
                 let delta = b.position - a.position;
                 let distance = delta.length().max(0.01);
                 let stored = ((a.cohesion + b.cohesion) / PHYTOPLANKTON_COHESION_REFERENCE).min(1.5);
-                let pin = 1.0 + 2.0 * (a_pin + b.channel_fractions()[2]);
+                let pin = 1.0 + 2.0 * (a_pin + b.pin);
                 let stiffness = PHYTOPLANKTON_SPRING * (1.0 + stored) * pin;
                 let rupture = PHYTOPLANKTON_SPACING
                     * PHYTOPLANKTON_RUPTURE
@@ -3245,7 +3273,7 @@ impl World {
                 if j == i {
                     return;
                 }
-                let b = &food[j];
+                let b = &lite[j];
                 let delta = b.position - a.position;
                 let distance_squared = delta.length_squared();
                 if distance_squared >= reach_squared || distance_squared < 1e-8 {
@@ -3631,19 +3659,29 @@ impl World {
         let clearance = self.pheromones.wall_clearance();
         let random_state = &mut self.random_state;
         let light_table = &self.light_table;
-        let mut density: GridMap<(i32, i32), usize> = GridMap::default();
+        // V6.0.5: contagem por casa numa grade plana (antes, tabela de
+        // espalhamento refeita a cada tick). Casas fora do mundo, que não
+        // deveriam existir, caem numa tabela à parte: a regra é a mesma.
+        let mut density = std::mem::take(&mut self.phyto_scratch.density);
+        density.clear();
+        density.resize(PHYTO_DENSITY_COLS * PHYTO_DENSITY_ROWS, 0);
+        let mut density_outside: GridMap<(i32, i32), usize> = GridMap::default();
         for particle in &self.food {
-            *density
-                .entry(phytoplankton_density_cell(particle.position))
-                .or_default() += 1;
+            let cell = phytoplankton_density_cell(particle.position);
+            match phyto_density_slot(cell) {
+                Some(slot) => density[slot] = density[slot].saturating_add(1),
+                None => *density_outside.entry(cell).or_default() += 1,
+            }
         }
 
         let initial_count = self.food.len();
         let mut births = Vec::new();
         let stock_limit = self.phytoplankton_stock_limit.max(1.0);
         // V6.0.2: posições ocupadas, para o filho só nascer num lugar livre.
+        // V6.0.5: a grade só é montada quando o primeiro fito tenta se
+        // dividir (as posições não mudam dentro deste laço).
         let mut spots = std::mem::take(&mut self.phyto_scratch.spots);
-        spots.build(self.food.iter().map(|particle| particle.position), PHYTOPLANKTON_SPACING);
+        let mut spots_ready = false;
         let next_id = &mut self.next_phyto_id;
         let bit_flip = self.phytoplankton_bit_flip;
         let membrane_decay = self.membrane_decay;
@@ -3693,6 +3731,10 @@ impl World {
                 .any(|born: &Phytoplankton| born.position.distance(position) < PHYTOPLANKTON_SPACING * 0.8);
             if !crowded {
                 let food = &self.food;
+                if !spots_ready {
+                    spots.build(food.iter().map(|particle| particle.position), PHYTOPLANKTON_SPACING);
+                    spots_ready = true;
+                }
                 spots.for_each_near(position, |other| {
                     if food[other].position.distance(position) < PHYTOPLANKTON_SPACING * 0.8 {
                         crowded = true;
@@ -3701,12 +3743,17 @@ impl World {
             }
             if crowded
                 || light_table.chance(map, position) < 0.0
-                || density.get(&cell).copied().unwrap_or_default()
-                    >= MAX_PHYTOPLANKTON_PER_DENSITY_CELL
+                || match phyto_density_slot(cell) {
+                    Some(slot) => density[slot] as usize,
+                    None => density_outside.get(&cell).copied().unwrap_or_default(),
+                } >= MAX_PHYTOPLANKTON_PER_DENSITY_CELL
             {
                 continue;
             }
-            *density.entry(cell).or_default() += 1;
+            match phyto_density_slot(cell) {
+                Some(slot) => density[slot] = density[slot].saturating_add(1),
+                None => *density_outside.entry(cell).or_default() += 1,
+            }
             let half = self.food[index].stock * 0.5;
             self.food[index].stock = half;
             let child_id = *next_id;
@@ -3731,6 +3778,7 @@ impl World {
         }
         self.food.extend(births);
         self.phyto_scratch.spots = spots;
+        self.phyto_scratch.density = density;
     }
 
     /// Cria um mundo cujos fundadores carregam exatamente os genomas dados,
@@ -4265,6 +4313,18 @@ fn phytoplankton_expired(
     let lifespan_multiplier = 1.0 + (SUNLIT_PHYTOPLANKTON_LIFESPAN_MULTIPLIER - 1.0) * sunlight;
     let lifetime = (lifetime_ticks as f32 * lifespan_multiplier).ceil() as u32;
     particle.age_ticks as f32 >= lifetime as f32 * particle.lifespan_factor()
+}
+
+const PHYTO_DENSITY_COLS: usize = (WORLD_WIDTH / PHYTOPLANKTON_DENSITY_CELL_SIZE) as usize + 2;
+const PHYTO_DENSITY_ROWS: usize = (WORLD_HEIGHT / PHYTOPLANKTON_DENSITY_CELL_SIZE) as usize + 2;
+
+/// V6.0.5: vaga plana da casa de densidade, ou `None` fora do mundo.
+#[inline]
+fn phyto_density_slot((x, y): (i32, i32)) -> Option<usize> {
+    if x < 0 || y < 0 || x as usize >= PHYTO_DENSITY_COLS || y as usize >= PHYTO_DENSITY_ROWS {
+        return None;
+    }
+    Some(y as usize * PHYTO_DENSITY_COLS + x as usize)
 }
 
 fn phytoplankton_density_cell(position: Vec2) -> (i32, i32) {
