@@ -3785,7 +3785,10 @@ impl World {
         if self.biomass.is_empty() {
             return;
         }
-        let centers = if self.biomass.iter().any(|item| item.colony != 0) {
+        // V6.1.1: a parte lenta (gravidade, puxão e soltura da colônia)
+        // roda a cada BIOMASS_SLOW_EVERY ticks, com o acumulado desses ticks.
+        let slow_tick = self.tick % biomass::BIOMASS_SLOW_EVERY == 0;
+        let centers = if slow_tick && self.biomass.iter().any(|item| item.colony != 0) {
             self.colony_centers()
         } else {
             Vec::new()
@@ -3796,13 +3799,17 @@ impl World {
                 .ok()
                 .map(|index| centers[index].1)
         };
-        for item in &mut self.biomass {
-            if item.colony != 0 && center_of(item.colony).is_none() {
-                item.colony = 0;
+        if slow_tick {
+            for item in &mut self.biomass {
+                if item.colony != 0 && center_of(item.colony).is_none() {
+                    item.colony = 0;
+                }
             }
         }
         let mut grid = std::mem::take(&mut self.biomass_grid);
-        grid.build_free(&self.biomass);
+        if slow_tick {
+            grid.build_free(&self.biomass);
+        }
         let map = &self.map;
         let steps = biomass::displacements(
             &self.biomass,
@@ -3810,6 +3817,7 @@ impl World {
             &self.biomass_settings,
             |position| flow.sample_with_map(position, Some(map)),
             center_of,
+            if slow_tick { biomass::BIOMASS_SLOW_EVERY as f32 } else { 0.0 },
         );
         let clearance = self.pheromones.wall_clearance();
         for (item, step) in self.biomass.iter_mut().zip(steps) {

@@ -29,6 +29,9 @@ const FLOW_COUPLING: f32 = 0.42;
 /// Força com que a biomassa presa é puxada para o centro da colônia.
 const COLONY_PULL: f32 = 0.02;
 
+/// V6.1.1: gravidade e puxão da colônia são calculados a cada N ticks.
+pub const BIOMASS_SLOW_EVERY: u64 = 4;
+
 pub const DEFAULT_BIOMASS_YIELD: f32 = 0.7;
 pub const DEFAULT_BIOMASS_GRAVITY: f32 = 40.0;
 /// Folga do contato na fusão: flocos grudam um pouco antes de encostar.
@@ -242,20 +245,30 @@ fn gravity_velocity(items: &[Biomass], grid: &BiomassGrid, i: usize, settings: &
 /// arrasta menos as grandes) + puxão para o centro da colônia, se presa.
 /// `flow(posição)` devolve a corrente; `colony_center(colônia)` o centro.
 /// `grid` deve ter só a biomassa solta ([`BiomassGrid::build_free`]).
+///
+/// V6.1.1: `slow` = quantos ticks de gravidade e puxão da colônia entram
+/// neste passo (0 = só a corrente). O mundo calcula a parte lenta a cada
+/// [`BIOMASS_SLOW_EVERY`] ticks e aplica o acumulado de uma vez: a biomassa
+/// anda devagar, e o cálculo mais caro cai a 1/4.
 pub fn displacements(
     items: &[Biomass],
     grid: &BiomassGrid,
     settings: &BiomassSettings,
     flow: impl Fn(Vec2) -> Vec2 + Sync + Send,
     colony_center: impl Fn(u32) -> Option<Vec2> + Sync + Send,
+    slow: f32,
 ) -> Vec<Vec2> {
     map_indices(items.len(), 1_024, 256, |i| {
         let item = items[i];
         let coupling = (FLOW_COUPLING / (item.energy.max(1.0) / REFERENCE_ENERGY).sqrt()).min(FLOW_COUPLING);
-        let mut step = flow(item.position) * coupling + gravity_velocity(items, grid, i, settings);
-        if item.colony != 0 {
-            if let Some(center) = colony_center(item.colony) {
-                step += (center - item.position) * COLONY_PULL;
+        let mut step = flow(item.position) * coupling;
+        if slow > 0.0 {
+            step += gravity_velocity(items, grid, i, settings) * slow;
+            if item.colony != 0 {
+                if let Some(center) = colony_center(item.colony) {
+                    // Puxão acumulado de `slow` ticks, sem passar do centro.
+                    step += (center - item.position) * (COLONY_PULL * slow).min(0.5);
+                }
             }
         }
         step
@@ -398,10 +411,10 @@ mod tests {
         let mut grid = BiomassGrid::default();
         grid.build_free(&items);
         let settings = BiomassSettings::default();
-        let steps = displacements(&items, &grid, &settings, |_| Vec2::ZERO, |_| None);
+        let steps = displacements(&items, &grid, &settings, |_| Vec2::ZERO, |_| None, 1.0);
         assert!(steps[0].x > 0.0 && steps[1].x < 0.0, "se atraem");
         let still = BiomassSettings { gravity: 0.0, ..settings };
-        let steps = displacements(&items, &grid, &still, |_| Vec2::ZERO, |_| None);
+        let steps = displacements(&items, &grid, &still, |_| Vec2::ZERO, |_| None, 1.0);
         assert_eq!(steps, vec![Vec2::ZERO, Vec2::ZERO]);
     }
 
@@ -412,7 +425,7 @@ mod tests {
         grid.build(&items);
         let steps = displacements(&items, &grid, &BiomassSettings::default(), |_| Vec2::ZERO, |c| {
             (c == 3).then_some(vec2(200.0, 100.0))
-        });
+        }, 1.0);
         assert!(steps[0].x > 0.0);
     }
 
