@@ -60,6 +60,12 @@ pub struct PressaoInfo {
     pub desvio_fitos: f32,
     pub mediana_celulas: f32,
     pub mediana_fitos: f32,
+    /// V8.0.2: mediana de células da última janela fechada (é ela que a regra
+    /// de população mínima usa) e a população agora.
+    pub ultima_celulas: f32,
+    pub celulas_agora: usize,
+    /// Janelas fechadas desde o último zeramento.
+    pub janelas_coletadas: usize,
     pub quieto: bool,
     pub fitos_no_corte: usize,
     pub alvo_fitos: usize,
@@ -81,6 +87,7 @@ pub struct Pressao {
     fitos_no_corte: usize,
     pub cortes: Vec<Corte>,
     ultimo: (bool, usize, f32, f32, f32, f32, bool),
+    celulas_agora: usize,
 }
 
 fn mediana(v: &mut [f32]) -> f32 {
@@ -111,6 +118,7 @@ impl Pressao {
             fitos_no_corte: 0,
             cortes: Vec::new(),
             ultimo: (false, 0, 0.0, 0.0, 0.0, 0.0, false),
+            celulas_agora: 0,
         }
     }
 
@@ -133,6 +141,7 @@ impl Pressao {
 
     /// Chamado a cada [`AMOSTRA_TICKS`] ticks.
     pub fn amostra(&mut self, tick: u64, celulas: usize, fitos: usize, regras: &Regras, ligado: bool) -> Option<Acao> {
+        self.celulas_agora = celulas;
         if self.sol_desligado {
             if let Some(c) = self.cortes.last_mut() {
                 c.celulas_min = c.celulas_min.min(celulas);
@@ -159,6 +168,17 @@ impl Pressao {
             return None;
         }
 
+        // V8.0.2: extinção apaga o histórico. Sem isso, as janelas com 0
+        // células ficavam valendo por até `janelas` janelas depois que a
+        // população voltava, e o painel mostrava população 0.
+        if celulas == 0 {
+            if !self.medianas.is_empty() || !self.amostras_c.is_empty() {
+                self.zerar_janelas(tick);
+            }
+            self.inicio_janela = tick;
+            self.avaliar(tick, regras);
+            return None;
+        }
         self.amostras_c.push(celulas as u32);
         self.amostras_f.push(fitos as u32);
         if tick.saturating_sub(self.inicio_janela) >= regras.janela.max(AMOSTRA_TICKS) {
@@ -247,6 +267,9 @@ impl Pressao {
             desvio_fitos: df,
             mediana_celulas: rc,
             mediana_fitos: rf,
+            ultima_celulas: self.medianas.back().map(|m| m.0).unwrap_or(0.0),
+            celulas_agora: self.celulas_agora,
+            janelas_coletadas: self.medianas.len(),
             quieto,
             fitos_no_corte: if self.sol_desligado { self.fitos_no_corte } else { 0 },
             alvo_fitos: if self.sol_desligado { self.alvo(regras) } else { 0 },
@@ -258,6 +281,19 @@ impl Pressao {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extincao_zera_as_janelas_e_a_populacao_volta_a_contar() {
+        let regras = Regras { janela: 1_000, janelas: 4, tolerancia: 0.25, min_celulas: 20.0, quietas: 0, sobrevivem: 0.5, freio: 10 };
+        let mut p = Pressao::new(0);
+        let mut t = 0;
+        for _ in 0..20 { t += AMOSTRA_TICKS; p.amostra(t, 0, 1000, &regras, true); }
+        assert_eq!(p.info(t, &regras, true).janelas_coletadas, 0);
+        for _ in 0..4 { t += AMOSTRA_TICKS; p.amostra(t, 50, 1000, &regras, true); }
+        let info = p.info(t, &regras, true);
+        assert_eq!(info.celulas_agora, 50);
+        assert!(info.ultima_celulas >= 50.0);
+    }
 
     fn regras() -> Regras {
         Regras { janela: 10_000, janelas: 4, tolerancia: 0.25, min_celulas: 20.0, quietas: 2, sobrevivem: 0.5, freio: 10 }

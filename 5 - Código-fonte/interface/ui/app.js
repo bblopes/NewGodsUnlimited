@@ -730,7 +730,7 @@ function pressRulesHtml() {
     [p.janelas_ok >= p.janelas_exigidas, 'Janelas seguidas estáveis', `${p.janelas_ok} / ${p.janelas_exigidas}`],
     [p.desvio_celulas < e.stab_tolerance, 'Variação das células', `${fmt(p.desvio_celulas * 100)}% · máx. ${fmt(e.stab_tolerance * 100)}%`],
     [p.desvio_fitos < e.stab_tolerance, 'Variação dos fitos', `${fmt(p.desvio_fitos * 100)}% · máx. ${fmt(e.stab_tolerance * 100)}%`],
-    [p.mediana_celulas >= e.stab_min_cells, 'População mínima', `${fmt(p.mediana_celulas)} · mín. ${fmt(e.stab_min_cells)}`],
+    [p.janelas_coletadas > 0 && p.ultima_celulas >= e.stab_min_cells, 'População mínima', p.janelas_coletadas > 0 ? `${fmt(p.ultima_celulas)} na última janela · agora ${fmt(p.celulas_agora)} · mín. ${fmt(e.stab_min_cells)}` : `coletando 1ª janela · agora ${fmt(p.celulas_agora)} · mín. ${fmt(e.stab_min_cells)}`],
     [p.quieto, 'Sem mudança manual', `${fmt(e.stab_quiet)} janelas`],
   ];
   return `<div class="prules">${r.map(([ok, t, v]) => `<div><span style="color:${ok ? 'var(--ok)' : 'var(--mu2)'}">${ok ? '✓' : '·'}</span><span>${t}</span><span class="mono muted">${v}</span></div>`).join('')}</div>`;
