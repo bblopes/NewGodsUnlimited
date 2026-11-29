@@ -11,6 +11,7 @@ grande mudança dela:
 | `V3 - Otimização/` | V3.x | **otimização**: motor mais rápido, com o mesmo resultado de simulação |
 | `V4 - Paralelismo/` | V4.x | **paralelismo**: partes pesadas do tick divididas entre os núcleos, com o mesmo resultado |
 | `V5 - Funções novas/` | V5.x | **funções novas**: mecânicas novas da simulação e da interface, em paralelo à V4 |
+| `V7 - Dinâmicas de sobrevivência/` | V7.x | **dinâmicas de sobrevivência**: decisões caras (ligar um motor custa, com ou sem alvo), fadiga, custo dos sensores; começa pelas medidas de comportamento |
 | `V6 - Fitoplâncton e biomassa/` | V6.x | **fitoplâncton e biomassa**: fito com energia e genoma, colônias com membrana, biomassa; começa pelo livro-caixa de energia |
 
 ```text
@@ -40,6 +41,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 
 | Arquivo | O que validar | Data |
 | --- | --- | --- |
+| `V7 - Dinâmicas de sobrevivência/V7.0.0/` | Medidas de comportamento: tempo ligado, ativação e precisão de cada motor, sensores lidos; na Telemetria e no RESUMO.md (não muda a simulação) | 29/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.4/` | Sensor de contato com membrana (Mb) e motor Queimar (Qm); Baseline já perfura; membrana segura a comida; empuxo × coesão, adesão e fagocitose pela colônia | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.7/` | Pré-aquecimento: a run abre só com fito e as células entram com 3000 fitos; abre e já roda | 29/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.6/` | Membrana só em colônia com 8+ fitos, fina (<6) não bloqueia, teto de 40; a Baseline volta a comer | 29/11/2026 |

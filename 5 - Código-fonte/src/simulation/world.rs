@@ -1078,6 +1078,62 @@ impl EnergyLedger {
     }
 }
 
+/// V7.0.0: medidas de comportamento das células. Como o livro-caixa, só
+/// conta: nada daqui volta para a simulação. Acumula desde a criação do mundo
+/// ou desde a carga de uma run (não vai para o checkpoint).
+///
+/// Índices dos motores: ver [`BEHAVIOR_MOTORS`].
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct BehaviorStats {
+    /// Soma, tick a tick, do número de células vivas (célula-ticks).
+    pub cell_ticks: f64,
+    /// Célula-ticks com o motor acima de [`BEHAVIOR_ACTIVE_THRESHOLD`].
+    pub active: [f64; BEHAVIOR_MOTOR_COUNT],
+    /// Soma das ativações do motor.
+    pub activation: [f64; BEHAVIOR_MOTOR_COUNT],
+    /// Soma das ativações em ticks em que o motor tinha alvo (fagocitar:
+    /// presa ao alcance; doar: doação feita; queimar: membrana encostada).
+    pub effective: [f64; BEHAVIOR_MOTOR_COUNT],
+    /// Soma, por célula-tick, do número de sensores externos lidos.
+    pub sensors_read: f64,
+}
+
+pub const BEHAVIOR_MOTOR_COUNT: usize = 9;
+/// Nado, reproduzir, fagocitar, PG, P1, P2, P3, doar, queimar.
+pub const BEHAVIOR_MOTORS: [&str; BEHAVIOR_MOTOR_COUNT] =
+    ["nado", "reproduzir", "fagocitar", "pg", "p1", "p2", "p3", "doar", "queimar"];
+pub const BEHAVIOR_SWIM: usize = 0;
+pub const BEHAVIOR_PHAGOCYTOSE: usize = 2;
+pub const BEHAVIOR_DONATE: usize = 7;
+pub const BEHAVIOR_BURN: usize = 8;
+/// Ativação a partir da qual o motor conta como "ligado".
+pub const BEHAVIOR_ACTIVE_THRESHOLD: f32 = 0.1;
+
+impl BehaviorStats {
+    fn record(&mut self, organism: &Organism) {
+        let m = &organism.motors;
+        let values = [
+            m.left.max(m.right).max(m.up).max(m.down),
+            m.reproduce,
+            m.phagocytose,
+            m.emit_pg,
+            m.emit_p1,
+            m.emit_p2,
+            m.emit_p3,
+            m.donate,
+            m.burn,
+        ];
+        self.cell_ticks += 1.0;
+        for (index, value) in values.into_iter().enumerate() {
+            self.activation[index] += value as f64;
+            if value > BEHAVIOR_ACTIVE_THRESHOLD {
+                self.active[index] += 1.0;
+            }
+        }
+        self.sensors_read += organism.brain.external_reads().count_ones() as f64;
+    }
+}
+
 /// Estado mutável da câmara. Não sabe desenhar nem toma decisões neurais.
 #[derive(Clone)]
 pub struct World {
@@ -1096,6 +1152,8 @@ pub struct World {
     pub deaths_by_age_total: u64,
     /// Livro-caixa de energia das células (V6.0.0). Não vai no checkpoint.
     pub ledger: EnergyLedger,
+    /// V7.0.0: medidas de comportamento (só contam).
+    pub behavior: BehaviorStats,
     /// Fagocitoses em curso no último tick (Behavior Spotter).
     pub phagocytosis_pulls: Vec<PhagocytosisPull>,
     /// Luz basal, intensidade e limiar (V5.1). Não vai no checkpoint: a
@@ -1221,6 +1279,7 @@ impl World {
             deaths_by_phagocytosis_total: 0,
             deaths_by_age_total: 0,
             ledger: EnergyLedger::default(),
+            behavior: BehaviorStats::default(),
             phagocytosis_pulls: Vec::new(),
             sun: SunSettings::default(),
             light_table: LightTable::default(),
@@ -1587,6 +1646,7 @@ impl World {
         // Assim, alcançar o teto de energia após comer realmente dispara a divisão.
         observer.begin(TickPhase::Energy);
         for organism in &mut self.organisms {
+            self.behavior.record(organism);
             let body_cost_scale = organism.physical_area_scale();
             let swim_cost = organism.motors.energy_cost(MAX_MOTOR_ENERGY_COST);
             let mental_cost = organism
@@ -2487,6 +2547,7 @@ impl World {
             deaths_by_phagocytosis_total,
             deaths_by_age_total,
             ledger,
+            behavior: BehaviorStats::default(),
             phagocytosis_pulls: Vec::new(),
             sun: SunSettings::default(),
             light_table: LightTable::default(),
@@ -2844,6 +2905,7 @@ impl World {
         let mut outcome = PhagocytosisOutcome::default();
         self.phagocytosis_pulls.clear();
         for (predator_index, prey_index, activation) in attempts {
+            self.behavior.effective[BEHAVIOR_PHAGOCYTOSE] += activation as f64;
             // Há contato/aproximação real: ativar fagocitose sempre cobra um
             // pouco. Isso permite que a seleção elimine ataques inúteis.
             let cost_multiplier = self.organisms[predator_index].energy_cost_multiplier()
@@ -3079,6 +3141,7 @@ impl World {
             if transfer <= 0.0 {
                 continue;
             }
+            self.behavior.effective[BEHAVIOR_DONATE] += activation as f64;
             let debit = transfer + transfer * operational_cost;
             donor.energy -= debit;
             recipient.energy += transfer;
@@ -3982,6 +4045,7 @@ impl World {
             }
             let activation = organism.motors.burn;
             if activation > 0.0 && !targets.is_empty() {
+                self.behavior.effective[BEHAVIOR_BURN] += activation as f64;
                 let size = radius / CELL_RADIUS;
                 let points = intensity * activation * size;
                 let cost = points * cost_per_point / size.sqrt();
@@ -6035,6 +6099,19 @@ mod tests {
         assert!((running.biomass_ledger.balance() - stored).abs() < 0.05 * (1.0 + stored));
         let cells: f64 = running.organisms.iter().map(|organism| organism.energy as f64).sum();
         assert!((running.ledger.balance() - cells).abs() < 0.05 * (1.0 + cells));
+    }
+
+    #[test]
+    fn behavior_stats_count_burn_with_target_only() {
+        let mut world = cell_against_membrane(0.8);
+        world.apply_membrane_contacts();
+        let effective = world.behavior.effective[BEHAVIOR_BURN];
+        assert!((effective - 0.8).abs() < 1e-6, "queima com membrana encostada conta como efetiva");
+        let mut stats = BehaviorStats::default();
+        stats.record(&world.organisms[0]);
+        assert_eq!(stats.cell_ticks, 1.0);
+        assert!((stats.activation[BEHAVIOR_BURN] - 0.8).abs() < 1e-6);
+        assert_eq!(stats.active[BEHAVIOR_BURN], 1.0);
     }
 
     #[test]
