@@ -25,6 +25,9 @@ Origem: conversa NGU-2026-11-29-1341 (relatório no cérebro: `_cerebro/ngu/labo
 - **Saber se o PC caiu:** conferência agendada que avisa no celular se o PC sumiu ou se a gravação parou de escrever telemetria. Falta o Bruno escolher o intervalo (15/30/60 min).
 - **Gravações de 29/11 00h08–00h19:** a sessão que travou ("deu um puta pau"); ler para achar a causa.
 
+- **Colônia sem predação não deveria acabar (17:07).** Hoje cada fito morre de idade e a reposição depende de luz ≥ limiar e do limite de densidade (6 por casa de 120). Opções: C1 morte por energia (manutenção paga pelo estoque) em vez de idade; C2 reposição no buraco; C3 densidade contada por colônia. Recomendado: C1.
+- **Biomassa:** não some sozinha (só comida; farelo < 0,5 vira "poeira" contabilizada). Só 70% da energia de quem morre de velhice vira biomassa; fome não deixa nada.
+
 ### Presets da simulação (V7?, a decidir)
 
 Aba nova **Simulação** antes de Biologia, que junta um preset de cada parte; Biologia em sub-abas Células | Fitoplâncton; Física em Corrente | Sol | Interações; barra de preset no topo de cada sub-aba (salvar, carregar, "modificado").
