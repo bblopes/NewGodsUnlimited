@@ -38,6 +38,9 @@ use new_gods_unlimited::simulation::world::{
     DEFAULT_PHYTOPLANKTON_REPRODUCTION_PER_TICK, DEFAULT_PHYTOPLANKTON_STOCK_LIMIT, FOOD_ENERGY,
     MAX_PHYTOPLANKTON_GENERATION, PHYTOPLANKTON_RATE_TO_GENERATION, DEFAULT_MEMBRANE_DECAY,
     DEFAULT_MEMBRANE_KNEE, DEFAULT_MEMBRANE_REGEN, DEFAULT_MEMBRANE_TENSION, DEFAULT_BURN_COST,
+    DecisionCosts, DEFAULT_ACTION_THRESHOLD, DEFAULT_DECISION_PHAGOCYTOSIS_COST,
+    DEFAULT_DIVISION_LOSS, DEFAULT_DONATION_OPEN_COST, DEFAULT_FATIGUE_GAIN, DEFAULT_IDLE_CHARGE,
+    DEFAULT_SENSOR_ORGAN_COST, DEFAULT_SIGNAL_COST_MULTIPLIER,
     DEFAULT_BURN_INTENSITY, DEFAULT_MEMBRANE_ADHESION, DEFAULT_MEMBRANE_BLOCK, DEFAULT_MEMBRANE_MAX,
     DEFAULT_MEMBRANE_MIN_COLONY,
     MAX_ENERGY, MAX_EXCLUSION_DISTANCE, MAX_PHYTOPLANKTON_REPRODUCTION_PER_TICK,
@@ -139,6 +142,24 @@ pub struct EnvSettings {
     pub burn_cost: f32,
     #[serde(default = "default_membrane_adhesion")]
     pub membrane_adhesion: f32,
+    /// V7.1.0: decisões caras (sem alvo, fagocitose, fadiga, limiar, divisão,
+    /// doação, sinais, sensores).
+    #[serde(default = "default_dc_idle")]
+    pub dc_idle: f32,
+    #[serde(default = "default_dc_phago")]
+    pub dc_phago: f32,
+    #[serde(default = "default_dc_fatigue")]
+    pub dc_fatigue: f32,
+    #[serde(default = "default_dc_threshold")]
+    pub dc_threshold: f32,
+    #[serde(default = "default_dc_division")]
+    pub dc_division: f32,
+    #[serde(default = "default_dc_donation")]
+    pub dc_donation: f32,
+    #[serde(default = "default_dc_signal")]
+    pub dc_signal: f32,
+    #[serde(default = "default_dc_sensor")]
+    pub dc_sensor: f32,
     /// V6.1.0: biomassa (rendimento, gravidade, alcance, mordida, cheiro).
     #[serde(default = "default_biomass_yield")]
     pub biomass_yield: f32,
@@ -241,6 +262,38 @@ fn default_membrane_max() -> f32 {
     DEFAULT_MEMBRANE_MAX
 }
 
+fn default_dc_idle() -> f32 {
+    DEFAULT_IDLE_CHARGE
+}
+
+fn default_dc_phago() -> f32 {
+    DEFAULT_DECISION_PHAGOCYTOSIS_COST
+}
+
+fn default_dc_fatigue() -> f32 {
+    DEFAULT_FATIGUE_GAIN
+}
+
+fn default_dc_threshold() -> f32 {
+    DEFAULT_ACTION_THRESHOLD
+}
+
+fn default_dc_division() -> f32 {
+    DEFAULT_DIVISION_LOSS
+}
+
+fn default_dc_donation() -> f32 {
+    DEFAULT_DONATION_OPEN_COST
+}
+
+fn default_dc_signal() -> f32 {
+    DEFAULT_SIGNAL_COST_MULTIPLIER
+}
+
+fn default_dc_sensor() -> f32 {
+    DEFAULT_SENSOR_ORGAN_COST
+}
+
 fn default_burn_intensity() -> f32 {
     DEFAULT_BURN_INTENSITY
 }
@@ -320,6 +373,14 @@ impl Default for EnvSettings {
             burn_intensity: DEFAULT_BURN_INTENSITY,
             burn_cost: DEFAULT_BURN_COST,
             membrane_adhesion: DEFAULT_MEMBRANE_ADHESION,
+            dc_idle: DEFAULT_IDLE_CHARGE,
+            dc_phago: DEFAULT_DECISION_PHAGOCYTOSIS_COST,
+            dc_fatigue: DEFAULT_FATIGUE_GAIN,
+            dc_threshold: DEFAULT_ACTION_THRESHOLD,
+            dc_division: DEFAULT_DIVISION_LOSS,
+            dc_donation: DEFAULT_DONATION_OPEN_COST,
+            dc_signal: DEFAULT_SIGNAL_COST_MULTIPLIER,
+            dc_sensor: DEFAULT_SENSOR_ORGAN_COST,
             biomass_yield: DEFAULT_BIOMASS_YIELD,
             biomass_gravity: DEFAULT_BIOMASS_GRAVITY,
             biomass_range: DEFAULT_BIOMASS_RANGE,
@@ -351,6 +412,20 @@ impl EnvSettings {
         }
     }
 
+    /// V7.1.0: custos das decisões, como o motor usa.
+    pub fn decision_costs(&self) -> DecisionCosts {
+        DecisionCosts {
+            idle_charge: self.dc_idle,
+            phagocytosis_cost: self.dc_phago,
+            fatigue_gain: self.dc_fatigue,
+            action_threshold: self.dc_threshold,
+            division_loss: self.dc_division,
+            donation_open_cost: self.dc_donation,
+            signal_cost_multiplier: self.dc_signal,
+            sensor_cost: self.dc_sensor,
+        }
+    }
+
     fn sanitized(mut self) -> Self {
         self.min_repro = self.min_repro.max(1.0);
         self.limit = self.limit.max(self.min_repro);
@@ -378,6 +453,14 @@ impl EnvSettings {
         self.burn_intensity = self.burn_intensity.clamp(0.0, 20.0);
         self.burn_cost = self.burn_cost.clamp(0.0, 20.0);
         self.membrane_adhesion = self.membrane_adhesion.clamp(0.0, 0.2);
+        self.dc_idle = self.dc_idle.clamp(0e+00, 2.0);
+        self.dc_phago = self.dc_phago.clamp(0e+00, 5.0);
+        self.dc_fatigue = self.dc_fatigue.clamp(0e+00, 2e+01);
+        self.dc_threshold = self.dc_threshold.clamp(0e+00, 0.95);
+        self.dc_division = self.dc_division.clamp(0e+00, 0.5);
+        self.dc_donation = self.dc_donation.clamp(0e+00, 2.0);
+        self.dc_signal = self.dc_signal.clamp(0e+00, 2e+02);
+        self.dc_sensor = self.dc_sensor.clamp(0e+00, 0.1);
         self.biomass_yield = self.biomass_yield.clamp(0.0, 1.0);
         self.biomass_gravity = self.biomass_gravity.clamp(0.0, 200.0);
         self.biomass_range = self.biomass_range.clamp(20.0, 300.0);
@@ -852,6 +935,11 @@ pub struct Sample {
     pub ledger_donation_cost: f64,
     /// V6.0.4: energia gasta queimando membrana.
     pub ledger_burn: f64,
+    /// V7.1.0: gasto sem efeito, canal de doação, órgãos dos sensores e perda na divisão.
+    pub ledger_idle_action: f64,
+    pub ledger_donation_open: f64,
+    pub ledger_sensor_organs: f64,
+    pub ledger_division_loss: f64,
     /// V6.1.0: ganho das células comendo biomassa.
     pub ledger_biomass: f64,
     pub ledger_death_age: f64,
@@ -916,6 +1004,10 @@ impl Sample {
             suction: self.ledger_suction,
             donation_cost: self.ledger_donation_cost,
             burn: self.ledger_burn,
+            idle_action: self.ledger_idle_action,
+            donation_open: self.ledger_donation_open,
+            sensor_organs: self.ledger_sensor_organs,
+            division_loss: self.ledger_division_loss,
             biomass: self.ledger_biomass,
             death_age: self.ledger_death_age,
             death_starvation: self.ledger_death_starvation,
@@ -1428,6 +1520,7 @@ fn make_world(
     world.set_phytoplankton_genetics(env.phyto_limit, env.phyto_flip);
     world.set_membrane_settings(env.membrane_knee, env.membrane_decay, env.membrane_regen, env.membrane_tension);
     world.set_burn_settings(env.burn_intensity, env.burn_cost, env.membrane_adhesion);
+    world.set_decision_costs(env.decision_costs());
     world.set_biomass_settings(env.biomass());
     world.set_membrane_rules(env.membrane_min_colony, env.membrane_block, env.membrane_max);
     world.sun = env.sun();
@@ -1613,6 +1706,7 @@ impl WorkerState {
                 self.world.set_phytoplankton_genetics(self.env.phyto_limit, self.env.phyto_flip);
                 self.world.set_membrane_settings(self.env.membrane_knee, self.env.membrane_decay, self.env.membrane_regen, self.env.membrane_tension);
                 self.world.set_burn_settings(self.env.burn_intensity, self.env.burn_cost, self.env.membrane_adhesion);
+                self.world.set_decision_costs(self.env.decision_costs());
                 self.world.set_biomass_settings(self.env.biomass());
                 self.world.set_membrane_rules(self.env.membrane_min_colony, self.env.membrane_block, self.env.membrane_max);
                 self.world.sun = self.env.sun();
@@ -1882,7 +1976,7 @@ impl WorkerState {
                     .map(|log| log.1.clone())
                     .unwrap_or_default();
                 let cabecalho = CabecalhoDaRun {
-                    formato: 6,
+                    formato: 7,
                     nome: name.clone(),
                     env: self.env.clone(),
                     init: self.init.clone(),
@@ -1906,6 +2000,7 @@ impl WorkerState {
                     self.world.set_phytoplankton_genetics(self.env.phyto_limit, self.env.phyto_flip);
                     self.world.set_membrane_settings(self.env.membrane_knee, self.env.membrane_decay, self.env.membrane_regen, self.env.membrane_tension);
                     self.world.set_burn_settings(self.env.burn_intensity, self.env.burn_cost, self.env.membrane_adhesion);
+                self.world.set_decision_costs(self.env.decision_costs());
                     self.world.set_biomass_settings(self.env.biomass());
                     self.world.set_membrane_rules(self.env.membrane_min_colony, self.env.membrane_block, self.env.membrane_max);
                     self.world.sun = self.env.sun();
@@ -2941,6 +3036,10 @@ fn capture_sample(world: &World) -> Sample {
         ledger_suction: ledger.suction,
         ledger_donation_cost: ledger.donation_cost,
         ledger_burn: ledger.burn,
+        ledger_idle_action: ledger.idle_action,
+        ledger_donation_open: ledger.donation_open,
+        ledger_sensor_organs: ledger.sensor_organs,
+        ledger_division_loss: ledger.division_loss,
         ledger_biomass: ledger.biomass,
         ledger_death_age: ledger.death_age,
         ledger_death_starvation: ledger.death_starvation,

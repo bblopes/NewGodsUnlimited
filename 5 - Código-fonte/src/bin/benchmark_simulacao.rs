@@ -30,7 +30,7 @@ use new_gods_unlimited::{
 };
 
 const RUN_MAGIC: [u8; 8] = *b"ECSRUN01";
-const MAX_RUN_FORMAT_VERSION: u32 = 25;
+const MAX_RUN_FORMAT_VERSION: u32 = 26;
 const MAX_VALIDATED_GENOMES: usize = 20_000;
 
 #[derive(Clone, Copy, Debug)]
@@ -603,7 +603,8 @@ fn read_world_for_run_version(reader: &mut impl Read, version: u32) -> io::Resul
         22 => World::read_checkpoint_pre_phyto_membrane(reader),
         23 => World::read_checkpoint_pre_burn_motor(reader),
         24 => World::read_checkpoint_pre_biomass(reader),
-        25 => World::read_checkpoint(reader),
+        25 => World::read_checkpoint_pre_fatigue(reader),
+        26 => World::read_checkpoint(reader),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "versão de checkpoint desconhecida",
