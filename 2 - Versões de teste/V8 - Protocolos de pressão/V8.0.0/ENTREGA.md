@@ -19,16 +19,16 @@
 - **O que muda para você:** com o protocolo desligado (padrão), nada muda na simulação. Mexer à mão em outro parâmetro adia o próximo desligamento por 2 janelas. Ajustar o próprio protocolo não conta como mudança manual. Runs antigas abrem com o protocolo desligado.
 
 ## Medição
-Velocidade e estado (CI, mesma máquina, main V7.0.0 × V8.0.0, mediana de 5 rodadas alternadas):
+Velocidade e estado (CI, mesma máquina, main V7.1.0 × V8.0.0, mediana de 5 rodadas alternadas):
 
-| Caso | V7.0.0 (ticks/s) | V8.0.0 (ticks/s) | Ganho | Faixa | Estado igual | Comportamento igual |
+| Caso | V7.1.0 (ticks/s) | V8.0.0 (ticks/s) | Ganho | Faixa | Estado igual | Comportamento igual |
 |---|---:|---:|---:|---|---|---|
-| realista-100 | 8353 | 7961 | 1,00× | 0,80–1,67× | sim | sim |
-| estresse-300 | 1144 | 1173 | 1,06× | 0,88–1,37× | sim | sim |
-| sessao-100 | 689 | 687 | 1,00× | 0,60–1,00× | sim | sim |
-| sessao-200 | 653 | 654 | 1,00× | 0,99–1,01× | sim | sim |
+| realista-100 | 7154 | 6972 | 1,01× | 0,97–1,21× | sim | sim |
+| estresse-300 | 1018 | 1026 | 1,01× | 0,97–1,32× | sim | sim |
+| sessao-100 | 563 | 560 | 1,00× | 0,99–1,11× | sim | sim |
+| sessao-200 | 531 | 535 | 1,01× | 0,93–1,27× | sim | sim |
 
-**Resultado honesto:** o motor da simulação é o mesmo da V7.0.0 (mesmo hash em todos os casos). O protocolo mora na interface, que o benchmark não mede: ele lê o número de células e de fitos a cada 500 ticks e calcula uma mediana por janela, o que é desprezível perto do tick. Com o protocolo ligado, a simulação muda de propósito (o sol desliga e religa). Testes novos do protocolo (ciclo completo, oscilação grande não é estável, mudança manual segura o desligamento, freio) passaram no CI.
+**Resultado honesto:** o motor é o mesmo da main (mesmo hash em todos os casos). A V7.1.0 (decisões caras) entrou na main durante este trabalho e foi juntada aqui: **a V8.0.0 inclui as regras da V7.1.0**. O protocolo mora na interface, que o benchmark não mede: ele só lê células e fitos a cada 500 ticks e calcula uma mediana por janela, o que é desprezível perto do tick. Com o protocolo ligado, a simulação muda de propósito (o sol desliga e religa). Os 4 testes novos do protocolo (ciclo completo, oscilação grande não é estável, mudança manual segura o desligamento, freio) passaram no CI.
 
 ## Como testar
 1. Abra o `.exe`, carregue sua run (ou deixe a padrão rodar) e abra a aba **Pressão** na barra lateral.
@@ -40,4 +40,4 @@ Velocidade e estado (CI, mesma máquina, main V7.0.0 × V8.0.0, mediana de 5 rod
 ## Ficou de fora
 - Outros modelos (por tempo etc.), fotografia dos genomas e rede média ao vivo (segurados).
 - "Abrir em aba" abre dentro da janela do programa, não numa janela separada do Windows.
-- Junção com o que vier da V7 (V7.0.1 em diante).
+- Junção com o que vier da V7 depois da V7.1.0.
