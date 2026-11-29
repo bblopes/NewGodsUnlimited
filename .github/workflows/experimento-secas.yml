@@ -1,0 +1,44 @@
+# Experimento de secas sem interface (V6, "Doomsday Protocol").
+# Roda a cada push em branches experimento-*. O resultado sai no log do passo
+# "Rodar experimento" (linhas T/E/G) e como artefato.
+name: Experimento de secas
+
+on:
+  push:
+    branches: ['experimento-**']
+
+jobs:
+  experimento:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: '5 - Código-fonte'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            5 - Código-fonte/target
+          key: bench-${{ hashFiles('5 - Código-fonte/Cargo.lock') }}
+
+      - name: Compilar
+        run: cargo build --release --bin experimento_secas
+
+      - name: Rodar experimento
+        run: |
+          $args = Get-Content ../experimento-args.txt -ErrorAction SilentlyContinue
+          if (-not $args) { $args = '--minutos 60' }
+          Write-Host "ARGS: $args"
+          & ./target/release/experimento_secas.exe $args.Split(' ') | Tee-Object -FilePath experimento.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: experimento-secas
+          path: '5 - Código-fonte/experimento.txt'
