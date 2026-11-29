@@ -41,6 +41,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 | Arquivo | O que validar | Data |
 | --- | --- | --- |
 | `V6 - Fitoplâncton e biomassa/V6.0.4/` | Sensor de contato com membrana (Mb) e motor Queimar (Qm); Baseline já perfura; membrana segura a comida; empuxo × coesão, adesão e fagocitose pela colônia | 28/11/2026 |
+| `V6 - Fitoplâncton e biomassa/V6.0.5/` | Eficiência das colônias sem mudar o resultado (~1,8× na sessão: código + threads padrão) | 29/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.3/` | Membrana: reserva por colônia, grossura com rendimento decrescente, nós da borda com regeneração, tensão que fecha reentrâncias, desenho da membrana | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.2/` | Colônias: filho nasce ligado à mãe, molas e coesão, fissão quando a ligação estica demais, colônias não se misturam, PF por colônia | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.1/` | Fito com energia e genoma de bits: engorda pela luz e se divide no limite, cor pelo genoma, vale conforme o tamanho, vida pelo gene | 28/11/2026 |
