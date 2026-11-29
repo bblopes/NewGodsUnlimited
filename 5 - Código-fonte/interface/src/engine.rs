@@ -26,6 +26,10 @@ use new_gods_unlimited::simulation::brain::{
 use new_gods_unlimited::simulation::genome::{
     Genome, BITS_PER_RECORD, CONNECTION_RECORDS, GENOME_BIT_COUNT, GENOME_BYTES,
 };
+use new_gods_unlimited::simulation::biomass::{
+    BiomassSettings, DEFAULT_BIOMASS_BITE, DEFAULT_BIOMASS_GRAVITY, DEFAULT_BIOMASS_RANGE,
+    DEFAULT_BIOMASS_SMELL, DEFAULT_BIOMASS_YIELD,
+};
 use new_gods_unlimited::simulation::pheromone::{PheromoneDisplay, FIELD_HEIGHT, FIELD_WIDTH};
 use new_gods_unlimited::simulation::world::{
     AntiCrammingConfig, EnergyLedger, Phytoplankton, SunSettings, World, CELL_RADIUS,
@@ -134,6 +138,17 @@ pub struct EnvSettings {
     pub burn_cost: f32,
     #[serde(default = "default_membrane_adhesion")]
     pub membrane_adhesion: f32,
+    /// V6.1.0: biomassa (rendimento, gravidade, alcance, mordida, cheiro).
+    #[serde(default = "default_biomass_yield")]
+    pub biomass_yield: f32,
+    #[serde(default = "default_biomass_gravity")]
+    pub biomass_gravity: f32,
+    #[serde(default = "default_biomass_range")]
+    pub biomass_range: f32,
+    #[serde(default = "default_biomass_bite")]
+    pub biomass_bite: f32,
+    #[serde(default = "default_biomass_smell")]
+    pub biomass_smell: f32,
     /// V6.0.6: colônia menor que isto não tem membrana.
     #[serde(default = "default_membrane_min_colony")]
     pub membrane_min_colony: f32,
@@ -143,6 +158,26 @@ pub struct EnvSettings {
     /// V6.0.6: teto da grossura.
     #[serde(default = "default_membrane_max")]
     pub membrane_max: f32,
+}
+
+fn default_biomass_yield() -> f32 {
+    DEFAULT_BIOMASS_YIELD
+}
+
+fn default_biomass_gravity() -> f32 {
+    DEFAULT_BIOMASS_GRAVITY
+}
+
+fn default_biomass_range() -> f32 {
+    DEFAULT_BIOMASS_RANGE
+}
+
+fn default_biomass_bite() -> f32 {
+    DEFAULT_BIOMASS_BITE
+}
+
+fn default_biomass_smell() -> f32 {
+    DEFAULT_BIOMASS_SMELL
 }
 
 fn default_membrane_min_colony() -> f32 {
@@ -236,6 +271,11 @@ impl Default for EnvSettings {
             burn_intensity: DEFAULT_BURN_INTENSITY,
             burn_cost: DEFAULT_BURN_COST,
             membrane_adhesion: DEFAULT_MEMBRANE_ADHESION,
+            biomass_yield: DEFAULT_BIOMASS_YIELD,
+            biomass_gravity: DEFAULT_BIOMASS_GRAVITY,
+            biomass_range: DEFAULT_BIOMASS_RANGE,
+            biomass_bite: DEFAULT_BIOMASS_BITE,
+            biomass_smell: DEFAULT_BIOMASS_SMELL,
             membrane_min_colony: DEFAULT_MEMBRANE_MIN_COLONY,
             membrane_block: DEFAULT_MEMBRANE_BLOCK,
             membrane_max: DEFAULT_MEMBRANE_MAX,
@@ -244,6 +284,16 @@ impl Default for EnvSettings {
 }
 
 impl EnvSettings {
+    fn biomass(&self) -> BiomassSettings {
+        BiomassSettings {
+            yield_fraction: self.biomass_yield,
+            gravity: self.biomass_gravity,
+            range: self.biomass_range,
+            bite: self.biomass_bite,
+            smell: self.biomass_smell,
+        }
+    }
+
     fn sanitized(mut self) -> Self {
         self.min_repro = self.min_repro.max(1.0);
         self.limit = self.limit.max(self.min_repro);
@@ -271,6 +321,11 @@ impl EnvSettings {
         self.burn_intensity = self.burn_intensity.clamp(0.0, 20.0);
         self.burn_cost = self.burn_cost.clamp(0.0, 20.0);
         self.membrane_adhesion = self.membrane_adhesion.clamp(0.0, 0.2);
+        self.biomass_yield = self.biomass_yield.clamp(0.0, 1.0);
+        self.biomass_gravity = self.biomass_gravity.clamp(0.0, 200.0);
+        self.biomass_range = self.biomass_range.clamp(20.0, 300.0);
+        self.biomass_bite = self.biomass_bite.clamp(0.0, 5.0);
+        self.biomass_smell = self.biomass_smell.clamp(0.0, 2.0);
         self.membrane_min_colony = self.membrane_min_colony.clamp(1.0, 500.0).round();
         self.membrane_block = self.membrane_block.clamp(0.0, 500.0);
         self.membrane_max = self.membrane_max.clamp(1.0, 5_000.0);
@@ -606,6 +661,9 @@ pub struct Frame {
     /// V6.0.3: grossura da membrana no trecho de cada fito (pontos); negativa
     /// quando o fito não é borda.
     pub food_membrane: Vec<f32>,
+    /// V6.1.0: biomassa (x, y, raio, x, y, raio, …) e se está presa (1) ou solta (0).
+    pub biomass: Vec<f32>,
+    pub biomass_trapped: Vec<u8>,
     pub chem: Option<ChemLayer>,
     pub detail: Option<CellDetail>,
     pub map_version: u64,
@@ -699,6 +757,8 @@ pub struct Sample {
     pub ledger_donation_cost: f64,
     /// V6.0.4: energia gasta queimando membrana.
     pub ledger_burn: f64,
+    /// V6.1.0: ganho das células comendo biomassa.
+    pub ledger_biomass: f64,
     pub ledger_death_age: f64,
     pub ledger_death_starvation: f64,
     /// Energia somada de todas as células no momento da amostra.
@@ -720,6 +780,17 @@ pub struct Sample {
     /// V6.0.3: grossura da membrana (média por fito e maior), em pontos.
     pub membrane_mean: f32,
     pub membrane_max: f32,
+    /// V6.1.0: biomassa (bolotas, energia guardada, maior bolota, presas) e o
+    /// livro-caixa dela (entradas, comida, pó e erro das contas).
+    pub biomass_count: usize,
+    pub biomass_energy: f64,
+    pub biomass_max: f32,
+    pub biomass_trapped: usize,
+    pub biomass_from_phyto: f64,
+    pub biomass_from_cells: f64,
+    pub biomass_from_surplus: f64,
+    pub biomass_eaten: f64,
+    pub biomass_error: f64,
 }
 
 impl Sample {
@@ -742,6 +813,7 @@ impl Sample {
             suction: self.ledger_suction,
             donation_cost: self.ledger_donation_cost,
             burn: self.ledger_burn,
+            biomass: self.ledger_biomass,
             death_age: self.ledger_death_age,
             death_starvation: self.ledger_death_starvation,
         };
@@ -1253,6 +1325,7 @@ fn make_world(
     world.set_phytoplankton_genetics(env.phyto_limit, env.phyto_flip);
     world.set_membrane_settings(env.membrane_knee, env.membrane_decay, env.membrane_regen, env.membrane_tension);
     world.set_burn_settings(env.burn_intensity, env.burn_cost, env.membrane_adhesion);
+    world.set_biomass_settings(env.biomass());
     world.set_membrane_rules(env.membrane_min_colony, env.membrane_block, env.membrane_max);
     world.sun = env.sun();
     world.set_anti_cramming(env.anti_cramming());
@@ -1382,6 +1455,7 @@ impl WorkerState {
                 self.world.set_phytoplankton_genetics(self.env.phyto_limit, self.env.phyto_flip);
                 self.world.set_membrane_settings(self.env.membrane_knee, self.env.membrane_decay, self.env.membrane_regen, self.env.membrane_tension);
                 self.world.set_burn_settings(self.env.burn_intensity, self.env.burn_cost, self.env.membrane_adhesion);
+                self.world.set_biomass_settings(self.env.biomass());
                 self.world.set_membrane_rules(self.env.membrane_min_colony, self.env.membrane_block, self.env.membrane_max);
                 self.world.sun = self.env.sun();
                 self.world.set_anti_cramming(self.env.anti_cramming());
@@ -1645,7 +1719,7 @@ impl WorkerState {
                     .map(|log| log.1.clone())
                     .unwrap_or_default();
                 let cabecalho = CabecalhoDaRun {
-                    formato: 5,
+                    formato: 6,
                     nome: name.clone(),
                     env: self.env.clone(),
                     init: self.init.clone(),
@@ -1668,6 +1742,7 @@ impl WorkerState {
                     self.world.set_phytoplankton_genetics(self.env.phyto_limit, self.env.phyto_flip);
                     self.world.set_membrane_settings(self.env.membrane_knee, self.env.membrane_decay, self.env.membrane_regen, self.env.membrane_tension);
                     self.world.set_burn_settings(self.env.burn_intensity, self.env.burn_cost, self.env.membrane_adhesion);
+                    self.world.set_biomass_settings(self.env.biomass());
                     self.world.set_membrane_rules(self.env.membrane_min_colony, self.env.membrane_block, self.env.membrane_max);
                     self.world.sun = self.env.sun();
                 self.world.sun = self.env.sun();
@@ -2094,6 +2169,13 @@ impl WorkerState {
                     }
                 }
             }
+        }
+        frame.biomass.reserve(world.biomass.len() * 3);
+        for item in &world.biomass {
+            frame.biomass.push(item.position.x);
+            frame.biomass.push(item.position.y);
+            frame.biomass.push(item.radius());
+            frame.biomass_trapped.push((item.colony != 0) as u8);
         }
         if let Some(display) = self.chem {
             let max = world.pheromones.display_max(display);
@@ -2655,6 +2737,7 @@ fn capture_sample(world: &World) -> Sample {
             .sum::<f32>()
             / ones.len() as f32
     };
+    let biomass_energy: f64 = world.biomass.iter().map(|item| item.energy as f64).sum();
     Sample {
         tick: world.tick,
         population,
@@ -2689,6 +2772,7 @@ fn capture_sample(world: &World) -> Sample {
         ledger_suction: ledger.suction,
         ledger_donation_cost: ledger.donation_cost,
         ledger_burn: ledger.burn,
+        ledger_biomass: ledger.biomass,
         ledger_death_age: ledger.death_age,
         ledger_death_starvation: ledger.death_starvation,
         energy_total,
@@ -2703,6 +2787,15 @@ fn capture_sample(world: &World) -> Sample {
         phyto_colony_mean: colonies.2,
         membrane_mean: membrane.0,
         membrane_max: membrane.1,
+        biomass_count: world.biomass.len(),
+        biomass_energy,
+        biomass_max: world.biomass.iter().map(|item| item.energy).fold(0.0, f32::max),
+        biomass_trapped: world.biomass.iter().filter(|item| item.colony != 0).count(),
+        biomass_from_phyto: world.biomass_ledger.from_phyto,
+        biomass_from_cells: world.biomass_ledger.from_cells,
+        biomass_from_surplus: world.biomass_ledger.from_surplus,
+        biomass_eaten: world.biomass_ledger.eaten,
+        biomass_error: world.biomass_ledger.balance() - biomass_energy,
     }
 }
 

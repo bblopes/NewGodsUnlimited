@@ -384,6 +384,7 @@ pub fn livro_caixa_md(primeira: &Value, ultima: &Value) -> String {
     let celula_tick = ticks * populacao;
     let entradas = [
         ("comida (fito)", delta("ledger_food")),
+        ("biomassa", delta("ledger_biomass")),
         ("presas (outras células)", delta("ledger_prey")),
         ("células inseridas", delta("ledger_inserted")),
     ];
@@ -404,7 +405,7 @@ pub fn livro_caixa_md(primeira: &Value, ultima: &Value) -> String {
         ("morte por fome", delta("ledger_death_starvation")),
         ("comida perdida no teto", delta("ledger_food_cap_loss")),
     ];
-    let comida = delta("ledger_food") + delta("ledger_prey");
+    let comida = delta("ledger_food") + delta("ledger_prey") + delta("ledger_biomass");
     let gastos: f64 = saidas.iter().map(|(_, valor)| valor).sum();
     if comida == 0.0 && gastos == 0.0 {
         return "\n\n## Livro-caixa\n\nSem dados (gravação de uma versão anterior à V6.0.0).".into();
@@ -446,6 +447,21 @@ pub fn livro_caixa_md(primeira: &Value, ultima: &Value) -> String {
         "- **Fechamento:** diferença entre as contas e a energia real = {:.2} (precisa ficar perto de zero)\n",
         num(ultima, "ledger_error")
     ));
+    // V6.1.0: biomassa.
+    if num(ultima, "biomass_count") > 0.0 || delta("biomass_from_phyto") > 0.0 {
+        md.push_str(&format!(
+            "\n### Biomassa\n\n- Entrou: {:.0} de fitos velhos, {:.0} de células velhas, {:.0} de excedente da fagocitose\n- Comida pelas células: {:.0}\n- No fim: {:.0} bolotas ({:.0} presas em colônias), {:.0} de energia, maior bolota {:.0}\n- **Fechamento da biomassa:** {:.2} (precisa ficar perto de zero)\n",
+            delta("biomass_from_phyto"),
+            delta("biomass_from_cells"),
+            delta("biomass_from_surplus"),
+            delta("biomass_eaten"),
+            num(ultima, "biomass_count"),
+            num(ultima, "biomass_trapped"),
+            num(ultima, "biomass_energy"),
+            num(ultima, "biomass_max"),
+            num(ultima, "biomass_error"),
+        ));
+    }
     md
 }
 

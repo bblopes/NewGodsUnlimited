@@ -57,7 +57,7 @@ let CATALOG = { version: 0, bank_path: '', bank_error: null, options: [
 // Topologia da rede: vem do motor (INFO.topology); estes são os valores da V5.0.0.
 let TOPO = { external: 28, internal_start: 28, timer_start: 44, motor_start: 47, slot_count: 59, age_slot: 26 };
 const neuralOption = key => CATALOG.options.find(o => o.key === key) || CATALOG.options[0];
-const ENV_LABELS = { min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', membrane_knee: 'Joelho da membrana', membrane_decay: 'Desgaste da membrana', membrane_regen: 'Regeneração do trecho', membrane_tension: 'Tensão da membrana', burn_intensity: 'Queimar · intensidade', burn_cost: 'Queimar · custo', membrane_adhesion: 'Adesão da membrana', membrane_min_colony: 'Membrana · colônia mínima', membrane_block: 'Membrana · grossura que bloqueia', membrane_max: 'Membrana · grossura máxima', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir' };
+const ENV_LABELS = { min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', membrane_knee: 'Joelho da membrana', membrane_decay: 'Desgaste da membrana', membrane_regen: 'Regeneração do trecho', membrane_tension: 'Tensão da membrana', burn_intensity: 'Queimar · intensidade', burn_cost: 'Queimar · custo', membrane_adhesion: 'Adesão da membrana', biomass_yield: 'Biomassa · rendimento', biomass_gravity: 'Biomassa · gravidade', biomass_range: 'Biomassa · alcance', biomass_bite: 'Biomassa · mordida', biomass_smell: 'Biomassa · cheiro', membrane_min_colony: 'Membrana · colônia mínima', membrane_block: 'Membrana · grossura que bloqueia', membrane_max: 'Membrana · grossura máxima', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir' };
 const SLOT_NAMES = ['V<', 'V>', 'V^', 'Vv', 'Cx', 'Cy', 'En', '+1', 'Ct', 'PG', 'PGx', 'PGy', 'P1', 'P1x', 'P1y', 'P2', 'P2x', 'P2y', 'P3', 'P3x', 'P3y', 'Fx', 'Fy', 'PF', 'PFx', 'PFy', 'Id', 'Mb',
   'I0', 'I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7', 'I8', 'I9', 'I10', 'I11', 'I12', 'I13', 'I14', 'I15', 'T1', 'T2', 'T3',
   '←', '→', '↑', '↓', 'Rep', 'Fag', 'EG', 'E1', 'E2', 'E3', 'Doar', 'Qm'];
@@ -70,7 +70,7 @@ const S = {
   insert: false, insertOk: false, selected: null, follow: false,
   cellsView: 'ind', genView: 'resumo', circView: 'con', demoWin: '30k', demoFull: false,
   cellGroups: { resumo: true, corpo: false, sensores: false, rede: true, genoma: false }, showRecords: false,
-  layers: { flow: false, cones: false, conflicts: false, sun: true, chem: false, chemSel: 'PF' },
+  layers: { flow: false, cones: false, conflicts: false, sun: true, chem: false, chemSel: 'PF', biomass: true },
   sections: {}, mapTool: 'none', brush: 3,
   drawer: null, modal: null,
   init: null, initApplied: null, env: null, envApplied: null,
@@ -90,7 +90,7 @@ const getF = path => { if (!path.includes('.')) return S[path]; const [g, k] = p
 const setF = (path, v) => { const [g, k] = path.split('.'); S[g][k] = v; };
 const isDirty = path => { const [g, k] = path.split('.'); if (g === 'env') return S.env[k] !== S.envApplied[k]; if (g === 'init') return S.init[k] !== S.initApplied[k]; return false; };
 const envPending = () => Object.keys(S.env).filter(k => S.env[k] !== S.envApplied[k]);
-const BIO_KEYS = ['min_repro', 'limit', 'mental', 'emission', 'lifetime', 'phyto_gen', 'phyto_limit', 'phyto_flip', 'membrane_knee', 'membrane_decay', 'membrane_regen', 'membrane_tension', 'burn_intensity', 'burn_cost', 'membrane_adhesion', 'membrane_min_colony', 'membrane_block', 'membrane_max'];
+const BIO_KEYS = ['min_repro', 'limit', 'mental', 'emission', 'lifetime', 'phyto_gen', 'phyto_limit', 'phyto_flip', 'membrane_knee', 'membrane_decay', 'membrane_regen', 'membrane_tension', 'burn_intensity', 'burn_cost', 'membrane_adhesion', 'membrane_min_colony', 'membrane_block', 'membrane_max', 'biomass_yield', 'biomass_gravity', 'biomass_range', 'biomass_bite', 'biomass_smell'];
 const bioPending = () => envPending().filter(k => BIO_KEYS.includes(k));
 const physPending = () => envPending().filter(k => !BIO_KEYS.includes(k));
 const initPending = () => Object.keys(S.init).filter(k => S.init[k] !== S.initApplied[k]);
@@ -288,6 +288,15 @@ function tabBiologia() {
       ${slider('env.membrane_regen', 'Regeneração do trecho', 0, 2, 0.01, 'pontos/tick', '<span>manutenção: um trecho atacado volta para a grossura da colônia</span>', 1, 2)}
       ${slider('env.membrane_tension', 'Tensão da membrana', 0, 0.2, 0.005, '', '<span>fecha reentrâncias; fitos de coesão alta cedem menos</span>', 1, 3)}
       <div class="hint">Cor do fito: verde = estoque (faz filhos), marrom = membrana, amarelo = coesão. Coesão (amarelo) deixa as ligações mais fortes e a borda mais rígida; membrana (marrom) engrossa a membrana da colônia toda.</div>
+    `)}
+    ${section('b-bio', 'Biomassa', `
+      <div class="readouts">${ro('Bolotas', fmt(F?.biomass ? F.biomass.length / 3 : 0), '', 'bioCount')}</div>
+      ${slider('env.biomass_yield', 'Rendimento na morte', 0, 100, 1, '%', '<span>parte da energia de quem morre de velhice (fito ou célula) que vira biomassa; fome não deixa nada</span>', 100, 0)}
+      ${slider('env.biomass_gravity', 'Gravidade', 0, 100, 1, '', '<span>atração entre as partículas (0 = desligada); quem encosta se funde</span>')}
+      ${slider('env.biomass_range', 'Alcance da gravidade', 20, 300, 5, 'unid.', '<span>cresce um pouco com o tamanho da bolota, até 300</span>')}
+      ${slider('env.biomass_bite', 'Mordida', 0, 200, 1, '% de um fito/tick', '<span>por tick encostada, × área da célula (100% = 50 de energia)</span>', 100, 0)}
+      ${slider('env.biomass_smell', 'Cheiro (PF)', 0, 100, 1, '% de um fito', '<span>PF por 50 de energia de biomassa, relativo a um fito</span>', 100, 0)}
+      <div class="hint">Biomassa: marrom. A que nasce de um fito dentro de uma colônia fica presa nela (contorno mais escuro) e só fica solta quando a colônia acaba.</div>
     `)}`;
   return head('Biologia', 'Células e fitoplâncton · valem ao aplicar', `<span data-pending="bio">${pendingPill(bioPending())}</span>`) + `<div class="side-body">${body}</div>`;
 }
@@ -561,13 +570,14 @@ function demoCharts(big) {
     card('Mortalidade', 'eventos / 1k ticks', lineChart(rt, [{ d: rate(w, 'deaths_starvation'), c: 'var(--dg)' }, { d: rate(w, 'deaths_age'), c: 'var(--mu)' }, { d: rate(w, 'deaths_phagocytosis'), c: '#b48cf0' }], { h }), lg([['var(--dg)', 'fome'], ['var(--mu)', 'idade'], ['#b48cf0', 'fagocitose']])),
     card('Energia atual', 'distribuição', histogram(h)),
     ...ledgerCards(w, ticks, h, card, lg),
+    ...(last.biomass_count != null && (last.biomass_count > 0 || (last.biomass_from_phyto ?? 0) > 0) ? [card('Biomassa', `${fmt(last.biomass_count)} bolotas (${fmt(last.biomass_trapped ?? 0)} presas) · ${fmt(last.biomass_energy ?? 0)} de energia · maior ${fmt(last.biomass_max ?? 0)}`, lineChart(ticks, [{ d: w.map(s => s.biomass_energy ?? 0), c: '#9a6a3a' }, { d: w.map(s => s.biomass_eaten ?? 0), c: 'var(--ok)' }], { h }), lg([['#9a6a3a', 'energia guardada'], ['var(--ok)', 'comida pelas células (acumulado)']]))] : []),
     ...(last.membrane_max ? [card('Membrana das colônias', `média ${fmt(last.membrane_mean)} · maior ${fmt(last.membrane_max)} pontos`, lineChart(ticks, [{ d: w.map(s => s.membrane_max ?? 0), c: '#b8ef7a' }, { d: w.map(s => s.membrane_mean ?? 0), c: 'var(--mu)' }], { h }), lg([['#b8ef7a', 'maior grossura'], ['var(--mu)', 'grossura média (por fito)']]))] : []),
     ...(last.phyto_colonies ? [card('Colônias de fitoplâncton', `${fmt(last.phyto_colonies)} colônias · maior ${fmt(last.phyto_colony_max)} · média ${fmt(last.phyto_colony_mean, 1)}`, lineChart(ticks, [{ d: w.map(s => s.phyto_colony_max ?? 0), c: 'var(--ok)' }, { d: w.map(s => s.phyto_colony_mean ?? 0), c: 'var(--mu)' }], { h }), lg([['var(--ok)', 'maior colônia (fitos)'], ['var(--mu)', 'tamanho médio']]))] : []),
     ...(last.phyto_gene_stock != null && last.phyto_gene_stock > 0 ? [card('Genoma do fitoplâncton', `estoque ${fmt(last.phyto_gene_stock * 100)}% · membrana ${fmt(last.phyto_gene_membrane * 100)}% · coesão ${fmt(last.phyto_gene_cohesion * 100)}%`, lineChart(ticks, [{ d: w.map(s => (s.phyto_gene_stock ?? 0) * 100), c: '#2fa84f' }, { d: w.map(s => (s.phyto_gene_membrane ?? 0) * 100), c: '#8c5a2d' }, { d: w.map(s => (s.phyto_gene_cohesion ?? 0) * 100), c: '#e1c83c' }, { d: w.map(s => (s.phyto_stock ?? 0) * 100), c: 'var(--mu)' }], { h }), lg([['#2fa84f', 'estoque %'], ['#8c5a2d', 'membrana %'], ['#e1c83c', 'coesão %'], ['var(--mu)', 'estoque cheio %']]))] : []),
   ].join('');
 }
 /* Livro-caixa de energia das células (V6.0.0): de onde vem e para onde vai. */
-const LEDGER_IN = [['ledger_food', 'comida (fito)'], ['ledger_prey', 'presas'], ['ledger_inserted', 'células inseridas']];
+const LEDGER_IN = [['ledger_food', 'comida (fito)'], ['ledger_biomass', 'biomassa'], ['ledger_prey', 'presas'], ['ledger_inserted', 'células inseridas']];
 const LEDGER_OUT = [['ledger_basal', 'basal'], ['ledger_swim', 'nado'], ['ledger_mental', 'mental'], ['ledger_pheromone', 'feromônio'], ['ledger_food_sensor', 'sensor de comida'], ['ledger_senescence', 'acréscimo pela idade'], ['ledger_suction', 'sucção'], ['ledger_donation_cost', 'taxa de doação'], ['ledger_burn', 'queimar membrana']];
 const LEDGER_LOSS = [['ledger_prey_removed', 'presas removidas'], ['ledger_death_age', 'morte por idade'], ['ledger_death_starvation', 'morte por fome'], ['ledger_food_cap_loss', 'comida perdida no teto']];
 function ledgerCosts(s) { return LEDGER_OUT.reduce((t, [k]) => t + (s[k] ?? 0), 0); }
@@ -750,6 +760,7 @@ function tabCamadas() {
       ${toggle('sun', 'Intensidade da luz', 'Escala de cores da luz efetiva, com o valor sob o mouse', true)}
       ${toggle('cones', 'Cones dos sensores', 'Alcance visual de cada célula', true)}
       ${toggle('conflicts', 'Conflitos de densidade', 'Células abaixo do espaço mínimo', true)}
+      ${toggle('biomass', 'Biomassa', 'Bolotas marrons (presas em colônias com contorno escuro)', true)}
     `)}
     ${section('l-chem', 'Mapa químico instantâneo', `
       ${toggle('chem', 'Mostrar mapa químico', 'Reconstruído a cada tick', true)}
@@ -1120,6 +1131,18 @@ function draw() {
     let r = fr;
     if (style && style.length) { const v = style[i >> 1] >>> 0; ctx.fillStyle = '#' + (v & 0xFFFFFF).toString(16).padStart(6, '0'); r = fr * Math.sqrt(1 + (v >>> 24) / 255); }
     ctx.fillRect(sx - r, sy - r, r * 2, r * 2);
+  }
+  // V6.1.0: biomassa (marrom; presa com contorno escuro)
+  const bio = F.biomass;
+  if (bio && bio.length && S.layers.biomass !== false) {
+    const trapped = F.biomass_trapped || [];
+    for (let k = 0, n = 0; k < bio.length; k += 3, n++) {
+      const [sx, sy] = toScreen(bio[k], bio[k + 1]); const r = Math.max(1.4, bio[k + 2] * view.s);
+      if (sx < -r - 4 || sy < -r - 4 || sx > cw + r + 4 || sy > ch + r + 4) continue;
+      ctx.fillStyle = trapped[n] ? 'rgba(122,78,40,.9)' : 'rgba(166,112,60,.85)';
+      ctx.beginPath(); ctx.arc(sx, sy, r, 0, 6.283); ctx.fill();
+      if (trapped[n] && r > 2.5) { ctx.strokeStyle = 'rgba(70,40,18,.9)'; ctx.lineWidth = 1; ctx.stroke(); }
+    }
   }
   // células
   const selIdx = S.selected != null ? cellIndex(S.selected) : -1;
