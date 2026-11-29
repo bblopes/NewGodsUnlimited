@@ -33,7 +33,8 @@ use new_gods_unlimited::simulation::world::{
     DEFAULT_PHYTOPLANKTON_REPRODUCTION_PER_TICK, DEFAULT_PHYTOPLANKTON_STOCK_LIMIT, FOOD_ENERGY,
     MAX_PHYTOPLANKTON_GENERATION, PHYTOPLANKTON_RATE_TO_GENERATION, DEFAULT_MEMBRANE_DECAY,
     DEFAULT_MEMBRANE_KNEE, DEFAULT_MEMBRANE_REGEN, DEFAULT_MEMBRANE_TENSION, DEFAULT_BURN_COST,
-    DEFAULT_BURN_INTENSITY, DEFAULT_MEMBRANE_ADHESION,
+    DEFAULT_BURN_INTENSITY, DEFAULT_MEMBRANE_ADHESION, DEFAULT_MEMBRANE_BLOCK, DEFAULT_MEMBRANE_MAX,
+    DEFAULT_MEMBRANE_MIN_COLONY,
     MAX_ENERGY, MAX_EXCLUSION_DISTANCE, MAX_PHYTOPLANKTON_REPRODUCTION_PER_TICK,
     MIN_EXCLUSION_DISTANCE,
 };
@@ -133,6 +134,27 @@ pub struct EnvSettings {
     pub burn_cost: f32,
     #[serde(default = "default_membrane_adhesion")]
     pub membrane_adhesion: f32,
+    /// V6.0.6: colônia menor que isto não tem membrana.
+    #[serde(default = "default_membrane_min_colony")]
+    pub membrane_min_colony: f32,
+    /// V6.0.6: grossura mínima para bloquear.
+    #[serde(default = "default_membrane_block")]
+    pub membrane_block: f32,
+    /// V6.0.6: teto da grossura.
+    #[serde(default = "default_membrane_max")]
+    pub membrane_max: f32,
+}
+
+fn default_membrane_min_colony() -> f32 {
+    DEFAULT_MEMBRANE_MIN_COLONY
+}
+
+fn default_membrane_block() -> f32 {
+    DEFAULT_MEMBRANE_BLOCK
+}
+
+fn default_membrane_max() -> f32 {
+    DEFAULT_MEMBRANE_MAX
 }
 
 fn default_burn_intensity() -> f32 {
@@ -214,6 +236,9 @@ impl Default for EnvSettings {
             burn_intensity: DEFAULT_BURN_INTENSITY,
             burn_cost: DEFAULT_BURN_COST,
             membrane_adhesion: DEFAULT_MEMBRANE_ADHESION,
+            membrane_min_colony: DEFAULT_MEMBRANE_MIN_COLONY,
+            membrane_block: DEFAULT_MEMBRANE_BLOCK,
+            membrane_max: DEFAULT_MEMBRANE_MAX,
         }
     }
 }
@@ -246,6 +271,9 @@ impl EnvSettings {
         self.burn_intensity = self.burn_intensity.clamp(0.0, 20.0);
         self.burn_cost = self.burn_cost.clamp(0.0, 20.0);
         self.membrane_adhesion = self.membrane_adhesion.clamp(0.0, 0.2);
+        self.membrane_min_colony = self.membrane_min_colony.clamp(1.0, 500.0).round();
+        self.membrane_block = self.membrane_block.clamp(0.0, 500.0);
+        self.membrane_max = self.membrane_max.clamp(1.0, 5_000.0);
         self.ac_distance = self
             .ac_distance
             .clamp(MIN_EXCLUSION_DISTANCE, MAX_EXCLUSION_DISTANCE);
@@ -1195,6 +1223,7 @@ fn make_world(
     world.set_phytoplankton_genetics(env.phyto_limit, env.phyto_flip);
     world.set_membrane_settings(env.membrane_knee, env.membrane_decay, env.membrane_regen, env.membrane_tension);
     world.set_burn_settings(env.burn_intensity, env.burn_cost, env.membrane_adhesion);
+    world.set_membrane_rules(env.membrane_min_colony, env.membrane_block, env.membrane_max);
     world.sun = env.sun();
     world.set_anti_cramming(env.anti_cramming());
     world.reproduction_minimum = env.min_repro;
@@ -1323,6 +1352,7 @@ impl WorkerState {
                 self.world.set_phytoplankton_genetics(self.env.phyto_limit, self.env.phyto_flip);
                 self.world.set_membrane_settings(self.env.membrane_knee, self.env.membrane_decay, self.env.membrane_regen, self.env.membrane_tension);
                 self.world.set_burn_settings(self.env.burn_intensity, self.env.burn_cost, self.env.membrane_adhesion);
+                self.world.set_membrane_rules(self.env.membrane_min_colony, self.env.membrane_block, self.env.membrane_max);
                 self.world.sun = self.env.sun();
                 self.world.set_anti_cramming(self.env.anti_cramming());
                 self.world.reproduction_minimum = self.env.min_repro;
@@ -1608,6 +1638,7 @@ impl WorkerState {
                     self.world.set_phytoplankton_genetics(self.env.phyto_limit, self.env.phyto_flip);
                     self.world.set_membrane_settings(self.env.membrane_knee, self.env.membrane_decay, self.env.membrane_regen, self.env.membrane_tension);
                     self.world.set_burn_settings(self.env.burn_intensity, self.env.burn_cost, self.env.membrane_adhesion);
+                    self.world.set_membrane_rules(self.env.membrane_min_colony, self.env.membrane_block, self.env.membrane_max);
                     self.world.sun = self.env.sun();
                 self.world.sun = self.env.sun();
                     self.world.set_anti_cramming(self.env.anti_cramming());
