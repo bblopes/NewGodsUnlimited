@@ -3707,7 +3707,7 @@ impl World {
             }
         }
         let mut grid = std::mem::take(&mut self.biomass_grid);
-        grid.build(&self.biomass);
+        grid.build_free(&self.biomass);
         let map = &self.map;
         let steps = biomass::displacements(
             &self.biomass,
@@ -3746,7 +3746,7 @@ impl World {
             let radius = organism.physical_radius();
             let mut best: Option<(f32, usize)> = None;
             let biomass = &self.biomass;
-            grid.for_each_near(organism.position, |j| {
+            grid.for_each_within(organism.position, radius + grid.max_radius(), |j| {
                 let item = biomass[j];
                 if item.energy <= 0.0 {
                     return;

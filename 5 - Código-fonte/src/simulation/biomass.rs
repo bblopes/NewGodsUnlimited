@@ -20,14 +20,12 @@ const REFERENCE_RADIUS: f32 = 5.0;
 const REFERENCE_ENERGY: f32 = 50.0;
 /// Biomassa com menos que isto é removida (o resto vira "pó" no livro-caixa).
 pub const BIOMASS_DUST: f32 = 0.5;
-/// Teto do alcance da gravidade; é também o tamanho da casa da grade.
+/// Teto do alcance da gravidade.
 pub const BIOMASS_MAX_RANGE: f32 = 300.0;
 const SOFTENING_SQUARED: f32 = 100.0;
 const MAX_SPEED: f32 = 1.5;
 /// Acoplamento com a corrente de uma partícula do tamanho de um fito.
 const FLOW_COUPLING: f32 = 0.42;
-/// Casa com mais partículas que isto é vista de longe como um ponto só.
-const CELL_AGGREGATE_LIMIT: usize = 64;
 /// Força com que a biomassa presa é puxada para o centro da colônia.
 const COLONY_PULL: f32 = 0.02;
 
@@ -114,48 +112,61 @@ impl BiomassLedger {
     }
 }
 
-/// Grade plana de casas do tamanho do alcance máximo.
+/// Lado da casa da grade. Menor que o alcance: cada consulta varre só as
+/// casas que o raio pede (antes, 3×3 casas de 300 = muita gente à toa).
+const GRID_CELL: f32 = 50.0;
+
+/// Grade plana de vizinhança. Guarda índices da lista original; pode ser
+/// montada só com parte das partículas (por exemplo, só as soltas).
 #[derive(Clone, Default)]
 pub struct BiomassGrid {
     cols: i32,
     rows: i32,
     head: Vec<u32>,
     next: Vec<u32>,
-    /// Por casa: quantidade, energia e soma ponderada das posições.
-    count: Vec<u32>,
-    mass: Vec<f32>,
-    weighted: Vec<Vec2>,
+    /// Maior raio entre as partículas da grade.
+    max_radius: f32,
 }
 
 impl BiomassGrid {
     pub fn build(&mut self, items: &[Biomass]) {
-        self.cols = (WORLD_WIDTH / BIOMASS_MAX_RANGE).ceil() as i32 + 1;
-        self.rows = (WORLD_HEIGHT / BIOMASS_MAX_RANGE).ceil() as i32 + 1;
+        self.build_filtered(items, |_| true);
+    }
+
+    pub fn build_filtered(&mut self, items: &[Biomass], keep: impl Fn(&Biomass) -> bool) {
+        self.cols = (WORLD_WIDTH / GRID_CELL).ceil() as i32 + 1;
+        self.rows = (WORLD_HEIGHT / GRID_CELL).ceil() as i32 + 1;
         let cells = (self.cols * self.rows) as usize;
         self.head.clear();
         self.head.resize(cells, u32::MAX);
-        self.count.clear();
-        self.count.resize(cells, 0);
-        self.mass.clear();
-        self.mass.resize(cells, 0.0);
-        self.weighted.clear();
-        self.weighted.resize(cells, Vec2::ZERO);
         self.next.clear();
+        self.next.resize(items.len(), u32::MAX);
+        self.max_radius = 0.0;
         for (index, item) in items.iter().enumerate() {
+            if !keep(item) {
+                continue;
+            }
             let cell = self.cell_index(item.position);
-            self.next.push(self.head[cell]);
+            self.next[index] = self.head[cell];
             self.head[cell] = index as u32;
-            self.count[cell] += 1;
-            self.mass[cell] += item.energy;
-            self.weighted[cell] += item.position * item.energy;
+            self.max_radius = self.max_radius.max(item.radius());
         }
+    }
+
+    /// Grade só com a biomassa solta (a que tem gravidade).
+    pub fn build_free(&mut self, items: &[Biomass]) {
+        self.build_filtered(items, |item| item.colony == 0);
+    }
+
+    pub fn max_radius(&self) -> f32 {
+        self.max_radius
     }
 
     #[inline]
     fn cell_xy(&self, position: Vec2) -> (i32, i32) {
         (
-            ((position.x / BIOMASS_MAX_RANGE).floor() as i32).clamp(0, self.cols - 1),
-            ((position.y / BIOMASS_MAX_RANGE).floor() as i32).clamp(0, self.rows - 1),
+            ((position.x / GRID_CELL).floor() as i32).clamp(0, self.cols - 1),
+            ((position.y / GRID_CELL).floor() as i32).clamp(0, self.rows - 1),
         )
     }
 
@@ -165,69 +176,49 @@ impl BiomassGrid {
         (y * self.cols + x) as usize
     }
 
-    /// Visita as 3×3 casas em volta: `cell(index_da_casa, é_a_própria)`.
-    fn for_each_cell_near(&self, position: Vec2, mut visit: impl FnMut(usize, bool)) {
+    /// Índices de todas as partículas da grade nas casas que cobrem `radius`
+    /// em volta da posição (em ordem fixa de casas: determinístico).
+    pub fn for_each_within(&self, position: Vec2, radius: f32, mut visit: impl FnMut(usize)) {
         if self.head.is_empty() {
             return;
         }
+        let span = (radius / GRID_CELL).ceil().max(1.0) as i32;
         let (cx, cy) = self.cell_xy(position);
-        for y in (cy - 1).max(0)..=(cy + 1).min(self.rows - 1) {
-            for x in (cx - 1).max(0)..=(cx + 1).min(self.cols - 1) {
-                visit((y * self.cols + x) as usize, x == cx && y == cy);
+        for y in (cy - span).max(0)..=(cy + span).min(self.rows - 1) {
+            for x in (cx - span).max(0)..=(cx + span).min(self.cols - 1) {
+                let mut index = self.head[(y * self.cols + x) as usize];
+                while index != u32::MAX {
+                    visit(index as usize);
+                    index = self.next[index as usize];
+                }
             }
         }
     }
-
-    /// Índices de todas as partículas nas 3×3 casas em volta.
-    pub fn for_each_near(&self, position: Vec2, mut visit: impl FnMut(usize)) {
-        self.for_each_cell_near(position, |cell, _| {
-            let mut index = self.head[cell];
-            while index != u32::MAX {
-                visit(index as usize);
-                index = self.next[index as usize];
-            }
-        });
-    }
 }
 
-/// Velocidade da gravidade de `i` (lê só o retrato montado na grade).
+/// Velocidade da gravidade de `i`. Só a biomassa solta tem gravidade (a
+/// presa é puxada pela colônia); `grid` tem só as soltas.
 fn gravity_velocity(items: &[Biomass], grid: &BiomassGrid, i: usize, settings: &BiomassSettings) -> Vec2 {
-    if settings.gravity <= 0.0 {
+    let me = items[i];
+    if settings.gravity <= 0.0 || me.colony != 0 {
         return Vec2::ZERO;
     }
-    let me = items[i];
     let range = (settings.range.max(1.0) + 2.0 * me.radius()).min(BIOMASS_MAX_RANGE);
     let range_squared = range * range;
     let mut velocity = Vec2::ZERO;
-    let mut pull = |delta: Vec2, mass: f32| {
+    grid.for_each_within(me.position, range, |j| {
+        if j == i {
+            return;
+        }
+        let other = items[j];
+        let delta = other.position - me.position;
         let distance_squared = delta.length_squared();
         if distance_squared >= range_squared || distance_squared < 1e-8 {
             return;
         }
         let fade = 1.0 - distance_squared / range_squared;
-        let strength = settings.gravity * mass * fade * fade / (distance_squared + SOFTENING_SQUARED);
+        let strength = settings.gravity * other.energy * fade * fade / (distance_squared + SOFTENING_SQUARED);
         velocity += delta / distance_squared.sqrt() * strength;
-    };
-    grid.for_each_cell_near(me.position, |cell, own| {
-        if !own && grid.count[cell] as usize > CELL_AGGREGATE_LIMIT {
-            let mass = grid.mass[cell];
-            if mass > 0.0 {
-                pull(grid.weighted[cell] / mass - me.position, mass);
-            }
-            return;
-        }
-        let mut index = grid.head[cell];
-        while index != u32::MAX {
-            let j = index as usize;
-            if j != i {
-                // A biomassa presa só sente a da mesma colônia; a solta só a solta.
-                let other = items[j];
-                if other.colony == me.colony {
-                    pull(other.position - me.position, other.energy);
-                }
-            }
-            index = grid.next[j];
-        }
     });
     let speed = velocity.length();
     if speed > MAX_SPEED {
@@ -240,6 +231,7 @@ fn gravity_velocity(items: &[Biomass], grid: &BiomassGrid, i: usize, settings: &
 /// Deslocamento de cada partícula neste tick: gravidade + corrente (que
 /// arrasta menos as grandes) + puxão para o centro da colônia, se presa.
 /// `flow(posição)` devolve a corrente; `colony_center(colônia)` o centro.
+/// `grid` deve ter só a biomassa solta ([`BiomassGrid::build_free`]).
 pub fn displacements(
     items: &[Biomass],
     grid: &BiomassGrid,
@@ -267,7 +259,7 @@ pub fn deposit(items: &mut Vec<Biomass>, grid: &BiomassGrid, built: usize, posit
     let range = if colony != 0 { ACCRETE_RANGE_TRAPPED } else { ACCRETE_RANGE_FREE };
     let range_squared = range * range;
     let mut best: Option<(f32, usize)> = None;
-    grid.for_each_near(position, |j| {
+    grid.for_each_within(position, range, |j| {
         if j >= built {
             return;
         }
@@ -313,7 +305,8 @@ pub fn merge_touching(items: &mut Vec<Biomass>, grid: &mut BiomassGrid) -> usize
         }
         absorbed.clear();
         let me = items[i];
-        grid.for_each_near(me.position, |j| {
+        let reach = me.radius() + grid.max_radius() + MERGE_SLACK;
+        grid.for_each_within(me.position, reach, |j| {
             if j <= i || !alive[j] {
                 return;
             }
@@ -385,7 +378,7 @@ mod tests {
     fn gravity_pulls_together_and_zero_gravity_stays_still() {
         let items = vec![bit(100.0, 100.0, 35.0), bit(160.0, 100.0, 35.0)];
         let mut grid = BiomassGrid::default();
-        grid.build(&items);
+        grid.build_free(&items);
         let settings = BiomassSettings::default();
         let steps = displacements(&items, &grid, &settings, |_| Vec2::ZERO, |_| None);
         assert!(steps[0].x > 0.0 && steps[1].x < 0.0, "se atraem");
