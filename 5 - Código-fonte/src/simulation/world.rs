@@ -1743,6 +1743,7 @@ impl World {
                 organism.sensors.food_pheromone_gradient_x,
                 organism.sensors.food_pheromone_gradient_y,
                 organism.sensors.age,
+                organism.sensors.membrane_contact,
             ] {
                 write_f32(writer, sensor)?;
             }

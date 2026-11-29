@@ -994,7 +994,7 @@ mod tests {
         old.write_record(0, 23, 42, 8, true);
         // A leitura de uma run V18 passa pelas duas migrações: PF (+3) e
         // sensor de idade (+1).
-        let migrated = Genome::from_pre_food_pheromone_bytes(*old.bytes()).with_age_sensor_slot();
+        let migrated = Genome::from_pre_food_pheromone_bytes(*old.bytes()).with_age_sensor_slot().with_membrane_slots();
         assert!(migrated.decode_connections().iter().any(|connection| {
             connection.source == INTERNAL_START
                 && connection.destination == MOTOR_START
@@ -1111,9 +1111,10 @@ mod tests {
             old.write_record(record, source, destination, weight, true);
         }
         old.write_record(10, 60, 63, 2, true); // inválido no layout antigo
-        let migrated = old.with_age_sensor_slot();
+        // Depois vem a migração da membrana (V6.0.4): +1 a partir do slot 27.
+        let migrated = old.with_age_sensor_slot().with_membrane_slots();
         let connections = migrated.decode_connections();
-        let expected = [(24usize, 27usize), (27, 46), (7, 50), (25, 56)];
+        let expected = [(24usize, 28usize), (28, 47), (7, 51), (25, 57)];
         assert_eq!(connections.len(), expected.len());
         for (source, destination) in expected {
             assert!(connections
