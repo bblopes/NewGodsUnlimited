@@ -275,6 +275,10 @@ pub struct TickProfile {
     pub sensor_chemical: Duration,
     pub brain: Duration,
     pub food_movement: Duration,
+    /// V6.0.3+: parte do alimento gasta nas molas das colônias.
+    pub food_colony: Duration,
+    /// V6.0.3+: parte do alimento gasta no estoque e na divisão dos fitos.
+    pub food_reproduction: Duration,
     pub organism_movement: Duration,
     pub interactions: Duration,
     pub energy: Duration,
@@ -295,6 +299,8 @@ impl TickProfile {
         self.sensor_chemical += other.sensor_chemical;
         self.brain += other.brain;
         self.food_movement += other.food_movement;
+        self.food_colony += other.food_colony;
+        self.food_reproduction += other.food_reproduction;
         self.organism_movement += other.organism_movement;
         self.interactions += other.interactions;
         self.energy += other.energy;
@@ -314,6 +320,8 @@ impl TickProfile {
             + self.sensor_chemical
             + self.brain
             + self.food_movement
+            + self.food_colony
+            + self.food_reproduction
             + self.organism_movement
             + self.interactions
             + self.energy
@@ -323,7 +331,7 @@ impl TickProfile {
             + self.reproduction
     }
 
-    pub fn phases(&self) -> [(&'static str, Duration); 16] {
+    pub fn phases(&self) -> [(&'static str, Duration); 18] {
         [
             ("tempo", self.clock),
             ("emissão de alimento", self.food_emission),
@@ -333,7 +341,9 @@ impl TickProfile {
             ("sensores · visão", self.sensor_vision),
             ("sensores · químicos", self.sensor_chemical),
             ("cérebro", self.brain),
+            ("alimento · molas das colônias", self.food_colony),
             ("movimento do alimento", self.food_movement),
+            ("alimento · estoque e divisão", self.food_reproduction),
             ("movimento das células", self.organism_movement),
             ("interações", self.interactions),
             ("energia", self.energy),
@@ -355,7 +365,9 @@ enum TickPhase {
     SensorVision,
     SensorChemical,
     Brain,
+    FoodColony,
     FoodMovement,
+    FoodReproduction,
     OrganismMovement,
     Interactions,
     Energy,
@@ -416,6 +428,8 @@ impl TickObserver for ProfileTickObserver {
             TickPhase::SensorChemical => self.profile.sensor_chemical += elapsed,
             TickPhase::Brain => self.profile.brain += elapsed,
             TickPhase::FoodMovement => self.profile.food_movement += elapsed,
+            TickPhase::FoodColony => self.profile.food_colony += elapsed,
+            TickPhase::FoodReproduction => self.profile.food_reproduction += elapsed,
             TickPhase::OrganismMovement => self.profile.organism_movement += elapsed,
             TickPhase::Interactions => self.profile.interactions += elapsed,
             TickPhase::Energy => self.profile.energy += elapsed,
@@ -1369,8 +1383,12 @@ impl World {
             lifetime_ticks,
             self.phytoplankton_reproduction_rate,
         );
+        observer.end(TickPhase::FoodMovement);
         // V6.0.2: molas e encostos entre fitos antes da corrente.
+        observer.begin(TickPhase::FoodColony);
         self.apply_phytoplankton_colony_forces();
+        observer.end(TickPhase::FoodColony);
+        observer.begin(TickPhase::FoodMovement);
         let map = &self.map;
         let light_table = &self.light_table;
         let clearance = self.pheromones.wall_clearance();
@@ -1400,6 +1418,8 @@ impl World {
             particle.age_ticks = particle.age_ticks.saturating_add(1);
             light_table.expired(map, particle)
         });
+        observer.end(TickPhase::FoodMovement);
+        observer.begin(TickPhase::FoodReproduction);
         self.reproduce_sunlit_phytoplankton();
         // Os nascidos agora entram no fim da lista; anotamos os deles também.
         let map = &self.map;
@@ -1410,7 +1430,7 @@ impl World {
                 .iter()
                 .map(|particle| light_table.expired(map, particle)),
         );
-        observer.end(TickPhase::FoodMovement);
+        observer.end(TickPhase::FoodReproduction);
 
         // ── Etapa 7: deslocar as células ─────────────────────────────────
         // Posição nova = corrente ambiental + nado escolhido pelo cérebro.
