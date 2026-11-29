@@ -17,6 +17,9 @@ use crate::{
     simulation::genome::{
         Genome, PRE_FOOD_SENSOR_RANGE_GENOME_BYTES, PRE_NEURAL_NODE_ACTIVITY_GENOME_BYTES,
     },
+    simulation::biomass::{
+        self, Biomass, BiomassGrid, BiomassLedger, BiomassSettings, BIOMASS_DUST,
+    },
     simulation::parallel::{for_each_mut, map_indices, map_mut},
     simulation::pheromone::{ChemicalSensors, PheromoneField, pheromone_energy_cost},
 };
@@ -280,6 +283,8 @@ pub struct TickProfile {
     pub sensor_chemical: Duration,
     pub brain: Duration,
     pub food_movement: Duration,
+    /// V6.1.0: movimento, fusão e mordidas da biomassa.
+    pub biomass: Duration,
     pub organism_movement: Duration,
     pub interactions: Duration,
     pub energy: Duration,
@@ -300,6 +305,7 @@ impl TickProfile {
         self.sensor_chemical += other.sensor_chemical;
         self.brain += other.brain;
         self.food_movement += other.food_movement;
+        self.biomass += other.biomass;
         self.organism_movement += other.organism_movement;
         self.interactions += other.interactions;
         self.energy += other.energy;
@@ -319,6 +325,7 @@ impl TickProfile {
             + self.sensor_chemical
             + self.brain
             + self.food_movement
+            + self.biomass
             + self.organism_movement
             + self.interactions
             + self.energy
@@ -328,7 +335,7 @@ impl TickProfile {
             + self.reproduction
     }
 
-    pub fn phases(&self) -> [(&'static str, Duration); 16] {
+    pub fn phases(&self) -> [(&'static str, Duration); 17] {
         [
             ("tempo", self.clock),
             ("emissão de alimento", self.food_emission),
@@ -339,6 +346,7 @@ impl TickProfile {
             ("sensores · químicos", self.sensor_chemical),
             ("cérebro", self.brain),
             ("movimento do alimento", self.food_movement),
+            ("biomassa", self.biomass),
             ("movimento das células", self.organism_movement),
             ("interações", self.interactions),
             ("energia", self.energy),
@@ -361,6 +369,7 @@ enum TickPhase {
     SensorChemical,
     Brain,
     FoodMovement,
+    Biomass,
     OrganismMovement,
     Interactions,
     Energy,
@@ -421,6 +430,7 @@ impl TickObserver for ProfileTickObserver {
             TickPhase::SensorChemical => self.profile.sensor_chemical += elapsed,
             TickPhase::Brain => self.profile.brain += elapsed,
             TickPhase::FoodMovement => self.profile.food_movement += elapsed,
+            TickPhase::Biomass => self.profile.biomass += elapsed,
             TickPhase::OrganismMovement => self.profile.organism_movement += elapsed,
             TickPhase::Interactions => self.profile.interactions += elapsed,
             TickPhase::Energy => self.profile.energy += elapsed,
@@ -488,6 +498,8 @@ enum CheckpointFormat {
     PrePhytoMembrane,
     /// V23 (V6.0.3): antes do sensor de membrana (slot 27) e do motor Queimar.
     PreBurnMotor,
+    /// V24 (V6.0.4–V6.0.5): antes da biomassa.
+    PreBiomass,
     Current,
 }
 
@@ -1025,6 +1037,8 @@ pub struct EnergyLedger {
     pub donation_cost: f64,
     /// V6.0.4: energia gasta queimando membrana (motor Queimar).
     pub burn: f64,
+    /// V6.1.0: ganho efetivo comendo biomassa.
+    pub biomass: f64,
     /// Energia de quem morreu de idade.
     pub death_age: f64,
     /// Energia de quem morreu de fome (zero ou negativa).
@@ -1047,7 +1061,7 @@ impl EnergyLedger {
 
     /// Energia que deveria estar nas células agora, pelas contas.
     pub fn balance(&self) -> f64 {
-        self.opening + self.inserted + self.food + self.prey
+        self.opening + self.inserted + self.food + self.prey + self.biomass
             - self.prey_removed
             - self.costs()
             - self.death_age
@@ -1114,6 +1128,11 @@ pub struct World {
     pub burn_intensity: f32,
     pub burn_cost: f32,
     pub membrane_adhesion: f32,
+    /// V6.1.0: biomassa (vai no checkpoint), controles e livro-caixa dela.
+    pub biomass: Vec<Biomass>,
+    pub biomass_settings: BiomassSettings,
+    pub biomass_ledger: BiomassLedger,
+    biomass_grid: BiomassGrid,
     pub energy_capacity: f32,
     pub food: Vec<Phytoplankton>,
     pub organisms: Vec<Organism>,
@@ -1201,6 +1220,10 @@ impl World {
             burn_intensity: DEFAULT_BURN_INTENSITY,
             burn_cost: DEFAULT_BURN_COST,
             membrane_adhesion: DEFAULT_MEMBRANE_ADHESION,
+            biomass: Vec::new(),
+            biomass_settings: BiomassSettings::default(),
+            biomass_ledger: BiomassLedger::default(),
+            biomass_grid: BiomassGrid::default(),
             energy_capacity: MAX_ENERGY,
             food: Vec::new(),
             organisms: Vec::new(),
@@ -1407,7 +1430,16 @@ impl World {
         self.pheromones.deposit_organisms(&self.organisms, &self.map);
         observer.end(TickPhase::Pheromones);
         observer.begin(TickPhase::PheromonesFood);
-        let colony_sources = self.phytoplankton_colony_sources();
+        let mut colony_sources = self.phytoplankton_colony_sources();
+        // V6.1.0: a biomassa cheira pouco (fração do PF de um fito por 50 de energia).
+        let smell = self.biomass_settings.smell;
+        if smell > 0.0 {
+            colony_sources.extend(
+                self.biomass
+                    .iter()
+                    .map(|item| (item.position, smell * item.energy / 50.0)),
+            );
+        }
         self.pheromones.deposit_phytoplankton_sources(&colony_sources, &self.map);
         observer.end(TickPhase::PheromonesFood);
 
@@ -1481,6 +1513,10 @@ impl World {
                 .map(|particle| light_table.expired(map, particle)),
         );
         observer.end(TickPhase::FoodMovement);
+        // ── Etapa 6b (V6.1.0): biomassa (gravidade, corrente, colônia, fusão)
+        observer.begin(TickPhase::Biomass);
+        self.move_biomass(flow);
+        observer.end(TickPhase::Biomass);
 
         // ── Etapa 7: deslocar as células ─────────────────────────────────
         // Posição nova = corrente ambiental + nado escolhido pelo cérebro.
@@ -1560,12 +1596,19 @@ impl World {
         let mut age_deaths = 0u64;
         let mut age_death_energy = 0.0f64;
         let mut starvation_death_energy = 0.0f64;
+        let biomass_yield = self.biomass_settings.yield_fraction;
+        let mut released: Vec<Biomass> = Vec::new();
         self.organisms.retain(|organism| {
             let alive = organism.energy > 0.0 && organism.age_ticks < organism.maximum_age_ticks();
             if !alive {
                 if organism.age_ticks >= organism.maximum_age_ticks() {
                     age_deaths += 1;
                     age_death_energy += organism.energy as f64;
+                    // V6.1.0: quem morre de velhice deixa biomassa.
+                    let energy = organism.energy.max(0.0) * biomass_yield;
+                    if energy >= BIOMASS_DUST {
+                        released.push(Biomass { position: organism.position, energy, colony: 0 });
+                    }
                 } else if organism.energy <= 0.0 {
                     starvation_deaths += 1;
                     starvation_death_energy += organism.energy as f64;
@@ -1574,6 +1617,8 @@ impl World {
             alive
         });
         self.ledger.death_age += age_death_energy;
+        self.biomass_ledger.from_cells += released.iter().map(|item| item.energy as f64).sum::<f64>();
+        self.biomass.extend(released);
         self.ledger.death_starvation += starvation_death_energy;
         self.deaths_total += (population_before_deaths - self.organisms.len()) as u64;
         self.deaths_by_starvation_total += starvation_deaths;
@@ -1615,6 +1660,12 @@ impl World {
             self.ledger.food += gained;
             self.ledger.food_cap_loss += value as f64 - gained;
         }
+        // V6.1.0: mordidas na biomassa, por contato.
+        observer.end(TickPhase::Feeding);
+        observer.begin(TickPhase::Biomass);
+        self.feed_on_biomass(reproduction_limit);
+        observer.end(TickPhase::Biomass);
+        observer.begin(TickPhase::Feeding);
         self.clamp_organisms_to_physical_bounds();
         observer.end(TickPhase::Feeding);
 
@@ -1631,6 +1682,30 @@ impl World {
             .any(|(particle, (winner, expired))| (winner.is_some() || *expired) && particle.link_count > 0)
         {
             self.colony_dirty = true;
+        }
+        // V6.1.0: fito que morre de velhice deixa biomassa (estoque +
+        // reserva da membrana + coesão, × rendimento). Se ele estava numa
+        // colônia, a biomassa fica presa nela.
+        let biomass_yield = self.biomass_settings.yield_fraction;
+        if biomass_yield > 0.0 {
+            for ((particle, winner), expired) in self.food.iter().zip(winners.iter()).zip(food_expired.iter()) {
+                if !*expired || winner.is_some() {
+                    continue;
+                }
+                let energy = (particle.stock.max(0.0)
+                    + particle.membrane_share.max(0.0)
+                    + particle.cohesion.max(0.0))
+                    * biomass_yield;
+                if energy < BIOMASS_DUST {
+                    continue;
+                }
+                self.biomass_ledger.from_phyto += energy as f64;
+                self.biomass.push(Biomass {
+                    position: particle.position,
+                    energy,
+                    colony: if particle.link_count > 0 { particle.colony } else { 0 },
+                });
+            }
         }
         let mut keep = winners
             .iter()
@@ -1702,6 +1777,14 @@ impl World {
             for link in food.links {
                 write_u32(writer, link)?;
             }
+        }
+        // V6.1.0: biomassa logo depois do fitoplâncton.
+        write_u32(writer, self.biomass.len() as u32)?;
+        for item in &self.biomass {
+            write_f32(writer, item.position.x)?;
+            write_f32(writer, item.position.y)?;
+            write_f32(writer, item.energy)?;
+            write_u32(writer, item.colony)?;
         }
         write_u32(writer, self.organisms.len() as u32)?;
         for organism in &self.organisms {
@@ -1778,6 +1861,10 @@ impl World {
 
     /// Restaura a V19 (56 slots, até a V4) e abre o slot 26 do sensor de
     /// idade, deslocando internos e motores em +1 sem mudar a fiação efetiva.
+    pub fn read_checkpoint_pre_biomass(reader: &mut impl Read) -> io::Result<Self> {
+        Self::read_checkpoint_with_format(reader, CheckpointFormat::PreBiomass)
+    }
+
     pub fn read_checkpoint_pre_burn_motor(reader: &mut impl Read) -> io::Result<Self> {
         Self::read_checkpoint_with_format(reader, CheckpointFormat::PreBurnMotor)
     }
@@ -1888,7 +1975,7 @@ impl World {
             | CheckpointFormat::PrePhytoEnergy
             | CheckpointFormat::PrePhytoColony
             | CheckpointFormat::PrePhytoMembrane
-            | CheckpointFormat::PreBurnMotor
+            | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
             | CheckpointFormat::Current => (
                 read_u64(reader)?,
                 read_u64(reader)?,
@@ -1923,7 +2010,7 @@ impl World {
                 | CheckpointFormat::PrePhytoEnergy
                 | CheckpointFormat::PrePhytoColony
                 | CheckpointFormat::PrePhytoMembrane
-                | CheckpointFormat::PreBurnMotor
+                | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
                 | CheckpointFormat::Current
         ) {
             read_f32(reader)?
@@ -1942,7 +2029,7 @@ impl World {
                 | CheckpointFormat::PrePhytoEnergy
                 | CheckpointFormat::PrePhytoColony
                 | CheckpointFormat::PrePhytoMembrane
-                | CheckpointFormat::PreBurnMotor
+                | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
                 | CheckpointFormat::Current
         ) {
             MapDefinition::read_from(reader)?
@@ -1980,7 +2067,7 @@ impl World {
                             | CheckpointFormat::PrePhytoEnergy
                             | CheckpointFormat::PrePhytoColony
                             | CheckpointFormat::PrePhytoMembrane
-                            | CheckpointFormat::PreBurnMotor
+                            | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
                             | CheckpointFormat::Current
                     ) {
                         1.0
@@ -1990,17 +2077,17 @@ impl World {
                 age_ticks: read_u32(reader)?,
                 ..Phytoplankton::new(Vec2::ZERO, 0)
             });
-            if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony) {
+            if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony) {
                 let particle = food.last_mut().expect("acabou de entrar");
                 particle.stock = read_f32(reader)?;
                 particle.genome = read_u32(reader)?;
             }
-            if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBurnMotor) {
+            if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass) {
                 let particle = food.last_mut().expect("acabou de entrar");
                 particle.membrane_share = read_f32(reader)?;
                 particle.membrane = read_f32(reader)?;
             }
-            if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PrePhytoMembrane) {
+            if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane) {
                 let particle = food.last_mut().expect("acabou de entrar");
                 particle.id = read_u32(reader)?;
                 particle.colony = read_u32(reader)?;
@@ -2009,6 +2096,18 @@ impl World {
                 for link in &mut particle.links {
                     *link = read_u32(reader)?;
                 }
+            }
+        }
+        let mut biomass = Vec::new();
+        if checkpoint_format == CheckpointFormat::Current {
+            let count = read_count(reader, 2_000_000)?;
+            biomass.reserve(count);
+            for _ in 0..count {
+                biomass.push(Biomass {
+                    position: vec2(read_f32(reader)?, read_f32(reader)?),
+                    energy: read_f32(reader)?,
+                    colony: read_u32(reader)?,
+                });
             }
         }
         let organism_count = read_count(reader, 1_000_000)?;
@@ -2028,7 +2127,7 @@ impl World {
                         | CheckpointFormat::PrePhytoEnergy
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
-                        | CheckpointFormat::PreBurnMotor
+                        | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
                         | CheckpointFormat::Current
                 ) {
                     1.0
@@ -2048,7 +2147,7 @@ impl World {
                     | CheckpointFormat::PrePhytoEnergy
                     | CheckpointFormat::PrePhytoColony
                     | CheckpointFormat::PrePhytoMembrane
-                    | CheckpointFormat::PreBurnMotor
+                    | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
                     | CheckpointFormat::Current
             ) {
                 LongevityGene::from_allele(read_u16(reader)?)
@@ -2074,7 +2173,7 @@ impl World {
                     | CheckpointFormat::PrePhytoEnergy
                     | CheckpointFormat::PrePhytoColony
                     | CheckpointFormat::PrePhytoMembrane
-                    | CheckpointFormat::PreBurnMotor
+                    | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
                     | CheckpointFormat::Current
             ) {
                 vec2(read_f32(reader)?, read_f32(reader)?)
@@ -2103,7 +2202,7 @@ impl World {
                         | CheckpointFormat::PrePhytoEnergy
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
-                        | CheckpointFormat::PreBurnMotor
+                        | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -2124,7 +2223,7 @@ impl World {
                         | CheckpointFormat::PrePhytoEnergy
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
-                        | CheckpointFormat::PreBurnMotor
+                        | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -2145,7 +2244,7 @@ impl World {
                         | CheckpointFormat::PrePhytoEnergy
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
-                        | CheckpointFormat::PreBurnMotor
+                        | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -2166,7 +2265,7 @@ impl World {
                         | CheckpointFormat::PrePhytoEnergy
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
-                        | CheckpointFormat::PreBurnMotor
+                        | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -2187,7 +2286,7 @@ impl World {
                         | CheckpointFormat::PrePhytoEnergy
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
-                        | CheckpointFormat::PreBurnMotor
+                        | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
@@ -2206,14 +2305,14 @@ impl World {
                         | CheckpointFormat::PrePhytoEnergy
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
-                        | CheckpointFormat::PreBurnMotor
+                        | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
                         | CheckpointFormat::Current
                 ) {
                     read_f32(reader)?
                 } else {
                     0.0
                 },
-                burn: if checkpoint_format == CheckpointFormat::Current {
+                burn: if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBiomass) {
                     read_f32(reader)?
                 } else {
                     0.0
@@ -2226,7 +2325,7 @@ impl World {
                 Genome::from_legacy_v1_bytes(bits)
             } else if matches!(
                 checkpoint_format,
-                CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy | CheckpointFormat::PreAgeSensor
+                CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy | CheckpointFormat::PreAgeSensor
             ) {
                 let mut bits = [0u8; crate::simulation::genome::GENOME_BYTES];
                 reader.read_exact(&mut bits)?;
@@ -2259,14 +2358,14 @@ impl World {
             };
             // Todo formato anterior à V5.0.0 usa a topologia de 56 slots: o
             // sensor de idade abre o slot 26 e desloca internos e motores.
-            let genome = if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy) {
+            let genome = if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy) {
                 genome
             } else {
                 genome.with_age_sensor_slot()
             };
             // V6.0.4: todo formato anterior abre o slot do contato com membrana
             // e o motor Queimar (internos e motores andam +1).
-            let genome = if checkpoint_format == CheckpointFormat::Current {
+            let genome = if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBiomass) {
                 genome
             } else {
                 genome.with_membrane_slots()
@@ -2328,6 +2427,13 @@ impl World {
             burn_intensity: DEFAULT_BURN_INTENSITY,
             burn_cost: DEFAULT_BURN_COST,
             membrane_adhesion: DEFAULT_MEMBRANE_ADHESION,
+            biomass_ledger: BiomassLedger {
+                opening: biomass.iter().map(|item| item.energy as f64).sum(),
+                ..BiomassLedger::default()
+            },
+            biomass,
+            biomass_settings: BiomassSettings::default(),
+            biomass_grid: BiomassGrid::default(),
             energy_capacity,
             food,
             organisms,
@@ -2377,6 +2483,17 @@ impl World {
         self.burn_intensity = intensity.clamp(0.0, 20.0);
         self.burn_cost = cost.clamp(0.0, 20.0);
         self.membrane_adhesion = adhesion.clamp(0.0, 0.2);
+    }
+
+    /// V6.1.0: controles da biomassa.
+    pub fn set_biomass_settings(&mut self, settings: BiomassSettings) {
+        self.biomass_settings = BiomassSettings {
+            yield_fraction: settings.yield_fraction.clamp(0.0, 1.0),
+            gravity: settings.gravity.clamp(0.0, 200.0),
+            range: settings.range.clamp(20.0, biomass::BIOMASS_MAX_RANGE),
+            bite: settings.bite.clamp(0.0, 5.0),
+            smell: settings.smell.clamp(0.0, 2.0),
+        };
     }
 
     pub fn set_phytoplankton_genetics(&mut self, stock_limit: f32, bit_flip: f32) {
@@ -2477,6 +2594,7 @@ impl World {
                 self.food
                     .iter()
                     .map(|particle| particle.position)
+                    .chain(self.biomass.iter().map(|item| item.position))
                     .chain(self.organisms.iter().map(|organism| organism.position)),
             )
         };
@@ -2792,7 +2910,18 @@ impl World {
                 let before = self.organisms[index].energy;
                 self.organisms[index].energy =
                     (self.organisms[index].energy + gain).min(reproduction_limit);
+                let gained = self.organisms[index].energy - before;
                 self.ledger.prey += self.organisms[index].energy as f64 - before as f64;
+                // V6.1.0: o que não coube no predador vira biomassa (D1).
+                let surplus = (gain - gained).max(0.0) * self.biomass_settings.yield_fraction;
+                if surplus >= BIOMASS_DUST {
+                    self.biomass_ledger.from_surplus += surplus as f64;
+                    self.biomass.push(Biomass {
+                        position: self.organisms[index].position,
+                        energy: surplus,
+                        colony: 0,
+                    });
+                }
             }
         }
         self.ledger.prey_removed += self
@@ -3523,6 +3652,132 @@ impl World {
         self.phyto_scratch = scratch;
     }
 
+    /// V6.1.0: centro de cada colônia pelo rótulo (soma das posições do
+    /// início do tick, já feita para o PF). Lista ordenada por rótulo.
+    fn colony_centers(&self) -> Vec<(u32, Vec2)> {
+        let sums = &self.phyto_scratch.sums;
+        let mut label = vec![u32::MAX; sums.len()];
+        for particle in &self.food {
+            if let Some(entry) = label.get_mut(particle.slot as usize) {
+                *entry = particle.colony;
+            }
+        }
+        let mut centers: Vec<(u32, Vec2)> = label
+            .iter()
+            .zip(sums)
+            .filter(|(label, (_, count))| **label != u32::MAX && *count > 0.0)
+            .map(|(label, (sum, count))| (*label, *sum / *count))
+            .collect();
+        centers.sort_unstable_by_key(|(label, _)| *label);
+        centers.dedup_by_key(|(label, _)| *label);
+        centers
+    }
+
+    /// V6.1.0: etapa 6b. Biomassa presa cuja colônia acabou fica solta;
+    /// cada partícula anda (gravidade + corrente + puxão da colônia) e quem
+    /// encosta se funde.
+    fn move_biomass(&mut self, flow: &FlowField) {
+        if self.biomass.is_empty() {
+            return;
+        }
+        let centers = if self.biomass.iter().any(|item| item.colony != 0) {
+            self.colony_centers()
+        } else {
+            Vec::new()
+        };
+        let center_of = |colony: u32| -> Option<Vec2> {
+            centers
+                .binary_search_by_key(&colony, |(label, _)| *label)
+                .ok()
+                .map(|index| centers[index].1)
+        };
+        for item in &mut self.biomass {
+            if item.colony != 0 && center_of(item.colony).is_none() {
+                item.colony = 0;
+            }
+        }
+        let mut grid = std::mem::take(&mut self.biomass_grid);
+        grid.build(&self.biomass);
+        let map = &self.map;
+        let steps = biomass::displacements(
+            &self.biomass,
+            &grid,
+            &self.biomass_settings,
+            |position| flow.sample_with_map(position, Some(map)),
+            center_of,
+        );
+        let clearance = self.pheromones.wall_clearance();
+        for (item, step) in self.biomass.iter_mut().zip(steps) {
+            let previous = item.position;
+            let radius = item.radius().clamp(FOOD_RADIUS, 4.0 * FOOD_RADIUS);
+            item.position += step;
+            item.position.x = item.position.x.clamp(radius, WORLD_WIDTH - radius);
+            item.position.y = item.position.y.clamp(radius, WORLD_HEIGHT - radius);
+            item.position = map.constrain_to_walls_fast(item.position, previous, radius, clearance);
+        }
+        biomass::merge_touching(&mut self.biomass, &mut grid);
+        self.biomass_grid = grid;
+    }
+
+    /// V6.1.0: cada célula (em ordem) morde a biomassa mais próxima que
+    /// encosta nela: `mordida × 50 × área relativa`, até o teto de energia.
+    fn feed_on_biomass(&mut self, reproduction_limit: f32) {
+        if self.biomass.is_empty() || self.organisms.is_empty() {
+            return;
+        }
+        let bite_per_area = self.biomass_settings.bite * 50.0;
+        if bite_per_area <= 0.0 {
+            return;
+        }
+        let mut grid = std::mem::take(&mut self.biomass_grid);
+        grid.build(&self.biomass);
+        let mut eaten_total = 0.0f64;
+        for organism in &mut self.organisms {
+            let radius = organism.physical_radius();
+            let mut best: Option<(f32, usize)> = None;
+            let biomass = &self.biomass;
+            grid.for_each_near(organism.position, |j| {
+                let item = biomass[j];
+                if item.energy <= 0.0 {
+                    return;
+                }
+                let distance = organism.position.distance(item.position);
+                if distance > radius + item.radius() {
+                    return;
+                }
+                match best {
+                    Some((known, index)) if known < distance || (known == distance && index < j) => {}
+                    _ => best = Some((distance, j)),
+                }
+            });
+            let Some((_, j)) = best else { continue };
+            let ratio = radius / CELL_RADIUS;
+            let room = (reproduction_limit - organism.energy).max(0.0);
+            let take = (bite_per_area * ratio * ratio).min(self.biomass[j].energy).min(room);
+            if take <= 0.0 {
+                continue;
+            }
+            let before = organism.energy;
+            organism.energy += take;
+            let gained = organism.energy as f64 - before as f64;
+            self.biomass[j].energy -= take;
+            self.ledger.biomass += gained;
+            eaten_total += take as f64;
+        }
+        self.biomass_ledger.eaten += eaten_total;
+        let mut dust = 0.0f64;
+        self.biomass.retain(|item| {
+            if item.energy < BIOMASS_DUST {
+                dust += item.energy.max(0.0) as f64;
+                false
+            } else {
+                true
+            }
+        });
+        self.biomass_ledger.dust += dust;
+        self.biomass_grid = grid;
+    }
+
     /// V6.0.4: célula × membrana, depois de as células se moverem.
     ///
     /// - **Barreira e empuxo × coesão:** cada nó com membrana encostado na
@@ -3969,7 +4224,7 @@ fn read_sensors(
 ) -> io::Result<SensorInput> {
     if matches!(
         checkpoint_format,
-        CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy | CheckpointFormat::PreAgeSensor
+        CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy | CheckpointFormat::PreAgeSensor
     ) {
         return Ok(SensorInput {
             vision_left: read_f32(reader)?,
@@ -3998,12 +4253,12 @@ fn read_sensors(
             food_pheromone_intensity: read_f32(reader)?,
             food_pheromone_gradient_x: read_f32(reader)?,
             food_pheromone_gradient_y: read_f32(reader)?,
-            age: if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy) {
+            age: if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy) {
                 read_f32(reader)?
             } else {
                 0.0
             },
-            membrane_contact: if checkpoint_format == CheckpointFormat::Current {
+            membrane_contact: if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreBiomass) {
                 read_f32(reader)?
             } else {
                 0.0
@@ -5518,6 +5773,91 @@ mod tests {
         let mut idle = cell_against_membrane(0.0);
         idle.apply_membrane_contacts();
         assert_eq!(idle.food[0].membrane, 200.0, "sem o motor, só encosta");
+    }
+
+    fn biomass_tick(world: &mut World) {
+        let flow = FlowField::new(5).with_intensity(0.0);
+        world.tick(&flow, 0.0, 0.0, 600, FOOD_ENERGY, DEFAULT_MENTAL_ENERGY_COST, MAX_ENERGY, 5_000.0);
+    }
+
+    #[test]
+    fn old_cell_leaves_biomass_and_starved_cell_leaves_nothing() {
+        let mut world = World::new(91, 2);
+        world.food.clear();
+        world.organisms[0].energy = 800.0;
+        world.organisms[0].age_ticks = world.organisms[0].maximum_age_ticks();
+        world.organisms[1].energy = -1.0;
+        biomass_tick(&mut world);
+        assert!(world.organisms.is_empty());
+        let total: f32 = world.biomass.iter().map(|item| item.energy).sum();
+        let died_with = world.ledger.death_age as f32;
+        assert!(died_with > 0.0);
+        assert!((total - died_with * 0.7).abs() < 0.01, "70% da energia de quem morreu de velhice");
+        assert!((world.biomass_ledger.from_cells as f32 - total).abs() < 0.01);
+    }
+
+    #[test]
+    fn expired_phyto_in_a_colony_leaves_trapped_biomass() {
+        let mut world = World::new(92, 0);
+        let mut a = Phytoplankton::new(vec2(600.0, 600.0), 0);
+        a.id = 1;
+        a.colony = 9;
+        a.stock = 40.0;
+        a.membrane_share = 6.0;
+        a.cohesion = 4.0;
+        a.age_ticks = u32::MAX - 1;
+        a.add_link(2);
+        let mut b = Phytoplankton::new(vec2(636.0, 600.0), 0);
+        b.id = 2;
+        b.colony = 9;
+        b.add_link(1);
+        world.food = vec![a, b];
+        world.next_phyto_id = 3;
+        biomass_tick(&mut world);
+        let trapped: Vec<_> = world.biomass.iter().filter(|item| item.colony != 0).collect();
+        assert_eq!(world.biomass.len(), 1);
+        assert_eq!(trapped.len(), 1, "fica presa na colônia");
+        assert!((world.biomass[0].energy - 50.0 * 0.7).abs() < 1.0);
+    }
+
+    #[test]
+    fn cell_eats_biomass_by_contact_up_to_the_cap() {
+        let mut world = World::new(93, 1);
+        world.food.clear();
+        let position = world.organisms[0].position;
+        world.organisms[0].energy = 4_990.0;
+        world.biomass = vec![Biomass { position: position + vec2(10.0, 0.0), energy: 500.0, colony: 0 }];
+        world.feed_on_biomass(5_000.0);
+        assert!((world.organisms[0].energy - 5_000.0).abs() < 0.01, "só até o teto");
+        assert!((world.biomass[0].energy - 490.0).abs() < 0.01);
+        assert!((world.ledger.biomass - 10.0).abs() < 0.01);
+        world.organisms[0].energy = 1_000.0;
+        let far = Biomass { position: position + vec2(400.0, 0.0), energy: 500.0, colony: 0 };
+        world.biomass = vec![far];
+        world.feed_on_biomass(5_000.0);
+        assert_eq!(world.biomass[0].energy, 500.0, "sem encostar não come");
+    }
+
+    #[test]
+    fn biomass_survives_a_checkpoint_round_trip_and_ledgers_close() {
+        let mut world = World::new(94, 0);
+        world.biomass = vec![
+            Biomass { position: vec2(300.0, 300.0), energy: 120.0, colony: 0 },
+            Biomass { position: vec2(900.0, 300.0), energy: 35.0, colony: 4 },
+        ];
+        let mut bytes = Vec::new();
+        world.write_checkpoint(&mut bytes).unwrap();
+        let restored = World::read_checkpoint(&mut bytes.as_slice()).unwrap();
+        assert_eq!(restored.biomass, world.biomass);
+        assert!((restored.biomass_ledger.opening - 155.0).abs() < 1e-6);
+        let mut running = World::new(95, 20);
+        for _ in 0..300 {
+            biomass_tick(&mut running);
+        }
+        let stored: f64 = running.biomass.iter().map(|item| item.energy as f64).sum();
+        assert!((running.biomass_ledger.balance() - stored).abs() < 0.05 * (1.0 + stored));
+        let cells: f64 = running.organisms.iter().map(|organism| organism.energy as f64).sum();
+        assert!((running.ledger.balance() - cells).abs() < 0.05 * (1.0 + cells));
     }
 
     #[test]

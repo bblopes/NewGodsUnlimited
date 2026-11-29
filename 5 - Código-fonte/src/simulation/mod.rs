@@ -1,3 +1,4 @@
+pub mod biomass;
 pub mod brain;
 pub mod genome;
 pub mod pheromone;

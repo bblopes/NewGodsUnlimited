@@ -1,0 +1,368 @@
+//! V6.1.0: biomassa.
+//!
+//! Matéria inerte que guarda a energia de quem morreu: não se reproduz, não
+//! envelhece e não some sozinha. As partículas se atraem com gravidade de
+//! curto alcance, se fundem quando encostam (flocos → bolota) e são comidas
+//! por contato. A biomassa que nasce de um fito dentro de uma colônia fica
+//! presa a ela (anda junto, puxada para o centro) até a colônia acabar.
+//!
+//! Tudo aqui é determinístico: o movimento de cada partícula só lê o retrato
+//! anterior (pode ser paralelo) e a fusão é sequencial, em ordem de índice.
+
+use macroquad::prelude::*;
+
+use crate::config::{WORLD_HEIGHT, WORLD_WIDTH};
+use crate::simulation::parallel::map_indices;
+
+/// Raio de um fito e energia de referência (fixa: o tamanho de uma bolota
+/// não muda quando alguém mexe em outro controle).
+const REFERENCE_RADIUS: f32 = 5.0;
+const REFERENCE_ENERGY: f32 = 50.0;
+/// Biomassa com menos que isto é removida (o resto vira "pó" no livro-caixa).
+pub const BIOMASS_DUST: f32 = 0.5;
+/// Teto do alcance da gravidade; é também o tamanho da casa da grade.
+pub const BIOMASS_MAX_RANGE: f32 = 300.0;
+const SOFTENING_SQUARED: f32 = 100.0;
+const MAX_SPEED: f32 = 1.5;
+/// Acoplamento com a corrente de uma partícula do tamanho de um fito.
+const FLOW_COUPLING: f32 = 0.42;
+/// Casa com mais partículas que isto é vista de longe como um ponto só.
+const CELL_AGGREGATE_LIMIT: usize = 64;
+/// Força com que a biomassa presa é puxada para o centro da colônia.
+const COLONY_PULL: f32 = 0.02;
+
+pub const DEFAULT_BIOMASS_YIELD: f32 = 0.7;
+pub const DEFAULT_BIOMASS_GRAVITY: f32 = 20.0;
+pub const DEFAULT_BIOMASS_RANGE: f32 = 150.0;
+pub const DEFAULT_BIOMASS_BITE: f32 = 0.25;
+pub const DEFAULT_BIOMASS_SMELL: f32 = 0.1;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Biomass {
+    pub position: Vec2,
+    pub energy: f32,
+    /// Colônia onde está presa (0 = solta).
+    pub colony: u32,
+}
+
+impl Biomass {
+    #[inline]
+    pub fn radius(&self) -> f32 {
+        radius_for_energy(self.energy)
+    }
+}
+
+#[inline]
+pub fn radius_for_energy(energy: f32) -> f32 {
+    REFERENCE_RADIUS * (energy.max(0.0) / REFERENCE_ENERGY).sqrt()
+}
+
+/// Controles da biomassa (aba Biologia). Não vão no checkpoint: a interface
+/// guarda e reaplica, como os outros controles do ambiente.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BiomassSettings {
+    /// Fração da energia de quem morre que vira biomassa.
+    pub yield_fraction: f32,
+    /// Força da gravidade (0 = desligada).
+    pub gravity: f32,
+    /// Alcance da gravidade de uma partícula pequena.
+    pub range: f32,
+    /// Mordida por tick, em frações de um fito (50), × área da célula.
+    pub bite: f32,
+    /// PF emitido por unidade de energia, relativo a um fito.
+    pub smell: f32,
+}
+
+impl Default for BiomassSettings {
+    fn default() -> Self {
+        Self {
+            yield_fraction: DEFAULT_BIOMASS_YIELD,
+            gravity: DEFAULT_BIOMASS_GRAVITY,
+            range: DEFAULT_BIOMASS_RANGE,
+            bite: DEFAULT_BIOMASS_BITE,
+            smell: DEFAULT_BIOMASS_SMELL,
+        }
+    }
+}
+
+/// Livro-caixa da biomassa (só conta; nunca muda a simulação).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BiomassLedger {
+    /// Biomassa que já existia ao carregar.
+    pub opening: f64,
+    pub from_phyto: f64,
+    pub from_cells: f64,
+    /// Excedente da fagocitose (predador no teto).
+    pub from_surplus: f64,
+    /// Comida pelas células (entra no livro-caixa delas).
+    pub eaten: f64,
+    /// Restos menores que o mínimo, removidos.
+    pub dust: f64,
+}
+
+impl BiomassLedger {
+    /// Energia que deveria estar na biomassa agora, pelas contas.
+    pub fn balance(&self) -> f64 {
+        self.opening + self.from_phyto + self.from_cells + self.from_surplus - self.eaten - self.dust
+    }
+}
+
+/// Grade plana de casas do tamanho do alcance máximo.
+#[derive(Clone, Default)]
+pub struct BiomassGrid {
+    cols: i32,
+    rows: i32,
+    head: Vec<u32>,
+    next: Vec<u32>,
+    /// Por casa: quantidade, energia e soma ponderada das posições.
+    count: Vec<u32>,
+    mass: Vec<f32>,
+    weighted: Vec<Vec2>,
+}
+
+impl BiomassGrid {
+    pub fn build(&mut self, items: &[Biomass]) {
+        self.cols = (WORLD_WIDTH / BIOMASS_MAX_RANGE).ceil() as i32 + 1;
+        self.rows = (WORLD_HEIGHT / BIOMASS_MAX_RANGE).ceil() as i32 + 1;
+        let cells = (self.cols * self.rows) as usize;
+        self.head.clear();
+        self.head.resize(cells, u32::MAX);
+        self.count.clear();
+        self.count.resize(cells, 0);
+        self.mass.clear();
+        self.mass.resize(cells, 0.0);
+        self.weighted.clear();
+        self.weighted.resize(cells, Vec2::ZERO);
+        self.next.clear();
+        for (index, item) in items.iter().enumerate() {
+            let cell = self.cell_index(item.position);
+            self.next.push(self.head[cell]);
+            self.head[cell] = index as u32;
+            self.count[cell] += 1;
+            self.mass[cell] += item.energy;
+            self.weighted[cell] += item.position * item.energy;
+        }
+    }
+
+    #[inline]
+    fn cell_xy(&self, position: Vec2) -> (i32, i32) {
+        (
+            ((position.x / BIOMASS_MAX_RANGE).floor() as i32).clamp(0, self.cols - 1),
+            ((position.y / BIOMASS_MAX_RANGE).floor() as i32).clamp(0, self.rows - 1),
+        )
+    }
+
+    #[inline]
+    fn cell_index(&self, position: Vec2) -> usize {
+        let (x, y) = self.cell_xy(position);
+        (y * self.cols + x) as usize
+    }
+
+    /// Visita as 3×3 casas em volta: `cell(index_da_casa, é_a_própria)`.
+    fn for_each_cell_near(&self, position: Vec2, mut visit: impl FnMut(usize, bool)) {
+        if self.head.is_empty() {
+            return;
+        }
+        let (cx, cy) = self.cell_xy(position);
+        for y in (cy - 1).max(0)..=(cy + 1).min(self.rows - 1) {
+            for x in (cx - 1).max(0)..=(cx + 1).min(self.cols - 1) {
+                visit((y * self.cols + x) as usize, x == cx && y == cy);
+            }
+        }
+    }
+
+    /// Índices de todas as partículas nas 3×3 casas em volta.
+    pub fn for_each_near(&self, position: Vec2, mut visit: impl FnMut(usize)) {
+        self.for_each_cell_near(position, |cell, _| {
+            let mut index = self.head[cell];
+            while index != u32::MAX {
+                visit(index as usize);
+                index = self.next[index as usize];
+            }
+        });
+    }
+}
+
+/// Velocidade da gravidade de `i` (lê só o retrato montado na grade).
+fn gravity_velocity(items: &[Biomass], grid: &BiomassGrid, i: usize, settings: &BiomassSettings) -> Vec2 {
+    if settings.gravity <= 0.0 {
+        return Vec2::ZERO;
+    }
+    let me = items[i];
+    let range = (settings.range.max(1.0) + 2.0 * me.radius()).min(BIOMASS_MAX_RANGE);
+    let range_squared = range * range;
+    let mut velocity = Vec2::ZERO;
+    let mut pull = |delta: Vec2, mass: f32| {
+        let distance_squared = delta.length_squared();
+        if distance_squared >= range_squared || distance_squared < 1e-8 {
+            return;
+        }
+        let fade = 1.0 - distance_squared / range_squared;
+        let strength = settings.gravity * mass * fade * fade / (distance_squared + SOFTENING_SQUARED);
+        velocity += delta / distance_squared.sqrt() * strength;
+    };
+    grid.for_each_cell_near(me.position, |cell, own| {
+        if !own && grid.count[cell] as usize > CELL_AGGREGATE_LIMIT {
+            let mass = grid.mass[cell];
+            if mass > 0.0 {
+                pull(grid.weighted[cell] / mass - me.position, mass);
+            }
+            return;
+        }
+        let mut index = grid.head[cell];
+        while index != u32::MAX {
+            let j = index as usize;
+            if j != i {
+                // A biomassa presa só sente a da mesma colônia; a solta só a solta.
+                let other = items[j];
+                if other.colony == me.colony {
+                    pull(other.position - me.position, other.energy);
+                }
+            }
+            index = grid.next[j];
+        }
+    });
+    let speed = velocity.length();
+    if speed > MAX_SPEED {
+        velocity * (MAX_SPEED / speed)
+    } else {
+        velocity
+    }
+}
+
+/// Deslocamento de cada partícula neste tick: gravidade + corrente (que
+/// arrasta menos as grandes) + puxão para o centro da colônia, se presa.
+/// `flow(posição)` devolve a corrente; `colony_center(colônia)` o centro.
+pub fn displacements(
+    items: &[Biomass],
+    grid: &BiomassGrid,
+    settings: &BiomassSettings,
+    flow: impl Fn(Vec2) -> Vec2 + Sync + Send,
+    colony_center: impl Fn(u32) -> Option<Vec2> + Sync + Send,
+) -> Vec<Vec2> {
+    map_indices(items.len(), 1_024, 256, |i| {
+        let item = items[i];
+        let coupling = (FLOW_COUPLING / (item.energy.max(1.0) / REFERENCE_ENERGY).sqrt()).min(FLOW_COUPLING);
+        let mut step = flow(item.position) * coupling + gravity_velocity(items, grid, i, settings);
+        if item.colony != 0 {
+            if let Some(center) = colony_center(item.colony) {
+                step += (center - item.position) * COLONY_PULL;
+            }
+        }
+        step
+    })
+}
+
+/// Funde quem encosta (mesma colônia, ou ambas soltas), em ordem de índice.
+/// Conserva energia e centro de massa. Devolve quantas fusões houve.
+pub fn merge_touching(items: &mut Vec<Biomass>, grid: &mut BiomassGrid) -> usize {
+    if items.len() < 2 {
+        return 0;
+    }
+    grid.build(items);
+    let mut alive = vec![true; items.len()];
+    let mut merges = 0;
+    for i in 0..items.len() {
+        if !alive[i] {
+            continue;
+        }
+        let mut absorbed: Vec<usize> = Vec::new();
+        let me = items[i];
+        grid.for_each_near(me.position, |j| {
+            if j <= i || !alive[j] {
+                return;
+            }
+            let other = items[j];
+            if other.colony != me.colony {
+                return;
+            }
+            let touch = me.radius() + other.radius();
+            if me.position.distance_squared(other.position) <= touch * touch {
+                absorbed.push(j);
+            }
+        });
+        if absorbed.is_empty() {
+            continue;
+        }
+        absorbed.sort_unstable();
+        let mut energy = items[i].energy;
+        let mut weighted = items[i].position * items[i].energy;
+        for &j in &absorbed {
+            energy += items[j].energy;
+            weighted += items[j].position * items[j].energy;
+            alive[j] = false;
+            merges += 1;
+        }
+        if energy > 0.0 {
+            items[i].position = weighted / energy;
+        }
+        items[i].energy = energy;
+    }
+    if merges > 0 {
+        let mut keep = alive.into_iter();
+        items.retain(|_| keep.next().unwrap_or(false));
+    }
+    merges
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bit(x: f32, y: f32, energy: f32) -> Biomass {
+        Biomass { position: vec2(x, y), energy, colony: 0 }
+    }
+
+    #[test]
+    fn radius_grows_with_area() {
+        assert!((radius_for_energy(50.0) - 5.0).abs() < 1e-4);
+        assert!((radius_for_energy(200.0) - 10.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn touching_bits_merge_keeping_energy_and_centre_of_mass() {
+        let mut items = vec![bit(100.0, 100.0, 50.0), bit(106.0, 100.0, 150.0), bit(900.0, 900.0, 10.0)];
+        let mut grid = BiomassGrid::default();
+        assert_eq!(merge_touching(&mut items, &mut grid), 1);
+        assert_eq!(items.len(), 2);
+        assert!((items[0].energy - 200.0).abs() < 1e-4);
+        assert!((items[0].position.x - 104.5).abs() < 1e-3);
+    }
+
+    #[test]
+    fn trapped_and_free_do_not_merge() {
+        let mut items = vec![bit(100.0, 100.0, 50.0), Biomass { colony: 7, ..bit(103.0, 100.0, 50.0) }];
+        let mut grid = BiomassGrid::default();
+        assert_eq!(merge_touching(&mut items, &mut grid), 0);
+    }
+
+    #[test]
+    fn gravity_pulls_together_and_zero_gravity_stays_still() {
+        let items = vec![bit(100.0, 100.0, 35.0), bit(160.0, 100.0, 35.0)];
+        let mut grid = BiomassGrid::default();
+        grid.build(&items);
+        let settings = BiomassSettings::default();
+        let steps = displacements(&items, &grid, &settings, |_| Vec2::ZERO, |_| None);
+        assert!(steps[0].x > 0.0 && steps[1].x < 0.0, "se atraem");
+        let still = BiomassSettings { gravity: 0.0, ..settings };
+        let steps = displacements(&items, &grid, &still, |_| Vec2::ZERO, |_| None);
+        assert_eq!(steps, vec![Vec2::ZERO, Vec2::ZERO]);
+    }
+
+    #[test]
+    fn trapped_biomass_is_pulled_to_its_colony() {
+        let items = vec![Biomass { colony: 3, ..bit(100.0, 100.0, 35.0) }];
+        let mut grid = BiomassGrid::default();
+        grid.build(&items);
+        let steps = displacements(&items, &grid, &BiomassSettings::default(), |_| Vec2::ZERO, |c| {
+            (c == 3).then_some(vec2(200.0, 100.0))
+        });
+        assert!(steps[0].x > 0.0);
+    }
+
+    #[test]
+    fn ledger_balance() {
+        let ledger = BiomassLedger { opening: 10.0, from_phyto: 5.0, from_cells: 3.0, from_surplus: 2.0, eaten: 4.0, dust: 1.0 };
+        assert!((ledger.balance() - 15.0).abs() < 1e-9);
+    }
+}
