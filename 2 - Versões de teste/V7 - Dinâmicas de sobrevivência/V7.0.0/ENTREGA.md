@@ -17,10 +17,19 @@
 - **O que muda para você:** nada na simulação. As medidas começam do zero quando uma run é carregada; para a linha de base, carregue uma run antiga e grave por um tempo.
 
 ## Medição
-MEDICAO_PENDENTE
+Velocidade e estado (CI, mesma máquina, V6.1.0 × V7.0.0, mediana de 5 rodadas alternadas):
+
+| Caso | V6.1.0 (ticks/s) | V7.0.0 (ticks/s) | Ganho | Faixa | Estado igual | Comportamento igual |
+|---|---:|---:|---:|---|---|---|
+| realista-100 | 5939 | 5062 | 0,83× | 0,79–1,07× | sim | sim |
+| estresse-300 | 935 | 940 | 0,99× | 0,95–1,31× | sim | sim |
+| sessao-100 | 527 | 509 | 0,97× | 0,58–0,97× | sim | sim |
+| sessao-200 | 497 | 484 | 0,97× | 0,96–0,99× | sim | sim |
+
+**Resultado honesto:** a simulação é idêntica à da V6.1.0 (mesmo hash em todos os casos). Contar os motores custa ~3% na sessão. O 0,83× do caso realista está dentro da variação da máquina (a faixa vai até 1,07×). A V7.0.0 já inclui a biomassa da V6.1.0.
 
 ## Como testar
-1. Abra o `.exe`, carregue uma run da V6 e deixe rodar alguns milhares de ticks.
+1. Abra o `.exe`, carregue uma run da V6 (ou deixe a run padrão rodar) e deixe rodar alguns milhares de ticks.
 2. Telemetria: o cartão "Comportamento dos motores" mostra o tempo ligado, a ativação e a precisão de cada motor.
 3. Grave uma sessão: o `RESUMO.md` traz a tabela "Comportamento".
 
