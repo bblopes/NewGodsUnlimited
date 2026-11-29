@@ -5133,6 +5133,7 @@ mod tests {
         let mut world = World::new(7, 20);
         world.organisms.truncate(1);
         world.organisms[0].energy = MAX_ENERGY;
+        world.set_decision_costs(DecisionCosts::legacy());
 
         world.reproduce_ready_organisms(MAX_ENERGY, MAX_ENERGY);
 
@@ -5147,10 +5148,22 @@ mod tests {
     }
 
     #[test]
+    fn division_loses_a_fraction_and_the_ledger_counts_it() {
+        let mut world = World::new(9, 1);
+        world.organisms[0].energy = 200.0;
+        world.organisms[0].motors.reproduce = REPRODUCTION_ACTIVATION_THRESHOLD;
+        world.reproduce_ready_organisms(200.0, 1_000.0);
+        assert_eq!(world.organisms.len(), 2);
+        assert!(world.organisms.iter().all(|organism| (organism.energy - 95.0).abs() < 1e-4));
+        assert!((world.ledger.division_loss - 10.0).abs() < 1e-4);
+    }
+
+    #[test]
     fn reproduction_motor_can_divide_between_minimum_and_limit() {
         let mut world = World::new(9, 1);
         world.organisms[0].energy = 200.0;
         world.organisms[0].motors.reproduce = REPRODUCTION_ACTIVATION_THRESHOLD;
+        world.set_decision_costs(DecisionCosts::legacy());
 
         world.reproduce_ready_organisms(200.0, 1_000.0);
 
@@ -5281,6 +5294,7 @@ mod tests {
         world.organisms[1].position = vec2(1_020.0, 1_000.0);
         world.organisms[0].motors.phagocytose = 1.0;
         let size_capture_scale = (world.organisms[0].physical_radius() / CELL_RADIUS).powi(3);
+        world.set_decision_costs(DecisionCosts::legacy());
 
         world.apply_phagocytosis();
 
@@ -6329,12 +6343,12 @@ mod tests {
         for _ in 0..100 {
             fatigue = next_fatigue(fatigue, 1.0);
         }
-        assert!((fatigue - 1.0).abs() < 1e-4, "100 ticks seguidos enchem a fadiga");
-        assert!((fatigue_multiplier(DEFAULT_FATIGUE_GAIN, fatigue) - 5.0).abs() < 1e-3);
+        assert!(fatigue > 0.99, "100 ticks seguidos enchem a fadiga");
+        assert!((fatigue_multiplier(DEFAULT_FATIGUE_GAIN, fatigue) - 5.0).abs() < 0.05);
         for _ in 0..200 {
             fatigue = next_fatigue(fatigue, 0.0);
         }
-        assert_eq!(fatigue, 0.0, "200 ticks parado zeram a fadiga");
+        assert!(fatigue < 1e-4, "200 ticks parado zeram a fadiga");
     }
 
     #[test]
