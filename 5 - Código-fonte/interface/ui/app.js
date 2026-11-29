@@ -166,6 +166,9 @@ setInterval(() => {
 }, 500);
 
 /* ------------------------------ Barra superior ------------------------------ */
+function cellsText() { return F?.warmup_phyto ? `${fmt(F.warmup_cells)} aguardando` : fmt(F?.population); }
+function warmText() { return F?.warmup_phyto ? `${fmt(F.food_count)} / ${fmt(F.warmup_phyto)} fitos` : 'concluído'; }
+let lastWarm = null;
 function renderTop() {
   const top = $('#top');
   const brand = `<div class="brand"><div class="logo"></div>New Gods Unlimited <span class="pill">V${INFO.version}</span></div>`;
@@ -176,7 +179,8 @@ function renderTop() {
     <div class="runinfo">
       <div class="kv"><small>Run</small><b class="mono" data-live="run">#${String(F?.run_id ?? '').slice(-7)}</b></div>
       <div class="kv"><small>Tick</small><b class="mono" data-live="tick">${fmt(F?.tick)}</b></div>
-      <div class="kv"><small>Células</small><b class="mono" data-live="cells">${fmt(F?.population)}</b></div>
+      <div class="kv"><small>Células</small><b class="mono" data-live="cells">${cellsText()}</b></div>
+      ${F?.warmup_phyto ? `<div class="kv" title="As células entram quando o fito chegar na meta; enquanto isso a simulação roda na velocidade máxima"><small>Pré-aquecimento</small><b class="mono" data-live="warm">${warmText()}</b></div>` : ''}
       <div class="kv"><small>Fitoplâncton</small><b class="mono" data-live="food">${fmt(F?.food_count)}</b></div>
       <div class="kv"><small>Ticks/s</small><b class="mono" data-live="tps">${fmt(F?.tps)}</b></div>
     </div>
@@ -237,7 +241,9 @@ function tabSessao() {
       <div class="hint">Estes valores só valem quando a sessão é reiniciada.</div>
       <div class="field ${isDirty('init.seed') ? 'dirty' : ''}" data-row="init.seed"><div class="field-top"><label>Seed</label></div>
         <div class="row"><input class="txt mono" type="text" data-f="init.seed" value="${esc(S.init.seed)}"><button class="btn sm" data-act="newSeed">${ic('shuffle')}Nova</button></div></div>
-      ${slider('init.cells', 'Células iniciais', 1, 400, 1)}
+      ${slider('init.cells', 'Células iniciais', 1, 3000, 1)}
+      ${toggle('init.warmup', 'Pré-aquecimento', 'A run começa só com fito, em velocidade máxima; as células entram quando houver fito suficiente')}
+      ${S.init.warmup !== false ? slider('init.warmup_phyto', 'Fitos para as células entrarem', 200, 20000, 100, 'fitos', '<span>no mapa padrão, 3000 fitos levam uns 6 mil ticks</span>') : ''}
       <div class="field"><div class="field-top"><label>População inicial</label><span class="unit" style="margin-left:auto">${ic('eye')} abre o indivíduo</span></div>
         <div class="hint">As células iniciais são cópias deste indivíduo, cada uma com uma rodada de mutação.</div>
         <div class="field-top" style="margin-top:6px"><label>Embutidos</label></div>
@@ -960,7 +966,7 @@ document.addEventListener('input', e => {
     else if (t.type === 'text') v = t.value;
     else { v = parseFloat(t.value); if (isNaN(v)) return; v = v / (parseFloat(t.dataset.scale) || 1); }
     if (path === 'keepAwake') { S.keepAwake = v; send({ type: 'keep_awake', value: v }); return; }
-    if (['init.cells', 'env.lifetime'].includes(path)) v = Math.round(v);
+    if (['init.cells', 'init.warmup_phyto', 'env.lifetime'].includes(path)) v = Math.round(v);
     setF(path, v);
     document.querySelectorAll(`[data-f="${path}"]`).forEach(o => { if (o !== t) { if (o.type === 'checkbox') o.checked = t.checked; else o.value = t.value; } });
     document.querySelectorAll(`[data-row="${path}"]`).forEach(r => r.classList.toggle('dirty', isDirty(path)));
@@ -1275,7 +1281,9 @@ function updateLive() {
   if (!F) return;
   spotUpdate();
   const set = (k, v) => document.querySelectorAll(`[data-live="${k}"]`).forEach(el => { if (el.textContent !== v) el.textContent = v; });
-  set('tick', fmt(F.tick)); set('cells', fmt(F.population)); set('tps', fmt(F.tps)); set('food', fmt(F.food_count)); set('cap', fmt(F.capacity_tps) + ' ticks/s'); set('threads', `em uso: ${fmt(F.threads ?? 1)} de ${fmt(F.max_threads ?? 1)}`);
+  const warmNow = !!F.warmup_phyto; if (lastWarm !== null && warmNow !== lastWarm) renderTop(); lastWarm = warmNow;
+  set('warm', warmText());
+  set('tick', fmt(F.tick)); set('cells', cellsText()); set('tps', fmt(F.tps)); set('food', fmt(F.food_count)); set('cap', fmt(F.capacity_tps) + ' ticks/s'); set('threads', `em uso: ${fmt(F.threads ?? 1)} de ${fmt(F.max_threads ?? 1)}`);
   set('fps', fps + ' FPS'); set('pubhz', `pub. ${fmt(F.publish_hz)} Hz`); set('pub', `${fmt(F.publish_hz)} Hz`);
   if (F.rec_mode) set('rec', mmss(F.rec_seconds));
   set('run', '#' + String(F.run_id).slice(-7)); set('conflicts', `${fmt(F.crowding_pairs)} pares em conflito`);
