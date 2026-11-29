@@ -24,7 +24,7 @@ on:
         description: 'Rodadas alternadas por caso'
         default: '5'
   push:
-    branches: ['v3-**', 'v4-**', 'v5-**', 'v6-**']
+    branches: ['v3-**', 'v4-**', 'v5-**', 'v6-**', 'v7-**', 'v8-**']
     paths: ['5 - Código-fonte/src/**', '5 - Código-fonte/Cargo.*', '.github/workflows/medir-desempenho.yml']
 
 jobs:

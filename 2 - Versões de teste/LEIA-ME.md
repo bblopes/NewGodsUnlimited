@@ -12,6 +12,7 @@ grande mudança dela:
 | `V4 - Paralelismo/` | V4.x | **paralelismo**: partes pesadas do tick divididas entre os núcleos, com o mesmo resultado |
 | `V5 - Funções novas/` | V5.x | **funções novas**: mecânicas novas da simulação e da interface, em paralelo à V4 |
 | `V7 - Dinâmicas de sobrevivência/` | V7.x | **dinâmicas de sobrevivência**: decisões caras (ligar um motor custa, com ou sem alvo), fadiga, custo dos sensores; começa pelas medidas de comportamento |
+| `V8 - Protocolos de pressão/` | V8.x | **protocolos de pressão**: o programa aplica pressões sozinho na sessão (secas pelo sol em ciclos de estabilidade) e mostra estatísticas ao vivo; passo antes do Laboratório |
 | `V6 - Fitoplâncton e biomassa/` | V6.x | **fitoplâncton e biomassa**: fito com energia e genoma, colônias com membrana, biomassa; começa pelo livro-caixa de energia |
 
 ```text
