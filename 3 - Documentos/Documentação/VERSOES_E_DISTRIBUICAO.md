@@ -30,6 +30,7 @@ título das Releases do GitHub:
 | V4 | **Paralelismo** | continuação da otimização: usar os núcleos do processador nas partes pesadas do tick, com o mesmo resultado |
 | V5 | **Funções novas** | mecânicas novas: sensor de idade e Baseline, gravador, Behavior Spotter, abas Física e Mapa, sol contínuo, presets, correntes novas; encerrada na V5.1.3 |
 | V6 | **Fitoplâncton e biomassa** | fito com energia e genoma, colônias com membrana, perfuração e biomassa; começa pelo livro-caixa de energia (V6.0.0); ver `Propostas/PROPOSTA_V6_FITOPLANCTON_E_BIOMASSA.md` |
+| V7 | **Dinâmicas de sobrevivência** | decisões caras: ligar Queimar, Fagocitar e outros motores custa com ou sem alvo, fadiga, custo dos sensores lidos; começa pelas medidas de comportamento (V7.0.0); ver `Propostas/PROPOSTA_V7_DECISOES_CARAS.md` |
 
 Uma nova versão maior (V3…) ganha o título da mudança grande que ela traz.
 

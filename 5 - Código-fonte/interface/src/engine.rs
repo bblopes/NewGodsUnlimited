@@ -28,7 +28,7 @@ use new_gods_unlimited::simulation::genome::{
 };
 use new_gods_unlimited::simulation::pheromone::{PheromoneDisplay, FIELD_HEIGHT, FIELD_WIDTH};
 use new_gods_unlimited::simulation::world::{
-    AntiCrammingConfig, EnergyLedger, Phytoplankton, SunSettings, World, CELL_RADIUS,
+    AntiCrammingConfig, EnergyLedger, Phytoplankton, BEHAVIOR_MOTOR_COUNT, SunSettings, World, CELL_RADIUS,
     DEFAULT_MENTAL_ENERGY_COST, DEFAULT_PHYTOPLANKTON_BIT_FLIP, DEFAULT_PHYTOPLANKTON_GENERATION,
     DEFAULT_PHYTOPLANKTON_REPRODUCTION_PER_TICK, DEFAULT_PHYTOPLANKTON_STOCK_LIMIT, FOOD_ENERGY,
     MAX_PHYTOPLANKTON_GENERATION, PHYTOPLANKTON_RATE_TO_GENERATION, DEFAULT_MEMBRANE_DECAY,
@@ -720,6 +720,14 @@ pub struct Sample {
     /// V6.0.3: grossura da membrana (média por fito e maior), em pontos.
     pub membrane_mean: f32,
     pub membrane_max: f32,
+    /// V7.0.0: medidas de comportamento, acumuladas desde a carga da run.
+    /// Motores na ordem de `BEHAVIOR_MOTORS` (nado, reproduzir, fagocitar,
+    /// PG, P1, P2, P3, doar, queimar).
+    pub beh_cell_ticks: f64,
+    pub beh_active: [f64; BEHAVIOR_MOTOR_COUNT],
+    pub beh_activation: [f64; BEHAVIOR_MOTOR_COUNT],
+    pub beh_effective: [f64; BEHAVIOR_MOTOR_COUNT],
+    pub beh_sensors_read: f64,
 }
 
 impl Sample {
@@ -2703,6 +2711,11 @@ fn capture_sample(world: &World) -> Sample {
         phyto_colony_mean: colonies.2,
         membrane_mean: membrane.0,
         membrane_max: membrane.1,
+        beh_cell_ticks: world.behavior.cell_ticks,
+        beh_active: world.behavior.active,
+        beh_activation: world.behavior.activation,
+        beh_effective: world.behavior.effective,
+        beh_sensors_read: world.behavior.sensors_read,
     }
 }
 

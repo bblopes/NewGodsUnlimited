@@ -349,6 +349,7 @@ impl Gravacao {
         }
         if let (Some(primeira), Some(ultima)) = (&self.primeira_amostra, &self.ultima_amostra) {
             md.push_str(&livro_caixa_md(primeira, ultima));
+            md.push_str(&comportamento_md(primeira, ultima));
         }
         md.push_str("\n\n## Linha do tempo (ecossistema e marcas)\n\n");
         for item in &self.linha_do_tempo {
@@ -445,6 +446,58 @@ pub fn livro_caixa_md(primeira: &Value, ultima: &Value) -> String {
     md.push_str(&format!(
         "- **Fechamento:** diferença entre as contas e a energia real = {:.2} (precisa ficar perto de zero)\n",
         num(ultima, "ledger_error")
+    ));
+    md
+}
+
+/// V7.0.0: seção "Comportamento" do RESUMO.md. Para cada motor: em quanto do
+/// tempo ele fica ligado, a ativação média e, nos motores que têm alvo, a
+/// precisão (quanto da ativação aconteceu com alvo).
+pub fn comportamento_md(primeira: &Value, ultima: &Value) -> String {
+    const NOMES: [&str; 9] = [
+        "nado", "reproduzir", "fagocitar", "emitir PG", "emitir P1", "emitir P2", "emitir P3",
+        "doar", "queimar membrana",
+    ];
+    const COM_ALVO: [bool; 9] = [false, false, true, false, false, false, false, true, true];
+    let num = |amostra: &Value, chave: &str| amostra.get(chave).and_then(Value::as_f64).unwrap_or(0.0);
+    let item = |amostra: &Value, chave: &str, i: usize| {
+        amostra
+            .get(chave)
+            .and_then(|v| v.get(i))
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0)
+    };
+    let celula_ticks = num(ultima, "beh_cell_ticks") - num(primeira, "beh_cell_ticks");
+    if celula_ticks <= 0.0 {
+        return "\n\n## Comportamento\n\nSem dados (gravação anterior à V7.0.0, ou a run foi recarregada no meio da gravação).".into();
+    }
+    let mut md = String::from("\n\n## Comportamento (motores das células)\n\n");
+    md.push_str("| Motor | Tempo ligado | Ativação média | Precisão (com alvo) |\n|---|---|---|---|\n");
+    for i in 0..9 {
+        let ligado = (item(ultima, "beh_active", i) - item(primeira, "beh_active", i)) / celula_ticks;
+        let soma = item(ultima, "beh_activation", i) - item(primeira, "beh_activation", i);
+        let media = soma / celula_ticks;
+        let precisao = if COM_ALVO[i] {
+            let efetiva = item(ultima, "beh_effective", i) - item(primeira, "beh_effective", i);
+            if soma > 0.0 {
+                format!("{:.1}%", efetiva / soma * 100.0)
+            } else {
+                "—".into()
+            }
+        } else {
+            "".into()
+        };
+        md.push_str(&format!(
+            "| {} | {:.1}% | {:.3} | {} |\n",
+            NOMES[i],
+            ligado * 100.0,
+            media,
+            precisao
+        ));
+    }
+    let sensores = (num(ultima, "beh_sensors_read") - num(primeira, "beh_sensors_read")) / celula_ticks;
+    md.push_str(&format!(
+        "\n- **Sensores lidos por célula:** {sensores:.1} de 28\n- Ligado = ativação acima de 0,1. Precisão = parte da ativação gasta com alvo (fagocitar: presa ao alcance; doar: doação feita; queimar: membrana encostada).\n"
     ));
     md
 }
@@ -613,6 +666,21 @@ mod testes {
         assert!(md.contains("paga 2000 ticks"));
         let antiga = livro_caixa_md(&json!({"tick": 0}), &json!({"tick": 10}));
         assert!(antiga.contains("Sem dados"));
+    }
+
+    #[test]
+    fn comportamento_do_resumo() {
+        let primeira = json!({"tick": 0, "beh_cell_ticks": 0.0});
+        let ultima = json!({"tick": 100, "beh_cell_ticks": 100.0,
+            "beh_active": [50.0, 0.0, 80.0, 0.0, 0.0, 0.0, 0.0, 0.0, 100.0],
+            "beh_activation": [40.0, 0.0, 60.0, 0.0, 0.0, 0.0, 0.0, 0.0, 90.0],
+            "beh_effective": [0.0, 0.0, 6.0, 0.0, 0.0, 0.0, 0.0, 0.0, 9.0],
+            "beh_sensors_read": 500.0});
+        let md = comportamento_md(&primeira, &ultima);
+        assert!(md.contains("| fagocitar | 80.0% | 0.600 | 10.0% |"));
+        assert!(md.contains("| queimar membrana | 100.0% | 0.900 | 10.0% |"));
+        assert!(md.contains("5.0 de 28"));
+        assert!(comportamento_md(&json!({}), &json!({})).contains("Sem dados"));
     }
 
     #[test]

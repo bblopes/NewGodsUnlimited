@@ -561,6 +561,7 @@ function demoCharts(big) {
     card('Mortalidade', 'eventos / 1k ticks', lineChart(rt, [{ d: rate(w, 'deaths_starvation'), c: 'var(--dg)' }, { d: rate(w, 'deaths_age'), c: 'var(--mu)' }, { d: rate(w, 'deaths_phagocytosis'), c: '#b48cf0' }], { h }), lg([['var(--dg)', 'fome'], ['var(--mu)', 'idade'], ['#b48cf0', 'fagocitose']])),
     card('Energia atual', 'distribuição', histogram(h)),
     ...ledgerCards(w, ticks, h, card, lg),
+    ...behaviorCards(w, ticks, h, card, lg),
     ...(last.membrane_max ? [card('Membrana das colônias', `média ${fmt(last.membrane_mean)} · maior ${fmt(last.membrane_max)} pontos`, lineChart(ticks, [{ d: w.map(s => s.membrane_max ?? 0), c: '#b8ef7a' }, { d: w.map(s => s.membrane_mean ?? 0), c: 'var(--mu)' }], { h }), lg([['#b8ef7a', 'maior grossura'], ['var(--mu)', 'grossura média (por fito)']]))] : []),
     ...(last.phyto_colonies ? [card('Colônias de fitoplâncton', `${fmt(last.phyto_colonies)} colônias · maior ${fmt(last.phyto_colony_max)} · média ${fmt(last.phyto_colony_mean, 1)}`, lineChart(ticks, [{ d: w.map(s => s.phyto_colony_max ?? 0), c: 'var(--ok)' }, { d: w.map(s => s.phyto_colony_mean ?? 0), c: 'var(--mu)' }], { h }), lg([['var(--ok)', 'maior colônia (fitos)'], ['var(--mu)', 'tamanho médio']]))] : []),
     ...(last.phyto_gene_stock != null && last.phyto_gene_stock > 0 ? [card('Genoma do fitoplâncton', `estoque ${fmt(last.phyto_gene_stock * 100)}% · membrana ${fmt(last.phyto_gene_membrane * 100)}% · coesão ${fmt(last.phyto_gene_cohesion * 100)}%`, lineChart(ticks, [{ d: w.map(s => (s.phyto_gene_stock ?? 0) * 100), c: '#2fa84f' }, { d: w.map(s => (s.phyto_gene_membrane ?? 0) * 100), c: '#8c5a2d' }, { d: w.map(s => (s.phyto_gene_cohesion ?? 0) * 100), c: '#e1c83c' }, { d: w.map(s => (s.phyto_stock ?? 0) * 100), c: 'var(--mu)' }], { h }), lg([['#2fa84f', 'estoque %'], ['#8c5a2d', 'membrana %'], ['#e1c83c', 'coesão %'], ['var(--mu)', 'estoque cheio %']]))] : []),
@@ -592,6 +593,37 @@ function ledgerCards(w, ticks, h, card, lg) {
   return [
     card('Livro-caixa', `ROI ${fmt(roi, 2)}×`, table),
     card('Energia: entra × sai', 'por célula por tick', lineChart(ticks.slice(1), [{ d: inS, c: 'var(--ok)' }, { d: outS, c: 'var(--dg)' }], { h }), lg([['var(--ok)', 'comida (fito + presas)'], ['var(--dg)', 'gastos']])),
+  ];
+}
+/* Comportamento dos motores (V7.0.0): quanto tempo cada motor fica ligado e,
+   nos que têm alvo, quanto da ativação aconteceu com alvo (precisão). */
+const BEH_NAMES = ['nado', 'reproduzir', 'fagocitar', 'emitir PG', 'emitir P1', 'emitir P2', 'emitir P3', 'doar', 'queimar membrana'];
+const BEH_TARGET = [false, false, true, false, false, false, false, true, true];
+function behaviorCards(w, ticks, h, card, lg) {
+  const a = w[0], b = w[w.length - 1];
+  const ct = (b?.beh_cell_ticks ?? 0) - (a?.beh_cell_ticks ?? 0);
+  if (!b || !Array.isArray(b.beh_active) || ct <= 0) {
+    return [card('Comportamento dos motores', 'sem dados', '<div class="empty">As medidas de comportamento começam a contar nesta versão (V7.0.0) e recomeçam quando uma run é carregada.</div>')];
+  }
+  const d = (k, i) => (b[k]?.[i] ?? 0) - (a[k]?.[i] ?? 0);
+  const rows = BEH_NAMES.map((name, i) => {
+    const act = d('beh_activation', i);
+    const prec = BEH_TARGET[i] ? (act > 0 ? fmt(d('beh_effective', i) / act * 100, 1) + '%' : '—') : '';
+    return `<tr><td>${name}</td><td class="mono" style="text-align:right">${fmt(d('beh_active', i) / ct * 100, 1)}%</td><td class="mono" style="text-align:right">${fmt(act / ct, 3)}</td><td class="mono" style="text-align:right">${prec}</td></tr>`;
+  }).join('');
+  const sensors = ((b.beh_sensors_read ?? 0) - (a.beh_sensors_read ?? 0)) / ct;
+  const table = `<table style="width:100%;border-collapse:collapse;font-size:12px">
+    <tr><th style="text-align:left;color:var(--mu);font-weight:500">motor</th><th style="text-align:right;color:var(--mu);font-weight:500">ligado</th><th style="text-align:right;color:var(--mu);font-weight:500">ativação</th><th style="text-align:right;color:var(--mu);font-weight:500">precisão</th></tr>${rows}
+  </table>
+  <div class="hint">Ligado = ativação acima de 0,1. Precisão = parte da ativação gasta com alvo (fagocitar: presa ao alcance; doar: doação feita; queimar: membrana encostada). Sensores lidos por célula: <b>${fmt(sensors, 1)}</b> de 28.</div>`;
+  const step = (fn) => { const out = []; for (let i = 1; i < w.length; i++) { const x = w[i], y = w[i - 1]; const c = (x.beh_cell_ticks ?? 0) - (y.beh_cell_ticks ?? 0); out.push(c > 0 && Array.isArray(x.beh_active) && Array.isArray(y.beh_active) ? fn(x, y, c) : 0); } return out; };
+  const on = i => step((x, y, c) => (x.beh_active[i] - y.beh_active[i]) / c * 100);
+  const prec = i => step((x, y) => { const s = x.beh_activation[i] - y.beh_activation[i]; return s > 0 ? (x.beh_effective[i] - y.beh_effective[i]) / s * 100 : 0; });
+  const rt = ticks.slice(1);
+  return [
+    card('Comportamento dos motores', `sensores lidos ${fmt(sensors, 1)}`, table),
+    card('Tempo ligado', '% das células', lineChart(rt, [{ d: on(8), c: '#ff8a3d' }, { d: on(2), c: '#b48cf0' }, { d: on(7), c: 'var(--ok)' }], { h }), lg([['#ff8a3d', 'queimar'], ['#b48cf0', 'fagocitar'], ['var(--ok)', 'doar']])),
+    card('Precisão', '% da ativação com alvo', lineChart(rt, [{ d: prec(8), c: '#ff8a3d' }, { d: prec(2), c: '#b48cf0' }, { d: prec(7), c: 'var(--ok)' }], { h }), lg([['#ff8a3d', 'queimar'], ['#b48cf0', 'fagocitar'], ['var(--ok)', 'doar']])),
   ];
 }
 let memCv = null;
