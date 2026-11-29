@@ -4000,6 +4000,7 @@ fn read_sensors(
             food_pheromone_gradient_x: 0.0,
             food_pheromone_gradient_y: 0.0,
             age: 0.0,
+            membrane_contact: 0.0,
         });
     }
     if checkpoint_format == CheckpointFormat::V2 {

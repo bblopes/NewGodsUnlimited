@@ -6907,9 +6907,9 @@ fn signal_curve(start: Vec2, end: Vec2, key: usize, color: Color, width: f32) {
 fn slot_label(slot: usize) -> &'static str {
     [
         "V<", "V>", "V^", "Vv", "Cx", "Cy", "En", "+1", "Ct", "PG", "PGx", "PGy", "P1", "P1x",
-        "P1y", "P2", "P2x", "P2y", "P3", "P3x", "P3y", "Fx", "Fy", "PF", "PFx", "PFy", "Id", "I0", "I1",
+        "P1y", "P2", "P2x", "P2y", "P3", "P3x", "P3y", "Fx", "Fy", "PF", "PFx", "PFy", "Id", "Mb", "I0", "I1",
         "I2", "I3", "I4", "I5", "I6", "I7", "I8", "I9", "I10", "I11", "I12", "I13", "I14", "I15",
-        "T1", "T2", "T3", "L", "R", "U", "D", "Re", "Fa", "EPG", "EP1", "EP2", "EP3", "Do",
+        "T1", "T2", "T3", "L", "R", "U", "D", "Re", "Fa", "EPG", "EP1", "EP2", "EP3", "Do", "Qm",
     ][slot]
 }
 

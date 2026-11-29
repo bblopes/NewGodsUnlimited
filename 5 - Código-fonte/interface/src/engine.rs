@@ -2299,9 +2299,9 @@ fn cell_detail(world: &World, id: u64) -> Option<CellDetail> {
 
 const SLOT_LABELS: [&str; SLOT_COUNT] = [
     "V<", "V>", "V^", "Vv", "Cx", "Cy", "En", "+1", "Ct", "PG", "PGx", "PGy", "P1", "P1x", "P1y",
-    "P2", "P2x", "P2y", "P3", "P3x", "P3y", "Fx", "Fy", "PF", "PFx", "PFy", "Id", "I0", "I1", "I2", "I3",
+    "P2", "P2x", "P2y", "P3", "P3x", "P3y", "Fx", "Fy", "PF", "PFx", "PFy", "Id", "Mb", "I0", "I1", "I2", "I3",
     "I4", "I5", "I6", "I7", "I8", "I9", "I10", "I11", "I12", "I13", "I14", "I15", "T1", "T2", "T3",
-    "←", "→", "↑", "↓", "Rep", "Fag", "EG", "E1", "E2", "E3", "Doar",
+    "←", "→", "↑", "↓", "Rep", "Fag", "EG", "E1", "E2", "E3", "Doar", "Qm",
 ];
 
 fn slot_label(slot: usize) -> String {
