@@ -10,6 +10,27 @@ distância, fito morto vira biomassa presa) e a biomassa. Visão, cronograma e
 perguntas em [PROPOSTA_V6_FITOPLANCTON_E_BIOMASSA.md](../Propostas/PROPOSTA_V6_FITOPLANCTON_E_BIOMASSA.md).
 POC da aparência em `Propostas/poc/`. A V7 não está decidida.
 
+### Em aberto da V6 (29/11/2026, guardado pelo Bruno para depois)
+
+Origem: conversa NGU-2026-11-29-1341 (relatório no cérebro: `_cerebro/ngu/laboratorio/2026-11-29_celula_que_come.md`).
+
+- **V6.0.8 pronta, não lançada:** spawn de células programado por fitos **ou** tick (o que vier primeiro), com o aviso ao lado do Tick. Está na branch `v6-0-8`, CI verde. Para lançar: PR, merge e entregar o `.exe`.
+- **Fitos mais grudados / mais concentrados** (espaço menor entre fitos). Testado no laboratório: sozinho dobra os fitos mas engrossa a membrana e não destrava a comida. Só vale junto com uma regra de atravessar a borda.
+- **Borda queimada abre passagem ao toque (M3).** Hoje a célula precisa pôr o centro dentro do fito; com membrana o empurrão não deixa. Proposta: trecho queimado abaixo da grossura de bloqueio pode ser comido ao encostar (raio + 18).
+- **Baseline queima em qualquer contato (M4).** Hoje só queima com ≥25% do perímetro encostado (quase nunca).
+- **Salvar run durante o pré-aquecimento** não guarda as células que ainda esperam.
+- **Calibrar a membrana nos padrões:** com vida do fito 600 quase nenhuma colônia chega a 8 fitos (membrana quase invisível). Decidir se baixa a colônia mínima ou sobe a vida padrão.
+- **Ponto ótimo de população:** o Bruno gravou uma sessão regulando parâmetros (29/11, ~16h); analisar a gravação e virar preset.
+- **Laboratório na nuvem:** o Claude compila só o motor (sem interface) e roda experimentos sem o PC. Decidir se entra no repositório para o CI e o Claude usarem a mesma versão (hoje: `Claude outputs/lab-nuvem/`, fora do git).
+- **Saber se o PC caiu:** conferência agendada que avisa no celular se o PC sumiu ou se a gravação parou de escrever telemetria. Falta o Bruno escolher o intervalo (15/30/60 min).
+- **Gravações de 29/11 00h08–00h19:** a sessão que travou ("deu um puta pau"); ler para achar a causa.
+
+### Presets da simulação (V7?, a decidir)
+
+Aba nova **Simulação** antes de Biologia, que junta um preset de cada parte; Biologia em sub-abas Células | Fitoplâncton; Física em Corrente | Sol | Interações; barra de preset no topo de cada sub-aba (salvar, carregar, "modificado").
+Protótipo de front: https://claude.ai/artifact/Lh5tbyJvCC69nyASkjDk4H · proposta: `_cerebro/ngu/propostas/2026-11-29_presets_da_simulacao.md`.
+Decisões pendentes: copiar ou apontar para os presets das partes; carregar reinicia na hora ou até Aplicar; condições iniciais entram por padrão; número da versão.
+
 ## V5 — funções novas (encerrada na V5.1.3)
 
 O plano da V5, em paralelo com a otimização da V4, está em
