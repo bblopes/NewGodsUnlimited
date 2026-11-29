@@ -426,7 +426,7 @@ impl EnvSettings {
         }
     }
 
-    fn sanitized(mut self) -> Self {
+    pub(crate) fn sanitized(mut self) -> Self {
         self.min_repro = self.min_repro.max(1.0);
         self.limit = self.limit.max(self.min_repro);
         self.mental = self.mental.max(0.0);
@@ -1168,9 +1168,9 @@ pub struct Engine {
 
 impl Engine {
     pub fn start(caminho_do_banco: Option<PathBuf>, pasta_gravacoes: PathBuf) -> Self {
-        let env = EnvSettings::default();
-        let init = InitSettings::default();
-        let map = MapDefinition::default();
+        let env = crate::padrao::env();
+        let init = crate::padrao::init();
+        let map = crate::padrao::mapa();
         let shared = Arc::new(Shared {
             frame: Mutex::new(Arc::new(Frame::default())),
             telemetry: Mutex::new((0, Vec::new())),
@@ -1438,8 +1438,8 @@ impl Engine {
             max_phyto_rate: MAX_PHYTOPLANKTON_REPRODUCTION_PER_TICK,
             max_phyto_gen: MAX_PHYTOPLANKTON_GENERATION,
             speeds: SPEED_MULTIPLIERS.to_vec(),
-            env: EnvSettings::default(),
-            init: InitSettings::default(),
+            env: crate::padrao::env(),
+            init: crate::padrao::init(),
             version: env!("CARGO_PKG_VERSION").to_owned(),
             topology: Topology {
                 external: EXTERNAL_SLOT_COUNT,

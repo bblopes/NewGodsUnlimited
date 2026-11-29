@@ -6,6 +6,7 @@ mod embutidos;
 mod banco;
 mod engine;
 mod gravador;
+mod padrao;
 mod pressao;
 
 use engine::{
