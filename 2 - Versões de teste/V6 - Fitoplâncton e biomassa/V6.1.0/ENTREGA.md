@@ -26,7 +26,16 @@
 - **O que muda para você:** a energia de quem morre de velhice não some mais; aparecem bolotas marrons no mapa. Runs salvas antes continuam abrindo, sem biomassa.
 
 ## Medição
-*(preenchida com o CI desta entrega)*
+Mesma máquina do GitHub, V6.0.5 × V6.1.0 (1 thread):
+
+| Caso | V6.0.5 (ticks/s) | V6.1.0 (ticks/s) | Ganho | Biomassa no fim | Estado igual |
+|---|---:|---:|---:|---:|---|
+| realista-100 | 7618 | 6811 | 0,87× | — | não (regra nova) |
+| estresse-300 | 1161 | 1154 | 1,03× | — | não (regra nova) |
+| sessao-100 | 997 | 633 | 0,63× | 2145 bolotas | não (regra nova) |
+| sessao-200 | 925 | 658 | 0,70× | 2042 bolotas | não (regra nova) |
+
+**Resultado honesto:** a biomassa custa ~0,46–0,49 ms por tick com ~2 mil bolotas: a sessão fica com 0,63–0,70× da V6.0.5. A primeira versão custava 15 ms; acreção, grade fina e "fusão vista pelo lado maior" trouxeram para esse valor. O que ainda pesa é a gravidade, calculada a cada tick para cada partícula solta. Próximo passo, se você aprovar: gravidade a cada 4 ticks e grade mais grossa para a gravidade (deve levar o custo para perto de 0,1–0,15 ms). 98 testes passaram; o hash muda porque a regra é nova.
 
 ## Como testar
 1. Abra uma run nova com Baseline e espere os primeiros fitos morrerem de velhice: aparecem pontinhos marrons. Os mais escuros, com contorno, são os presos em colônias.
