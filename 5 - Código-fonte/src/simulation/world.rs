@@ -3741,12 +3741,16 @@ impl World {
         }
         let mut grid = std::mem::take(&mut self.biomass_grid);
         grid.build(&self.biomass);
+        // Pequenas pela grade (até 30 de raio); as poucas bolotas grandes
+        // são testadas uma a uma.
+        const SMALL: f32 = 30.0;
+        let large = BiomassGrid::larger_than(&self.biomass, SMALL);
         let mut eaten_total = 0.0f64;
         for organism in &mut self.organisms {
             let radius = organism.physical_radius();
             let mut best: Option<(f32, usize)> = None;
             let biomass = &self.biomass;
-            grid.for_each_within(organism.position, radius + grid.max_radius(), |j| {
+            let mut consider = |j: usize| {
                 let item = biomass[j];
                 if item.energy <= 0.0 {
                     return;
@@ -3759,7 +3763,15 @@ impl World {
                     Some((known, index)) if known < distance || (known == distance && index < j) => {}
                     _ => best = Some((distance, j)),
                 }
+            };
+            grid.for_each_within(organism.position, radius + SMALL, |j| {
+                if biomass[j].radius() <= SMALL {
+                    consider(j);
+                }
             });
+            for &j in &large {
+                consider(j);
+            }
             let Some((_, j)) = best else { continue };
             let ratio = radius / CELL_RADIUS;
             let room = (reproduction_limit - organism.energy).max(0.0);

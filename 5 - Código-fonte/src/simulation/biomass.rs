@@ -162,6 +162,16 @@ impl BiomassGrid {
         self.max_radius
     }
 
+    /// Partículas com raio acima de `radius` (poucas: as bolotas grandes).
+    pub fn larger_than(items: &[Biomass], radius: f32) -> Vec<usize> {
+        items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| item.radius() > radius)
+            .map(|(index, _)| index)
+            .collect()
+    }
+
     #[inline]
     fn cell_xy(&self, position: Vec2) -> (i32, i32) {
         (
@@ -305,13 +315,21 @@ pub fn merge_touching(items: &mut Vec<Biomass>, grid: &mut BiomassGrid) -> usize
         }
         absorbed.clear();
         let me = items[i];
-        let reach = me.radius() + grid.max_radius() + MERGE_SLACK;
+        // Cada par é visto pelo lado maior (empate: menor índice), que
+        // procura só até 2× o próprio raio: uma bolota gigante não obriga
+        // todo mundo a procurar longe.
+        let my_radius = me.radius();
+        let reach = 2.0 * my_radius + MERGE_SLACK;
         grid.for_each_within(me.position, reach, |j| {
-            if j <= i || !alive[j] {
+            if j == i || !alive[j] {
                 return;
             }
             let other = items[j];
             if other.colony != me.colony {
+                return;
+            }
+            let other_radius = other.radius();
+            if other_radius > my_radius || (other_radius == my_radius && j < i) {
                 return;
             }
             let touch = me.radius() + other.radius() + MERGE_SLACK;
