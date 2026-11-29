@@ -238,6 +238,7 @@ pub fn ler_run(base: &Path, arquivo: &str) -> io::Result<(CabecalhoDaRun, World)
         3 => World::read_checkpoint_pre_phyto_membrane(&mut leitor)?,
         4 => World::read_checkpoint_pre_burn_motor(&mut leitor)?,
         5 => World::read_checkpoint_pre_biomass(&mut leitor)?,
+        6 => World::read_checkpoint_pre_fatigue(&mut leitor)?,
         _ => World::read_checkpoint(&mut leitor)?,
     };
     Ok((cabecalho, mundo))
