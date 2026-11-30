@@ -28,7 +28,16 @@
   - Sem o limiar fixo, Fagocitar e os outros motores agem a partir de qualquer ativação, a não ser que o genoma diga outra coisa. A evolução decide o limiar de cada um.
 
 ## Medição
-MEDICAO_PENDENTE
+CI do GitHub, mesma máquina e mesma execução, main (V9.0.0) × V9.1.0. Os 126 testes do motor passam, 4 deles novos (neurônio neutro igual ao antigo, limiar, Baseline e fundadores, longevidade no genoma e migração).
+
+| Caso | V9.0.0 (ticks/s) | V9.1.0 (ticks/s) | Ganho | Estado igual | Comportamento igual |
+|---|---:|---:|---:|---|---|
+| realista-100 | 4.041 | 3.941 | 1,01× | não | sim |
+| estresse-300 | 767 | 748 | 0,98× | não | não |
+| sessao-100 | 639 | 635 | 0,99× | sim | sim |
+| sessao-200 | 626 | 624 | 1,00× | sim | sim |
+
+**Resultado honesto:** a velocidade é a mesma da V9.0.0 (0,98× a 1,01×, dentro do ruído da máquina). O estado muda onde há células, de propósito: os fundadores nascem com limiares próprios, o limiar fixo saiu e a longevidade agora muta junto com o genoma. Nas sessões do benchmark, que ficam só com fito, o resultado é idêntico. A rodada de otimização que você pediu vem na próxima entrega.
 
 ## Como testar
 1. Abra a V9.1.0. Em Sessão › Simulação · preset global, digite um nome, clique em **Salvar** e depois em **Abrir com este**. Feche e abra o programa: ele volta com tudo igual.
