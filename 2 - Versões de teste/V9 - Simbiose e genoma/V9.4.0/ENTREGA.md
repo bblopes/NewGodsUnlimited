@@ -33,7 +33,7 @@
   - Em lugares totalmente escuros, um fito de abiogênese que nunca ganha energia morre de fome em ~100 ticks. Com a luz basal da sua run (0,1), isso não acontece. O slider de metabolismo em 0 desliga a regra.
 
 ## Medição
-Os 133 testes do motor passam no CI, entre eles 4 novos:
+Os 132 testes do motor passam no CI, entre eles 4 novos:
 - cortar o sol não mata o fito velho de uma vez;
 - fito de fome morre e não deixa biomassa;
 - biomassa solta degrada e a presa não;
