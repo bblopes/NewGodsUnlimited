@@ -6028,7 +6028,11 @@ mod tests {
         assert!(world.organisms.iter().all(|organism| {
             founders
                 .iter()
-                .any(|founder| founder.bytes() == organism.genome.bytes())
+                // V9.1.0 (A3): a longevidade do corpo é escrita no genoma.
+                .any(|founder| {
+                    let cut = crate::simulation::genome::LONGEVITY_OFFSET / 8;
+                    founder.bytes()[..cut] == organism.genome.bytes()[..cut]
+                })
         }));
     }
 
@@ -6696,12 +6700,14 @@ mod tests {
     }
 
     #[test]
-    fn burn_below_threshold_pays_and_does_nothing() {
+    fn burn_threshold_now_lives_in_the_neuron() {
+        // V9.1.0 (A2): sem limiar fixo no mundo; o motor já chega aqui
+        // filtrado pelo limiar do próprio neurônio. Ativação 0,3 queima.
         let mut world = cell_against_membrane(0.3);
         let before = world.organisms[0].energy;
         world.apply_membrane_contacts();
-        assert!(world.organisms[0].energy < before, "abaixo do limiar a célula paga");
-        assert_eq!(world.food[0].membrane, 200.0, "e não queima");
+        assert!(world.organisms[0].energy < before, "queimar custa");
+        assert!(world.food[0].membrane < 200.0, "e queima");
         let mut legacy = cell_against_membrane(0.3);
         legacy.set_decision_costs(DecisionCosts::legacy());
         legacy.apply_membrane_contacts();
