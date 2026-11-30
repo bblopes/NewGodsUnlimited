@@ -19,7 +19,9 @@
 - **O que muda para você:** os mutadores ativos em saves da V9.0 a V9.2 são lidos de outro jeito (o nível muda). Essa é a correção. Runs novas não são afetadas, porque todo mutador nasce desligado.
 
 ## Medição
-MEDICAO_PENDENTE
+Todos os testes do motor passam no CI do GitHub, inclusive 3 novos: mutador zerado que liga é neutro; geral e região têm piso de 1/8×, enquanto ligação e campo ainda congelam; a Baseline automutação tem a mesma fiação, com os multiplicadores certos.
+
+**Resultado honesto:** nos cenários do benchmark nenhuma célula tem mutador ligado, então a simulação e a velocidade não mudam. A correção só age em genomas com mutadores ativos, como os da run 30/11.
 
 ## Como testar
 1. Abra a `run 30_11` na V9.3.0 e deixe rodar. Em Demografia, a diversidade genética deve sair do 0 em poucas gerações.
