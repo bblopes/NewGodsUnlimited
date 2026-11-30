@@ -506,16 +506,29 @@ function runsBlock() {
 }
 
 // V9.5.0: painel da colônia (C1) e idade (C2).
+// Colônia (2+ fitos) com um fito a até 32 u do ponto, ou null.
+function colonyAt(wx, wy) {
+  if (!F?.food_colony?.length) return null;
+  let best = -1, bd = 32 * 32; const fd = F.food;
+  for (let i = 0, n = F.food_colony.length; i < n; i++) { const dx = fd[i * 2] - wx, dy = fd[i * 2 + 1] - wy, q = dx * dx + dy * dy; if (q < bd) { bd = q; best = i; } }
+  if (best < 0) return null;
+  const id = F.food_colony[best]; let n = 0; for (const c of F.food_colony) if (c === id) n++;
+  return n >= 2 ? { id, n } : null;
+}
 function sendColonyPanel() { send({ type: 'colony_panel', open: S.tab === 'colonia' && !S.collapsed, id: S.colonySel ?? null }); }
+// V9.5.1: ordena por qualquer coluna (clique no cabeçalho; clicar de novo inverte).
 function colonyOrder() {
-  const list = (F?.colonies || []).slice(), k = S.colSort || 'size';
-  if (k === 'age') list.sort((a, b) => (b.age ?? -1) - (a.age ?? -1) || a.id - b.id);
-  else if (k === 'reserve') list.sort((a, b) => b.reserve - a.reserve || a.id - b.id);
+  const list = (F?.colonies || []).slice(), k = S.colSort || 'size', dir = S.colDesc === false ? 1 : -1;
+  const key = { id: c => c.id, size: c => c.size, age: c => c.age ?? -1, reserve: c => c.reserve, reds: c => c.reds }[k] || (c => c.size);
+  list.sort((a, b) => (key(a) - key(b)) * dir || a.id - b.id);
   return list;
 }
 function openColony(id) {
   S.colonySel = id; S.colHist = { id, pts: [], last: -1 }; S.colGone = false;
-  const c = (F?.colonies || []).find(c => c.id === id); if (c) { cam.cx = c.x; cam.cy = c.y; }
+  // Centraliza pela posição dos fitos (a lista só vem com a aba aberta).
+  let sx = 0, sy = 0, n = 0; const fc = F?.food_colony || [];
+  for (let i = 0; i < fc.length; i++) if (fc[i] === id) { sx += F.food[i * 2]; sy += F.food[i * 2 + 1]; n++; }
+  if (n) { cam.cx = sx / n; cam.cy = sy / n; }
   if (S.tab !== 'colonia' || S.collapsed) { S.tab = 'colonia'; S.collapsed = false; renderRail(); }
   sendColonyPanel(); renderPanel(); renderStage();
 }
@@ -527,7 +540,7 @@ function colonyBody() {
     const h = S.colHist; const pts = h && h.id === c.id ? h.pts : [];
     const max = Math.max(1, ...pts), spark = pts.length > 1 ? `<svg viewBox="0 0 300 46" width="100%" height="46" style="display:block"><polyline fill="none" stroke="#57c785" stroke-width="2" points="${pts.map((v, i) => `${(i / (pts.length - 1) * 300).toFixed(1)},${(44 - v / max * 40).toFixed(1)}`).join(' ')}"/></svg>` : '<div class="hint">o gráfico começa a encher agora</div>';
     const g = c.genes.map(v => fmt(v, 2));
-    const row = (k, v, cls = '') => `<tr><td class="muted" style="padding:3px 0">${k}</td><td class="mono ${cls}" style="text-align:right">${v}</td></tr>`;
+    const row = (k, v, cls = '') => `<tr style="border-bottom:1px solid rgba(128,128,128,.12)"><td class="muted" style="padding:5px 8px 5px 0">${k}</td><td class="mono ${cls}" style="text-align:right;padding:5px 0 5px 8px">${v}</td></tr>`;
     return `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
         <div><b style="font-size:15px">Colônia #${c.id}</b><div class="muted" style="font-size:12px">idade ${ageText(c.age)}${c.parent ? ` · nasceu da divisão da #${c.parent}` : ''}</div></div>
@@ -555,16 +568,17 @@ function colonyBody() {
   }
   const list = colonyOrder();
   if (!list.length) return `<div class="empty">Nenhuma colônia com 2 fitos ou mais.</div>`;
-  return `<div class="subnav">${segUI('colSort', [['size', 'Tamanho'], ['age', 'Idade'], ['reserve', 'Reserva']], S.colSort || 'size')}</div>
-    <table style="width:100%;font-size:12.5px;border-collapse:collapse">
-      <tr class="muted"><td>Colônia</td><td style="text-align:right">fitos</td><td style="text-align:right">idade</td><td style="text-align:right">reserva</td></tr>
-      ${list.slice(0, 200).map(c => `<tr data-act="colOpen" data-v="${c.id}" style="cursor:pointer"><td style="padding:3px 0">#${c.id}${c.membrane ? ' <span title="com membrana">◎</span>' : ''}${c.reds ? ` <span style="color:#e2504a" title="vermelhos">●${c.reds}</span>` : ''}</td><td class="mono" style="text-align:right">${fmt(c.size)}</td><td class="mono" style="text-align:right">${c.age == null ? '—' : fmt(c.age)}</td><td class="mono" style="text-align:right">${fmt(c.reserve)}</td></tr>`).join('')}
+  const k = S.colSort || 'size', arrow = S.colDesc === false ? ' ▲' : ' ▼';
+  const th = (key, label, right = true) => `<th data-act="colSort" data-v="${key}" title="Ordenar (clique de novo para inverter)" style="cursor:pointer;font-weight:500;padding:6px 8px;text-align:${right ? 'right' : 'left'};${k === key ? 'color:var(--tx)' : ''}">${label}${k === key ? arrow : ''}</th>`;
+  return `<table class="coltable" style="width:100%;font-size:12.5px;border-collapse:collapse">
+      <tr class="muted" style="border-bottom:1px solid var(--s4)">${th('id', 'Colônia', false)}${th('size', 'Fitos')}${th('reds', 'Verm.')}${th('age', 'Idade')}${th('reserve', 'Reserva')}</tr>
+      ${list.slice(0, 200).map(c => `<tr data-act="colOpen" data-v="${c.id}" style="cursor:pointer;border-bottom:1px solid rgba(128,128,128,.12)"><td style="padding:5px 8px">#${c.id}${c.membrane ? ' <span title="com membrana">◎</span>' : ''}</td><td class="mono" style="text-align:right;padding:5px 8px">${fmt(c.size)}</td><td class="mono" style="text-align:right;padding:5px 8px;${c.reds ? 'color:#e2504a' : ''}">${c.reds || '—'}</td><td class="mono" style="text-align:right;padding:5px 8px">${c.age == null ? '—' : fmt(c.age)}</td><td class="mono" style="text-align:right;padding:5px 8px">${fmt(c.reserve)}</td></tr>`).join('')}
     </table>
-    <div class="hint">Passe o mouse numa colônia na arena e clique para abrir. Idade "—" = nasceu antes de abrir este save.</div>`;
+    <div class="hint" style="margin-top:10px">Clique no cabeçalho para ordenar (de novo inverte). Passe o mouse numa colônia na arena e clique para abrir. Idade "—" = nasceu antes de abrir este save. ◎ = com membrana.</div>`;
 }
 function tabColonia() {
   const sub = S.colonySel != null ? `colônia #${S.colonySel}` : `${fmt((F?.colonies || []).length)} colônias com 2+ fitos`;
-  return head('Colônia', sub) + `<div class="side-body"><div id="colBody">${colonyBody()}</div></div>`;
+  return head('Colônia', sub) + `<div class="side-body"><div id="colBody" style="padding:6px 16px 0">${colonyBody()}</div></div>`;
 }
 
 function tabCelulas() {
@@ -1216,7 +1230,7 @@ const ACT = {
     openColony(list[i].id);
   },
   colFollow() { S.colFollow = !S.colFollow; renderPanel(); },
-  colSort(v) { S.colSort = v; renderPanel(); },
+  colSort(v) { if (S.colSort === v || (!S.colSort && v === 'size')) S.colDesc = S.colDesc === false; else { S.colSort = v; S.colDesc = v !== 'id'; } renderPanel(); },
   collapse() { S.collapsed = !S.collapsed; renderRail(); if (!S.collapsed) renderPanel(); },
   pause() { send({ type: 'pause', value: !F?.paused }); },
   speedMenu() { S.speedMenu = !S.speedMenu; renderTop(); },
@@ -1467,27 +1481,32 @@ function draw() {
   // V9.5.0: colônia sob o mouse (superfície clareia; ID no balão).
   S.hoverColony = null;
   const canHover = mouse.inside && !mouse.down && !S.insert && !S.flagPlacing && !editingMap() && F.food_colony && F.food_colony.length;
-  if (canHover) {
-    const [hx, hy] = toWorld(mouse.x, mouse.y);
-    if (cellAt(hx, hy) < 0) {
-      let best = -1, bd = 32 * 32; const fd = F.food;
-      for (let i = 0, n = F.food_colony.length; i < n; i++) { const dx = fd[i * 2] - hx, dy = fd[i * 2 + 1] - hy, q = dx * dx + dy * dy; if (q < bd) { bd = q; best = i; } }
-      if (best >= 0) {
-        const id = F.food_colony[best]; let n = 0; for (const c of F.food_colony) if (c === id) n++;
-        if (n >= 2) S.hoverColony = { id, n };
-      }
-    }
-  }
-  const hiId = S.hoverColony ? S.hoverColony.id : (S.tab === 'colonia' && S.colonySel != null ? S.colonySel : null);
-  if (hiId != null) {
-    const r = (S.hoverColony ? 30 : 29) * view.s; ctx.beginPath();
+  if (canHover) { const [hx, hy] = toWorld(mouse.x, mouse.y); if (cellAt(hx, hy) < 0) S.hoverColony = colonyAt(hx, hy); }
+  const colonyPath = (id, r) => {
+    ctx.beginPath(); let any = false;
     for (let i = 0, n = F.food_colony.length; i < n; i++) {
-      if (F.food_colony[i] !== hiId) continue;
+      if (F.food_colony[i] !== id) continue;
       const [sx, sy] = toScreen(F.food[i * 2], F.food[i * 2 + 1]); if (sx < -r || sy < -r || sx > cw + r || sy > ch + r) continue;
-      ctx.moveTo(sx + r, sy); ctx.arc(sx, sy, r, 0, 6.2832);
+      ctx.moveTo(sx + r, sy); ctx.arc(sx, sy, r, 0, 6.2832); any = true;
     }
-    ctx.fillStyle = S.hoverColony ? 'rgba(170,240,200,.16)' : 'rgba(170,240,200,.09)'; ctx.fill();
+    return any;
+  };
+  // V9.5.1: a colônia aberta no painel fica amarela, com contorno forte.
+  const selId = S.tab === 'colonia' && !S.collapsed && S.colonySel != null ? S.colonySel : null;
+  if (selId != null) {
+    const pulse = 0.75 + 0.25 * Math.sin(performance.now() / 260);
+    const ring = Math.max(3, 4 * view.s);
+    // Contorno numa tela à parte: disco grande menos disco pequeno = anel só por fora.
+    const hl = window.__colHL || (window.__colHL = document.createElement("canvas"));
+    if (hl.width !== cv.width || hl.height !== cv.height) { hl.width = cv.width; hl.height = cv.height; }
+    const h = hl.getContext('2d'), k = cv.width / cw; h.setTransform(1, 0, 0, 1, 0, 0); h.clearRect(0, 0, hl.width, hl.height); h.setTransform(k, 0, 0, k, 0, 0);
+    const pathOn = (g, r) => { g.beginPath(); for (let i = 0, n = F.food_colony.length; i < n; i++) { if (F.food_colony[i] !== selId) continue; const [sx, sy] = toScreen(F.food[i * 2], F.food[i * 2 + 1]); if (sx < -r || sy < -r || sx > cw + r || sy > ch + r) continue; g.moveTo(sx + r, sy); g.arc(sx, sy, r, 0, 6.2832); } };
+    pathOn(h, 36 * view.s + ring); h.fillStyle = `rgba(245,200,50,${(0.9 * pulse).toFixed(3)})`; h.fill();
+    pathOn(h, 36 * view.s); h.globalCompositeOperation = 'destination-out'; h.fillStyle = '#000'; h.fill(); h.globalCompositeOperation = 'source-over';
+    h.fillStyle = 'rgba(245,200,50,.28)'; h.fill();
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(hl, 0, 0); ctx.restore();
   }
+  if (S.hoverColony && S.hoverColony.id !== selId && colonyPath(S.hoverColony.id, 30 * view.s)) { ctx.fillStyle = 'rgba(170,240,200,.16)'; ctx.fill(); }
   // V9.4.0: reserva presa da colônia, atrás dos fitos, semitransparente.
   if (F.biomass && F.biomass.length && S.layers.biomass !== false) {
     const bio = F.biomass, trapped = F.biomass_trapped || [];
@@ -1659,7 +1678,9 @@ cv.addEventListener('mouseup', e => {
   }
   if (editingMap()) return;
   const h = cellAt(wx, wy); if (h >= 0) { selectCell(F.ids[h]); return; }
-  if (S.hoverColony) openColony(S.hoverColony.id);
+  // V9.5.1: procura a colônia na hora do clique (enquanto o botão está
+  // apertado o hover fica desligado, e por isso o clique não abria nada).
+  const col = colonyAt(wx, wy); if (col) openColony(col.id);
 });
 cv.addEventListener('wheel', e => {
   e.preventDefault(); const [wx, wy] = toWorld(mouse.x, mouse.y);
