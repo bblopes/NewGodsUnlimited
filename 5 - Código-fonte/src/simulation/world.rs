@@ -296,6 +296,10 @@ pub struct TickProfile {
     pub sensor_chemical: Duration,
     pub brain: Duration,
     pub food_movement: Duration,
+    /// V9.2.0: partes do alimento medidas à parte (só para o perfil).
+    pub food_colony: Duration,
+    pub food_division: Duration,
+    pub phyto_colonies: Duration,
     /// V6.1.0: movimento, fusão e mordidas da biomassa.
     pub biomass: Duration,
     pub organism_movement: Duration,
@@ -318,6 +322,9 @@ impl TickProfile {
         self.sensor_chemical += other.sensor_chemical;
         self.brain += other.brain;
         self.food_movement += other.food_movement;
+        self.food_colony += other.food_colony;
+        self.food_division += other.food_division;
+        self.phyto_colonies += other.phyto_colonies;
         self.biomass += other.biomass;
         self.organism_movement += other.organism_movement;
         self.interactions += other.interactions;
@@ -338,6 +345,9 @@ impl TickProfile {
             + self.sensor_chemical
             + self.brain
             + self.food_movement
+            + self.food_colony
+            + self.food_division
+            + self.phyto_colonies
             + self.biomass
             + self.organism_movement
             + self.interactions
@@ -348,7 +358,7 @@ impl TickProfile {
             + self.reproduction
     }
 
-    pub fn phases(&self) -> [(&'static str, Duration); 17] {
+    pub fn phases(&self) -> [(&'static str, Duration); 20] {
         [
             ("tempo", self.clock),
             ("emissão de alimento", self.food_emission),
@@ -358,7 +368,10 @@ impl TickProfile {
             ("sensores · visão", self.sensor_vision),
             ("sensores · químicos", self.sensor_chemical),
             ("cérebro", self.brain),
+            ("colônias · rótulos e membrana", self.phyto_colonies),
+            ("alimento · molas das colônias", self.food_colony),
             ("movimento do alimento", self.food_movement),
+            ("alimento · divisão e vermelhos", self.food_division),
             ("biomassa", self.biomass),
             ("movimento das células", self.organism_movement),
             ("interações", self.interactions),
@@ -382,6 +395,9 @@ enum TickPhase {
     SensorChemical,
     Brain,
     FoodMovement,
+    FoodColony,
+    FoodDivision,
+    PhytoColonies,
     Biomass,
     OrganismMovement,
     Interactions,
@@ -443,6 +459,9 @@ impl TickObserver for ProfileTickObserver {
             TickPhase::SensorChemical => self.profile.sensor_chemical += elapsed,
             TickPhase::Brain => self.profile.brain += elapsed,
             TickPhase::FoodMovement => self.profile.food_movement += elapsed,
+            TickPhase::FoodColony => self.profile.food_colony += elapsed,
+            TickPhase::FoodDivision => self.profile.food_division += elapsed,
+            TickPhase::PhytoColonies => self.profile.phyto_colonies += elapsed,
             TickPhase::Biomass => self.profile.biomass += elapsed,
             TickPhase::OrganismMovement => self.profile.organism_movement += elapsed,
             TickPhase::Interactions => self.profile.interactions += elapsed,
@@ -1670,8 +1689,10 @@ impl World {
         self.pheromones.clear();
         self.pheromones.deposit_organisms(&self.organisms, &self.map);
         observer.end(TickPhase::Pheromones);
-        observer.begin(TickPhase::PheromonesFood);
+        observer.begin(TickPhase::PhytoColonies);
         let mut colony_sources = self.phytoplankton_colony_sources();
+        observer.end(TickPhase::PhytoColonies);
+        observer.begin(TickPhase::PheromonesFood);
         // V6.1.0: a biomassa cheira pouco (fração do PF de um fito por 50 de energia).
         let smell = self.biomass_settings.smell;
         if smell > 0.0 {
@@ -1713,7 +1734,11 @@ impl World {
             self.phytoplankton_reproduction_rate,
         );
         // V6.0.2: molas e encostos entre fitos antes da corrente.
+        observer.end(TickPhase::FoodMovement);
+        observer.begin(TickPhase::FoodColony);
         self.apply_phytoplankton_colony_forces();
+        observer.end(TickPhase::FoodColony);
+        observer.begin(TickPhase::FoodMovement);
         let map = &self.map;
         let light_table = &self.light_table;
         let clearance = self.pheromones.wall_clearance();
@@ -1743,6 +1768,8 @@ impl World {
             particle.age_ticks = particle.age_ticks.saturating_add(1);
             light_table.expired(map, particle)
         });
+        observer.end(TickPhase::FoodMovement);
+        observer.begin(TickPhase::FoodDivision);
         self.reproduce_sunlit_phytoplankton();
         // Os nascidos agora entram no fim da lista; anotamos os deles também.
         let map = &self.map;
@@ -1761,6 +1788,8 @@ impl World {
                 *expired = true;
             }
         }
+        observer.end(TickPhase::FoodDivision);
+        observer.begin(TickPhase::FoodMovement);
         observer.end(TickPhase::FoodMovement);
         // ── Etapa 6b (V6.1.0): biomassa (gravidade, corrente, colônia, fusão)
         observer.begin(TickPhase::Biomass);
