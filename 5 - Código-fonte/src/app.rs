@@ -21,7 +21,7 @@ use crate::{
             EXTERNAL_SLOT_COUNT, INTERNAL_START, MOTOR_START, SLOT_COUNT, TIMER_INTERNAL_START,
         },
         genome::{
-            CONNECTION_RECORDS, GENOME_BIT_COUNT, GENOME_BYTES, Genome,
+            CONNECTION_RECORDS, GENOME_BIT_COUNT, Genome, PRE_MUTATOR_GENOME_BYTES,
             PRE_FOOD_SENSOR_RANGE_GENOME_BYTES, PRE_NEURAL_NODE_ACTIVITY_GENOME_BYTES,
         },
         pheromone::{
@@ -1316,7 +1316,7 @@ fn mental_cost_from_display(display_value: f32) -> f32 {
 const RUN_MAGIC: [u8; 8] = *b"ECSRUN01";
 /// V19 adiciona visão genérica, PF/PFx/PFy e a topologia neural de 56 slots.
 /// V20 (V5.0.0) adiciona o sensor de idade no slot 26: 57 slots.
-const RUN_FORMAT_VERSION: u32 = 26;
+const RUN_FORMAT_VERSION: u32 = 27;
 /// Unidade humana do controle de custo mental. O motor continua guardando o
 /// valor físico pequeno para preservar runs e presets; na interface, 100
 /// unidades equivalem ao custo-padrão de 0,0025 por conexão/tick.
@@ -1794,6 +1794,7 @@ fn load_run_file(path: &Path) -> io::Result<LoadedRun> {
         23 => World::read_checkpoint_pre_burn_motor(&mut reader)?,
         24 => World::read_checkpoint_pre_biomass(&mut reader)?,
         25 => World::read_checkpoint_pre_fatigue(&mut reader)?,
+        26 => World::read_checkpoint_pre_mutators(&mut reader)?,
         _ => World::read_checkpoint(&mut reader)?,
     };
     // O limiar vem da configuração de sessão, não precisa alterar o formato
@@ -2155,7 +2156,8 @@ const MAX_VALIDATED_GENOMES: usize = 20_000;
 fn write_validated_genomes(writer: &mut impl Write, genomes: &[Genome]) -> io::Result<()> {
     write_u32_run(writer, genomes.len().min(MAX_VALIDATED_GENOMES) as u32)?;
     for genome in genomes.iter().take(MAX_VALIDATED_GENOMES) {
-        writer.write_all(genome.bytes())?;
+        // V9.0.0: os pools da interface original seguem com 157 bytes.
+        writer.write_all(&genome.bytes()[..PRE_MUTATOR_GENOME_BYTES])?;
     }
     Ok(())
 }
@@ -2164,9 +2166,11 @@ fn read_validated_genomes(reader: &mut impl Read) -> io::Result<Vec<Genome>> {
     let count = read_count_run(reader, MAX_VALIDATED_GENOMES)?;
     let mut genomes = Vec::with_capacity(count);
     for _ in 0..count {
-        let mut bits = [0; GENOME_BYTES];
+        let mut bits = [0; PRE_MUTATOR_GENOME_BYTES];
         reader.read_exact(&mut bits)?;
-        genomes.push(Genome::from_bytes(bits));
+        let mut genome = Genome::from_pre_mutator_bytes(bits);
+        genome.fold_legacy_activity();
+        genomes.push(genome);
     }
     Ok(genomes)
 }
@@ -2175,7 +2179,7 @@ fn read_validated_genomes_pre_food_pheromone(reader: &mut impl Read) -> io::Resu
     let count = read_count_run(reader, MAX_VALIDATED_GENOMES)?;
     let mut genomes = Vec::with_capacity(count);
     for _ in 0..count {
-        let mut bits = [0; GENOME_BYTES];
+        let mut bits = [0; PRE_MUTATOR_GENOME_BYTES];
         reader.read_exact(&mut bits)?;
         genomes.push(Genome::from_pre_food_pheromone_bytes(bits));
     }

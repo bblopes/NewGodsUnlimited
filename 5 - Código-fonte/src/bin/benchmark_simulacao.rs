@@ -19,7 +19,7 @@ use new_gods_unlimited::{
     },
     simulation::{
         genome::{
-            GENOME_BYTES, Genome, LEGACY_V1_GENOME_BYTES, PRE_FOOD_SENSOR_RANGE_GENOME_BYTES,
+            Genome, LEGACY_V1_GENOME_BYTES, PRE_FOOD_SENSOR_RANGE_GENOME_BYTES, PRE_MUTATOR_GENOME_BYTES,
             PRE_NEURAL_NODE_ACTIVITY_GENOME_BYTES,
         },
         world::{
@@ -30,7 +30,7 @@ use new_gods_unlimited::{
 };
 
 const RUN_MAGIC: [u8; 8] = *b"ECSRUN01";
-const MAX_RUN_FORMAT_VERSION: u32 = 26;
+const MAX_RUN_FORMAT_VERSION: u32 = 27;
 const MAX_VALIDATED_GENOMES: usize = 20_000;
 
 #[derive(Clone, Copy, Debug)]
@@ -569,7 +569,7 @@ fn skip_engine_settings(reader: &mut impl Read, version: u32) -> io::Result<()> 
             ));
         }
         let bytes_per_genome = if version >= 17 {
-            GENOME_BYTES
+            PRE_MUTATOR_GENOME_BYTES
         } else if version >= 16 {
             PRE_NEURAL_NODE_ACTIVITY_GENOME_BYTES
         } else if version >= 10 {
@@ -604,7 +604,8 @@ fn read_world_for_run_version(reader: &mut impl Read, version: u32) -> io::Resul
         23 => World::read_checkpoint_pre_burn_motor(reader),
         24 => World::read_checkpoint_pre_biomass(reader),
         25 => World::read_checkpoint_pre_fatigue(reader),
-        26 => World::read_checkpoint(reader),
+        26 => World::read_checkpoint_pre_mutators(reader),
+        27 => World::read_checkpoint(reader),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "versão de checkpoint desconhecida",

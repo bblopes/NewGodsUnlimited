@@ -476,7 +476,7 @@ function tabCelulas() {
       </div>`)}
     ${sec('corpo', 'Corpo', `<div class="readouts">${ro('Raio físico', fmt(d.radius, 1) + ' u', '', 'cRad')}${ro('Tamanho', fmt(r, 2) + ' R', '', 'cSize')}${ro('Velocidade máx.', fmt(8 / Math.sqrt(Math.max(r, 0.01)), 2) + ' u/tick', 'wide', 'cSpeed')}</div>`)}
     ${sec('sensores', 'Sensores', `<div class="readouts">${ro('Alcance visual', fmt(d.sensor_range) + ' u', '', 'cRange')}${ro('Custo do sensor', fmt(d.sensor_cost, 4) + '/tick', '', 'cCost')}${ro('Alcance químico', '500 u')}${ro('Idade máxima (alelo)', fmt(d.max_age) + ' ticks')}</div><button class="btn sm" data-act="layerOn" data-v="cones">${ic('eye')}Mostrar cones na arena</button>`)}
-    ${sec('rede', `Rede neural ao vivo`, `<div class="hint">P1, P2 e P3 deste indivíduo: <b class="mono">${d.genome_map ? d.genome_map.channels.map((c, k) => `P${k + 1}=C${c}`).join(' · ') : '—'}</b></div><div id="nnBox">${neuralNet({ ...d, channels: d.genome_map?.channels })}</div><div class="legend"><span><i style="background:var(--ok)"></i>sinal positivo</span><span><i style="background:var(--dg)"></i>negativo</span><span><i style="background:var(--s4)"></i>nó inativo geneticamente</span><span><i style="background:none;border:1px dashed var(--mu2)"></i>sensor não lido (não calculado)</span><span><i style="background:none;border-top:1px dashed var(--mu2);border-radius:0;height:0;margin-top:5px"></i>ligação inerte (nó desligado)</span></div>`)}
+    ${sec('rede', `Rede neural ao vivo`, `<div class="hint">P1, P2 e P3 deste indivíduo: <b class="mono">${d.genome_map ? d.genome_map.channels.map((c, k) => `P${k + 1}=C${c}`).join(' · ') : '—'}</b></div><div id="nnBox">${neuralNet({ ...d, channels: d.genome_map?.channels })}</div><div class="legend"><span><i style="background:var(--ok)"></i>sinal positivo</span><span><i style="background:var(--dg)"></i>negativo</span><span><i style="background:var(--s4)"></i>nó fora de um caminho até motor (não funciona, não custa)</span><span><i style="background:none;border:1px dashed var(--mu2)"></i>sensor não lido (não calculado)</span><span><i style="background:none;border-top:1px dashed var(--mu2);border-radius:0;height:0;margin-top:5px"></i>ligação inerte (não chega a um motor)</span></div>`)}
     ${sec('genoma', 'Código genético', genomeDisclosure(d.genome, d.genome_map))}
   `;
   return head('Células', `${fmt(F?.population)} vivas`) + top + `<div class="side-body" style="padding-top:0">${body}</div>`;
@@ -535,7 +535,7 @@ function neuralNet(d) {
     <text x="34" y="9" text-anchor="middle" style="fill:var(--mu2)">sensores</text><text x="150" y="9" text-anchor="middle" style="fill:var(--mu2)">internos</text><text x="266" y="9" text-anchor="middle" style="fill:var(--mu2)">motores</text>
     ${inertWires}${wires}${nodes}</svg>`;
 }
-const SECTION_COLORS = { fiacao: 'var(--ac)', canais: '#b48cf0', alcance: 'var(--ok)', atividade: 'var(--wa)', reserva: 'var(--mu2)' };
+const SECTION_COLORS = { fiacao: 'var(--ac)', canais: '#b48cf0', alcance: 'var(--ok)', atividade: 'var(--wa)', reserva: 'var(--mu2)', mutadores: '#e0628a' };
 function genomeGrid(bits, map) {
   const colorAt = i => {
     if (!map) return 'var(--ac)';

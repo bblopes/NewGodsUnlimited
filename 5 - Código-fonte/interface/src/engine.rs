@@ -21,11 +21,12 @@ use new_gods_unlimited::config::{WORLD_HEIGHT, WORLD_WIDTH};
 use new_gods_unlimited::environment::flow::{FlowField, FlowPreset};
 use new_gods_unlimited::environment::map::{MapDefinition, MAP_GRID_HEIGHT, MAP_GRID_WIDTH};
 use new_gods_unlimited::simulation::brain::{
-    AGE_SENSOR_SLOT, EXTERNAL_SLOT_COUNT, INTERNAL_START, MOTOR_START, SLOT_COUNT,
+    AGE_SENSOR_SLOT, EXTERNAL_SLOT_COUNT, INTERNAL_START, MOTOR_START, NEURAL_NODE_COUNT, SLOT_COUNT,
     TIMER_INTERNAL_START,
 };
 use new_gods_unlimited::simulation::genome::{
-    Genome, BITS_PER_RECORD, CONNECTION_RECORDS, GENOME_BIT_COUNT, GENOME_BYTES,
+    Genome, MutatorTarget, BITS_PER_RECORD, CHANNEL_REGION_OFFSET, CONNECTION_RECORDS, FIELD_NAMES,
+    GENOME_BIT_COUNT, MUTATOR_BITS, MUTATOR_COUNT, MUTATOR_OFFSET, MUTATOR_REGION_NAMES,
 };
 use new_gods_unlimited::simulation::biomass::{
     BiomassSettings, DEFAULT_BIOMASS_BITE, DEFAULT_BIOMASS_GRAVITY, DEFAULT_BIOMASS_RANGE,
@@ -2050,7 +2051,7 @@ impl WorkerState {
                     .map(|log| log.1.clone())
                     .unwrap_or_default();
                 let cabecalho = CabecalhoDaRun {
-                    formato: 7,
+                    formato: 8,
                     nome: name.clone(),
                     env: self.env.clone(),
                     init: self.init.clone(),
@@ -2843,10 +2844,12 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
             .to_owned()
     };
     let neural_bits = CONNECTION_RECORDS * BITS_PER_RECORD;
-    let channel_start = neural_bits - 9;
+    // V9.0.0 (A4): canais em região própria, no fim do genoma.
+    let channel_start = CHANNEL_REGION_OFFSET;
     let allele_start = neural_bits;
     let activity_start = allele_start + 5;
-    let activity_length = GENOME_BIT_COUNT - activity_start;
+    let activity_length = NEURAL_NODE_COUNT;
+    let reserve_start = activity_start + activity_length;
 
     let mut records = Vec::with_capacity(CONNECTION_RECORDS);
     for index in 0..CONNECTION_RECORDS {
@@ -2906,11 +2909,27 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
         })
         .collect();
 
-    let total_bytes_bits = GENOME_BYTES * 8;
-    let reserve: String = (GENOME_BIT_COUNT..total_bytes_bits)
-        .map(|index| {
-            let byte = genome.bytes()[index / 8];
-            if byte & (1 << (7 - index % 8)) != 0 { '1' } else { '0' }
+    let reserve = slice(reserve_start, MUTATOR_OFFSET - reserve_start);
+    // A1: mutadores ativos, em palavras.
+    let mutators = genome.mutators();
+    let mutator_bits = slice(MUTATOR_OFFSET, MUTATOR_COUNT * MUTATOR_BITS);
+    let describe = |target: MutatorTarget| -> String {
+        match target {
+            MutatorTarget::Global => "genoma inteiro".to_owned(),
+            MutatorTarget::Region(region) => format!("região {}", MUTATOR_REGION_NAMES[region]),
+            MutatorTarget::Record(record) => format!("registro {record}"),
+            MutatorTarget::Field(record, field) => format!("{} do registro {record}", FIELD_NAMES[field]),
+        }
+    };
+    let mutator_list: Vec<String> = mutators
+        .iter()
+        .map(|mutator| {
+            format!(
+                "M{} → {} ×{}",
+                mutator.index,
+                describe(mutator.target),
+                if mutator.level == 0 { "0 (congela)".to_owned() } else { format!("{:.2}", mutator.factor) }
+            )
         })
         .collect();
 
@@ -2937,7 +2956,7 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
                 channels[0], channels[1], channels[2]
             ),
             note: format!(
-                "Três grupos de 3 bits ({}, {}, {}). Ficam nos 9 bits finais da fiação, sobrepostos ao registro 63.{}",
+                "Três grupos de 3 bits ({}, {}, {}). Desde a V9 têm região própria no fim do genoma (antes ficavam dentro do registro 63).{}",
                 raw_channels[0],
                 raw_channels[1],
                 raw_channels[2],
@@ -2980,11 +2999,27 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
         GenomeSection {
             key: "reserva".to_owned(),
             name: "Reserva".to_owned(),
-            start: GENOME_BIT_COUNT,
+            start: reserve_start,
             length: reserve.len(),
             bits: reserve,
             summary: "não usada".to_owned(),
-            note: "Bits que sobram no último byte; ficam livres para regras futuras.".to_owned(),
+            note: "Bits livres para regras futuras; não mutam.".to_owned(),
+        },
+        GenomeSection {
+            key: "mutadores".to_owned(),
+            name: "Mutadores (mutação da mutação)".to_owned(),
+            start: MUTATOR_OFFSET,
+            length: MUTATOR_COUNT * MUTATOR_BITS,
+            bits: mutator_bits,
+            summary: format!("{} de {MUTATOR_COUNT} ativos", mutators.len()),
+            note: if mutator_list.is_empty() {
+                "24 genes de 16 bits: ativo, tipo (geral, região, registro ou campo), endereço, campo e nível (0 congela; 8 = 1×; 15 = 8×). Nenhum ativo: toda a mutação está na taxa-base (1 em 1.024 por bit).".to_owned()
+            } else {
+                format!(
+                    "24 genes de 16 bits: ativo, tipo, endereço, campo e nível (0 congela; 8 = 1×; 15 = 8×). Camadas multiplicam. Ativos: {}.",
+                    mutator_list.join(" · ")
+                )
+            },
         },
     ];
     if let Some(max_age) = max_age {
@@ -2995,7 +3030,10 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
             length: 0,
             bits: String::new(),
             summary: format!("idade máxima {max_age} ticks"),
-            note: "Alelo separado do genoma: não muda cor, similaridade nem PG.".to_owned(),
+            note: format!(
+                "Alelo separado do genoma: não muda cor, similaridade nem PG. Chance de mudar 1 bit por nascimento: 1/64 × {:.2} (mutadores).",
+                genome.longevity_mutation_multiplier()
+            ),
         });
     }
     GenomeMap {
