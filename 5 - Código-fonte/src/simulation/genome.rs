@@ -340,6 +340,17 @@ impl Genome {
         genome
     }
 
+    /// V9.3.0: Baseline automutação. Mesma fiação e mesmos genes da
+    /// Baseline, mas já nasce com dois mutadores ligados: geral ×2,6 (nível
+    /// 12) e neurônios ×4,4 (nível 13). Explora mais desde o começo, e os
+    /// próprios mutadores evoluem a partir daí.
+    pub fn baseline_automutation() -> Self {
+        let mut genome = Self::baseline();
+        genome.write_mutator(0, true, MutatorTarget::Global, 12);
+        genome.write_mutator(1, true, MutatorTarget::Region(5), 13);
+        genome
+    }
+
     /// Acrescenta a reprodução de última hora a um genoma existente, sem
     /// mexer nas ligações que já funcionam. Usa registros sem efeito (inativos,
     /// ilegais ou que tocam um nó desligado) e liga o motor Reproduzir.
@@ -515,14 +526,23 @@ impl Genome {
                 let kind = self.read_bits(offset + 1, 2);
                 let address = self.read_bits(offset + 3, 6) as usize;
                 let field = self.read_bits(offset + 9, 2) as usize;
-                let level = self.read_bits(offset + 11, 4) as u8;
+                // V9.3.0: o nível é gravado com XOR 8, então um mutador de
+                // bits zerados que liga é neutro (nível 8 = 1×). Antes ele virava
+                // "genoma inteiro × 0" e congelava a linhagem (run 30/11).
+                let level = (self.read_bits(offset + 11, 4) as u8) ^ 8;
                 let target = match kind {
                     0 => MutatorTarget::Global,
                     1 => MutatorTarget::Region(address % MUTATOR_REGION_NAMES.len()),
                     2 => MutatorTarget::Record(address),
                     _ => MutatorTarget::Field(address, field),
                 };
-                Some(Mutator { index, target, level, factor: mutator_factor(level) })
+                // V9.3.0: geral e região não congelam (piso 1/8×); só ligação
+                // e campo (nível micro) podem ir a zero.
+                let factor = match target {
+                    MutatorTarget::Global | MutatorTarget::Region(_) => mutator_factor(level.max(1)),
+                    _ => mutator_factor(level),
+                };
+                Some(Mutator { index, target, level, factor })
             })
             .collect()
     }
@@ -540,7 +560,7 @@ impl Genome {
         self.write_bits(offset + 1, 2, kind);
         self.write_bits(offset + 3, 6, address & 63);
         self.write_bits(offset + 9, 2, field & 3);
-        self.write_bits(offset + 11, 4, level as u32 & 15);
+        self.write_bits(offset + 11, 4, (level as u32 & 15) ^ 8);
     }
 
     /// A1: multiplicador de cada bit hereditário (camadas multiplicam:
@@ -1499,20 +1519,37 @@ mod tests {
     }
 
     #[test]
-    fn a1_level_zero_freezes_its_target_even_against_a_global_boost() {
+    fn v9_3_only_micro_targets_can_freeze() {
         let mut genome = Genome::baseline();
-        // Congela a região dos mutadores (eles não mudam) e o registro 0.
-        genome.write_mutator(0, true, MutatorTarget::Region(4), 0);
-        genome.write_mutator(1, true, MutatorTarget::Record(0), 0);
-        genome.write_mutator(2, true, MutatorTarget::Global, 15);
-        let mut state = 5;
-        let mut child = genome.clone();
-        for _ in 0..2_000 {
-            child = Genome::mutated_from(&child, &mut state);
-        }
-        assert_eq!(child.read_record(0), genome.read_record(0), "registro 0 congelado");
-        assert_eq!(child.mutators(), genome.mutators(), "mutadores congelados");
-        assert!(child.similarity_to(&genome) < 0.99, "o resto mutou bastante");
+        genome.write_mutator(0, true, MutatorTarget::Global, 0);
+        genome.write_mutator(1, true, MutatorTarget::Region(4), 0);
+        genome.write_mutator(2, true, MutatorTarget::Record(0), 0);
+        let factors = genome.mutation_multipliers().unwrap();
+        assert!((factors[BITS_PER_RECORD * 5] - 0.125).abs() < 1e-4, "geral tem piso 1/8");
+        assert!((factors[MUTATOR_OFFSET] - 0.125 * 0.125).abs() < 1e-5, "geral × região, sem zerar");
+        assert_eq!(factors[0], 0.0, "o registro pode congelar");
+    }
+
+    #[test]
+    fn v9_3_a_zeroed_mutator_that_switches_on_is_neutral() {
+        let mut genome = Genome::baseline();
+        genome.set_bit(MUTATOR_OFFSET + 4 * MUTATOR_BITS, true);
+        let mutators = genome.mutators();
+        assert_eq!(mutators.len(), 1);
+        assert_eq!(mutators[0].target, MutatorTarget::Global);
+        assert_eq!(mutators[0].level, 8);
+        assert_eq!(mutators[0].factor, 1.0);
+    }
+
+    #[test]
+    fn v9_3_baseline_automutation_explores_more() {
+        let plain = Genome::baseline();
+        let auto = Genome::baseline_automutation();
+        assert_eq!(auto.decode_connections().len(), plain.decode_connections().len());
+        assert_eq!(auto.neuron_params(), plain.neuron_params());
+        let factors = auto.mutation_multipliers().unwrap();
+        assert!((factors[0] - mutator_factor(12)).abs() < 1e-4);
+        assert!((factors[NEURON_GENE_OFFSET] - mutator_factor(12) * mutator_factor(13)).abs() < 1e-3);
     }
 
     #[test]

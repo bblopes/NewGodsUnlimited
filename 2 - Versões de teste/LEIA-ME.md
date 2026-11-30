@@ -53,6 +53,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 | `V9 - Simbiose e genoma/V9.0.0/` | ✨ Nó funciona só num caminho de sensor até motor; fito vermelho (Doomsday Protocol); biomassa presa só com membrana; membrana de pé só abre com Queimar; 24 genes mutadores (A1) e canais P1–P3 em região própria (A4); genoma de 207 bytes | 30/11/2026 |
 | `V9 - Simbiose e genoma/V9.1.0/` | ✨ Neurônio genético (viés, inclinação e limiar por nó; sai o limiar fixo); longevidade dentro do genoma; presets por seção, preset global e "abrir com este"; genoma de 302 bytes | 30/11/2026 |
 | `V9 - Simbiose e genoma/V9.2.0/` | ⚡ Rodada de otimização com o mesmo resultado: divisão do fito em duas fases, grade compacta das molas, grades que limpam só as casas usadas, raios da biomassa em cache; perfil do alimento em 4 partes | 30/11/2026 |
+| `V9 - Simbiose e genoma/V9.3.0/` | 🐛 Mutador zerado que liga agora é neutro (antes congelava o genoma inteiro; causa do clone da run 30/11); geral e região não congelam; Baseline automutação | 30/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.4/` | Sensor de contato com membrana (Mb) e motor Queimar (Qm); Baseline já perfura; membrana segura a comida; empuxo × coesão, adesão e fagocitose pela colônia | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.7/` | Pré-aquecimento: a run abre só com fito e as células entram com 3000 fitos; abre e já roda | 29/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.6/` | Membrana só em colônia com 8+ fitos, fina (<6) não bloqueia, teto de 40; a Baseline volta a comer | 29/11/2026 |
