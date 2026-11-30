@@ -14,6 +14,7 @@ grande mudança dela:
 | `V7 - Dinâmicas de sobrevivência/` | V7.x | **dinâmicas de sobrevivência**: decisões caras (ligar um motor custa, com ou sem alvo), fadiga, custo dos sensores; começa pelas medidas de comportamento |
 | `V8 - Protocolos de pressão/` | V8.x | **protocolos de pressão**: o programa aplica pressões sozinho na sessão (secas pelo sol em ciclos de estabilidade) e mostra estatísticas ao vivo; passo antes do Laboratório |
 | `V9 - Simbiose e genoma/` | V9.x | **simbiose e genoma**: cérebro decidido pela fiação, fito vermelho que distribui a biomassa da colônia, membrana que só abre com Queimar, genes mutadores (mutação da mutação) e o genoma maior |
+| `V10 - Linhagens e heranças/` | V10.x | **linhagens e heranças**: genealogia real (quem é filho de quem), árvore por amarração, aba Linhagens, família e herança no indivíduo, gráfico de rio |
 | `V6 - Fitoplâncton e biomassa/` | V6.x | **fitoplâncton e biomassa**: fito com energia e genoma, colônias com membrana, biomassa; começa pelo livro-caixa de energia |
 
 ```text
@@ -58,6 +59,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 | `V9 - Simbiose e genoma/V9.5.0/` | ✨ Painel da colônia (hover com ID, clique abre a aba, lista, anterior/próxima, seguir) e idade da colônia; paredes mais rígidas (teste exato, folga das células, membrana e biomassa não atravessam, borda do mundo conta) | 30/11/2026 |
 | `V9 - Simbiose e genoma/V9.5.1/` | 🖥️ Clique na colônia abre a visão dela (corrigido); aba Colônia com margem, ordenação clicando no cabeçalho (inclusive pelo número) e colônia aberta com destaque amarelo forte | 30/11/2026 |
 | `V9 - Simbiose e genoma/V9.5.2/` | 🧰 Membranas rompidas: rompimentos por 1k ticks e trechos abertos em Demografia, linha no painel da colônia e na gravação | 30/11/2026 |
+| `V10 - Linhagens e heranças/V10.0.0/` | 🧰 Genealogia no motor: mãe, nó da árvore por amarração, tabela de nós com pico e extinção, bloco próprio no save; simulação e hash iguais | 30/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.4/` | Sensor de contato com membrana (Mb) e motor Queimar (Qm); Baseline já perfura; membrana segura a comida; empuxo × coesão, adesão e fagocitose pela colônia | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.7/` | Pré-aquecimento: a run abre só com fito e as células entram com 3000 fitos; abre e já roda | 29/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.6/` | Membrana só em colônia com 8+ fitos, fina (<6) não bloqueia, teto de 40; a Baseline volta a comer | 29/11/2026 |

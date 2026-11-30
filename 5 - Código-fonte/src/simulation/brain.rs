@@ -390,6 +390,11 @@ impl Brain {
         self.internal_state = state;
     }
 
+    /// V10.0.0: ligações efetivas (para a amarração da genealogia).
+    pub fn connections(&self) -> &[DecodedConnection] {
+        &self.connections
+    }
+
     pub fn connection_count(&self) -> usize {
         self.connections.len()
     }

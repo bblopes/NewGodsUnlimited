@@ -33,6 +33,7 @@ título das Releases do GitHub:
 | V7 | **Dinâmicas de sobrevivência** | decisões caras: ligar Queimar, Fagocitar e outros motores custa com ou sem alvo, fadiga, custo dos sensores lidos; começa pelas medidas de comportamento (V7.0.0); ver `Propostas/PROPOSTA_V7_DECISOES_CARAS.md` |
 | V8 | **Protocolos de pressão** | pressões automáticas na sessão: status de estabilidade da simulação e ciclos controlados de estabilidade (desliga o sol quando estabiliza, religa quando sobra X% dos fitos), painel lateral e aba de estatísticas ao vivo; sai da V7.0.0, junção com a V7 depois |
 | V9 | **Simbiose e genoma** | cérebro pela fiação, fito vermelho (Doomsday Protocol) e biomassa presa só com membrana, membrana que só abre com Queimar, genes mutadores (mutação da mutação), depois neurônio genético, longevidade no genoma e presets |
+| V10 | **Linhagens e heranças** | genealogia real: quem é filho de quem, árvore em que cada nó é uma amarração ("N gerações nessa amarração"), aba Linhagens, família e herança no indivíduo, gráfico de rio, varreduras no gravador; ver `Propostas/PROPOSTA_V10_LINHAGENS_E_HERANCAS.md` |
 
 Uma nova versão maior (V3…) ganha o título da mudança grande que ela traz.
 

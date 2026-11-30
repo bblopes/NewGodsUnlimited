@@ -14,6 +14,7 @@ use crate::{
         map::{MapDefinition, WallClearance},
     },
     simulation::brain::{Brain, MotorOutput, SensorInput},
+    simulation::genealogy::{wiring_of, Genealogy, NO_NODE},
     simulation::genome::{
         Genome, PRE_FOOD_SENSOR_RANGE_GENOME_BYTES, PRE_NEURAL_NODE_ACTIVITY_GENOME_BYTES,
     },
@@ -1117,6 +1118,11 @@ pub struct Organism {
     /// V7.1.0: fadiga de Queimar e de Fagocitar (0 a 1; vai no checkpoint).
     pub burn_fatigue: f32,
     pub phagocytosis_fatigue: f32,
+    /// V10.0.0: genealogia (fora do checkpoint; vai num bloco à parte).
+    /// `parent_id` 0 = sem mãe conhecida (fundadora).
+    pub parent_id: u64,
+    pub lineage_node: u32,
+    pub birth_tick: u64,
     /// V7.1.0: neste tick o motor já foi cobrado com alvo (transitório).
     burn_had_target: bool,
     phagocytosis_had_target: bool,
@@ -1573,6 +1579,8 @@ pub struct World {
     pub warmup_phyto_target: usize,
     /// V6.0.7: tick em que os fundadores do pré-aquecimento entraram.
     pub founders_released_at: Option<u64>,
+    /// V10.0.0: árvore de linhagens (não muda a simulação).
+    pub genealogy: Genealogy,
     pub map: MapDefinition,
     /// Fotografia química apenas do tick atual; não é persistida em saves.
     pub pheromones: PheromoneField,
@@ -1662,6 +1670,7 @@ impl World {
             pending_founders: Vec::new(),
             warmup_phyto_target: 0,
             founders_released_at: None,
+            genealogy: Genealogy::default(),
             membrane_block: DEFAULT_MEMBRANE_BLOCK,
             membrane_max: DEFAULT_MEMBRANE_MAX,
             membrane_regen: DEFAULT_MEMBRANE_REGEN,
@@ -2274,7 +2283,65 @@ impl World {
         observer.begin(TickPhase::Reproduction);
         self.reproduce_ready_organisms(reproduction_minimum, reproduction_limit);
         self.release_founders_if_ready();
+        // V10.0.0: recontagem da árvore a cada 16 ticks (a interface pede na hora).
+        if self.tick % 16 == 0 {
+            self.update_genealogy();
+        }
         observer.end(TickPhase::Reproduction);
+    }
+
+    /// V10.0.0: quem entrou sem mãe (fundador, inserido, save antigo) abre
+    /// uma linhagem; depois recontagem das vivas por nó. Uma passada nas
+    /// células; não usa sorteio nem mexe no estado da simulação.
+    pub fn update_genealogy(&mut self) {
+        self.assign_genealogy_founders();
+        self.genealogy
+            .refresh(self.organisms.iter().map(|organism| organism.lineage_node), self.tick);
+    }
+
+    fn assign_genealogy_founders(&mut self) {
+        let tick = self.tick;
+        for organism in &mut self.organisms {
+            if organism.lineage_node == NO_NODE {
+                organism.lineage_node = self.genealogy.open_founder(
+                    organism.id,
+                    &organism.genome,
+                    wiring_of(organism.brain.connections()),
+                    organism.generation,
+                    tick,
+                );
+            }
+        }
+    }
+
+    /// V10.0.0: bloco de genealogia para o fim da run salva.
+    pub fn write_genealogy(&self, writer: &mut impl Write) -> io::Result<()> {
+        let cells: Vec<(u64, u64, u32, u64)> = self
+            .organisms
+            .iter()
+            .map(|organism| (organism.id, organism.parent_id, organism.lineage_node, organism.birth_tick))
+            .collect();
+        self.genealogy.write_to(writer, &cells)
+    }
+
+    /// V10.0.0: lê o bloco de genealogia (se a run tiver um). Sem bloco,
+    /// cada célula vira fundadora da própria linhagem no próximo tick.
+    pub fn read_genealogy(&mut self, reader: &mut impl Read) -> io::Result<()> {
+        let (genealogy, cells) = Genealogy::read_from(reader)?;
+        let by_id: HashMap<u64, (u64, u32, u64)> = cells
+            .into_iter()
+            .map(|(id, parent, node, birth)| (id, (parent, node, birth)))
+            .collect();
+        self.genealogy = genealogy;
+        for organism in &mut self.organisms {
+            if let Some((parent, node, birth)) = by_id.get(&organism.id) {
+                organism.parent_id = *parent;
+                organism.lineage_node = if self.genealogy.nodes.contains_key(node) { *node } else { NO_NODE };
+                organism.birth_tick = *birth;
+            }
+        }
+        self.update_genealogy();
+        Ok(())
     }
 
     /// V6.0.7: o pré-aquecimento está segurando os fundadores?
@@ -3020,6 +3087,9 @@ impl World {
                 external_force,
                 burn_fatigue: 0.0,
                 phagocytosis_fatigue: 0.0,
+                parent_id: 0,
+                lineage_node: NO_NODE,
+                birth_tick: tick.saturating_sub(age_ticks),
                 burn_had_target: false,
                 phagocytosis_had_target: false,
                 motors,
@@ -3073,6 +3143,7 @@ impl World {
             pending_founders: Vec::new(),
             warmup_phyto_target: 0,
             founders_released_at: None,
+            genealogy: Genealogy::default(),
             membrane_block: DEFAULT_MEMBRANE_BLOCK,
             membrane_max: DEFAULT_MEMBRANE_MAX,
             membrane_regen: DEFAULT_MEMBRANE_REGEN,
@@ -4010,9 +4081,11 @@ impl World {
     }
 
     fn reproduce_ready_organisms(&mut self, minimum: f32, limit: f32) {
+        // V10.0.0: a mãe precisa ter nó antes de a filha nascer.
+        self.assign_genealogy_founders();
         let division_loss = self.decision_costs.division_loss;
         let mut lost_total = 0.0f64;
-        let parents: Vec<(Vec2, Genome, LongevityGene, u32, f32, bool)> = self
+        let parents: Vec<(Vec2, Genome, LongevityGene, u32, f32, bool, u64, u32)> = self
             .organisms
             .iter_mut()
             .filter_map(|organism| {
@@ -4038,6 +4111,8 @@ impl World {
                     organism.generation + 1,
                     child_energy,
                     caused_by_energy_limit,
+                    organism.id,
+                    organism.lineage_node,
                 ))
             })
             .collect();
@@ -4053,6 +4128,8 @@ impl World {
             generation,
             child_energy,
             caused_by_energy_limit,
+            parent_id,
+            parent_node,
         ) in parents
         {
             if caused_by_energy_limit {
@@ -4073,13 +4150,26 @@ impl World {
                 clamp_coordinate_to_world(parent_position.x + offset.x, child_radius, WORLD_WIDTH),
                 clamp_coordinate_to_world(parent_position.y + offset.y, child_radius, WORLD_HEIGHT),
             );
-            births.push(self.make_organism(
+            let mut child = self.make_organism(
                 position,
                 genome,
                 longevity_gene,
                 generation,
                 child_energy,
-            ));
+            );
+            // V10.0.0: genealogia (sem sorteio; não mexe na simulação).
+            child.parent_id = parent_id;
+            if parent_node != NO_NODE {
+                child.lineage_node = self.genealogy.register_birth(
+                    parent_node,
+                    child.id,
+                    &child.genome,
+                    wiring_of(child.brain.connections()),
+                    generation,
+                    self.tick,
+                );
+            }
+            births.push(child);
         }
         self.births_total += births.len() as u64;
         self.births_by_neural_decision_total += births_by_neural_decision;
@@ -5364,6 +5454,9 @@ impl World {
             external_force: Vec2::ZERO,
             burn_fatigue: 0.0,
             phagocytosis_fatigue: 0.0,
+            parent_id: 0,
+            lineage_node: NO_NODE,
+            birth_tick: self.tick,
             burn_had_target: false,
             phagocytosis_had_target: false,
             motors: MotorOutput::default(),
@@ -5947,6 +6040,52 @@ mod tests {
         let clamped = world.movement_weight.unwrap();
         assert_eq!(clamped.reference_energy, 1.0);
         assert_eq!(clamped.speed_exponent, 5.0);
+    }
+
+    #[test]
+    fn genealogia_filha_conhece_a_mae_e_o_no() {
+        let mut world = World::new(7, 20);
+        world.organisms.truncate(1);
+        world.organisms[0].energy = MAX_ENERGY;
+        world.set_decision_costs(DecisionCosts::legacy());
+        let mother = world.organisms[0].id;
+
+        world.reproduce_ready_organisms(MAX_ENERGY, MAX_ENERGY);
+        world.update_genealogy();
+
+        assert_eq!(world.organisms.len(), 2);
+        let mother_node = world.organisms[0].lineage_node;
+        let child = &world.organisms[1];
+        assert_eq!(child.parent_id, mother);
+        assert_ne!(mother_node, NO_NODE);
+        assert_ne!(child.lineage_node, NO_NODE);
+        let node = &world.genealogy.nodes[&child.lineage_node];
+        // Mesma amarração: mesmo nó; amarração diferente: nó-filho do da mãe.
+        if child.lineage_node != mother_node {
+            assert_eq!(node.parent, Some(mother_node));
+        }
+        let total: u32 = world.genealogy.nodes.values().map(|node| node.alive).sum();
+        assert_eq!(total, 2);
+    }
+
+    #[test]
+    fn genealogia_volta_igual_no_bloco_e_nao_mexe_no_checkpoint() {
+        let mut world = World::new(11, 30);
+        let mut before = Vec::new();
+        world.write_checkpoint(&mut before).unwrap();
+        world.update_genealogy();
+        let mut after = Vec::new();
+        world.write_checkpoint(&mut after).unwrap();
+        assert_eq!(before, after);
+        let mut block = Vec::new();
+        world.write_genealogy(&mut block).unwrap();
+        let mut back = World::read_checkpoint(&mut after.as_slice()).unwrap();
+        back.read_genealogy(&mut block.as_slice()).unwrap();
+        for (left, right) in world.organisms.iter().zip(&back.organisms) {
+            assert_eq!(left.lineage_node, right.lineage_node);
+            assert_eq!(left.parent_id, right.parent_id);
+        }
+        assert_eq!(back.genealogy.nodes.len(), world.genealogy.nodes.len());
     }
 
     #[test]

@@ -324,6 +324,8 @@ pub fn salvar_run(base: &Path, cabecalho: &CabecalhoDaRun, mundo: &World) -> io:
         saida.write_all(&(json.len() as u32).to_le_bytes())?;
         saida.write_all(&json)?;
         mundo.write_checkpoint(&mut saida)?;
+        // V10.0.0: genealogia num bloco à parte, depois do mundo.
+        mundo.write_genealogy(&mut saida)?;
         saida.flush()?;
     }
     fs::rename(&temporario, pasta.join(&arquivo))?;
@@ -345,7 +347,7 @@ pub fn ler_run(base: &Path, arquivo: &str) -> io::Result<(CabecalhoDaRun, World)
     let cabecalho: CabecalhoDaRun = serde_json::from_slice(&json).map_err(io::Error::other)?;
     // Formato 1 (V5.0.3 a V6.0.0): fitoplâncton sem estoque nem genoma.
     // Formato 2 (V6.0.1): fito com estoque e genoma, sem colônia.
-    let mundo = match cabecalho.formato {
+    let mut mundo = match cabecalho.formato {
         0 | 1 => World::read_checkpoint_pre_phyto_energy(&mut leitor)?,
         2 => World::read_checkpoint_pre_phyto_colony(&mut leitor)?,
         3 => World::read_checkpoint_pre_phyto_membrane(&mut leitor)?,
@@ -358,6 +360,11 @@ pub fn ler_run(base: &Path, arquivo: &str) -> io::Result<(CabecalhoDaRun, World)
         8 => World::read_checkpoint_pre_neuron_genes(&mut leitor)?,
         _ => World::read_checkpoint(&mut leitor)?,
     };
+    // V10.0.0: runs antigas não têm o bloco; cada célula vira fundadora.
+    if mundo.read_genealogy(&mut leitor).is_err() {
+        mundo.genealogy = Default::default();
+        mundo.update_genealogy();
+    }
     Ok((cabecalho, mundo))
 }
 
