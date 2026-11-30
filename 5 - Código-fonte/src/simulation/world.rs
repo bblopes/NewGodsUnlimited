@@ -4182,13 +4182,6 @@ impl World {
         sources
     }
 
-    /// V6.0.3: grossura de cada colônia e manutenção de cada trecho.
-    ///
-    /// `T = joelho × ln(1 + escala × reserva / borda / joelho)`: engrossar
-    /// custa mais quanto maior a borda e, depois do joelho, cada ponto a mais
-    /// rende cada vez menos (sem teto bruto). A borda é o número de nós ×
-    /// espaçamento. Cada nó volta para `T` à taxa de regeneração, pagando com
-    /// a própria parte da reserva; acima de `T` ele é cortado para `T`.
     /// V9.0.0: fitos vermelhos (Doomsday Protocol). Cada um digere, por
     /// tick, uma quantidade fixa da biomassa presa da própria colônia (só em
     /// colônia com membrana), fica com 10% (é o que o mantém vivo: ele paga
@@ -4256,6 +4249,13 @@ impl World {
         self.food.iter().filter(|particle| particle.red).count()
     }
 
+    /// V6.0.3: grossura de cada colônia e manutenção de cada trecho.
+    ///
+    /// `T = joelho × ln(1 + escala × reserva / borda / joelho)`: engrossar
+    /// custa mais quanto maior a borda e, depois do joelho, cada ponto a mais
+    /// rende cada vez menos (sem teto bruto). A borda é o número de nós ×
+    /// espaçamento. Cada nó volta para `T` à taxa de regeneração, pagando com
+    /// a própria parte da reserva; acima de `T` ele é cortado para `T`.
     fn update_phytoplankton_membranes(&mut self) {
         let slots = self.colony_slots as usize;
         let mut scratch = std::mem::take(&mut self.phyto_scratch);
