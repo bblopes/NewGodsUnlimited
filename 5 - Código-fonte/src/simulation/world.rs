@@ -230,6 +230,9 @@ pub struct ColonyReport {
     pub center: Vec2,
     pub radius: f32,
     pub cells_inside: u32,
+    /// V9.5.2: trechos abertos agora e rompimentos desde a abertura.
+    pub open_segments: u32,
+    pub breaches: u32,
     /// Médias: estoque, membrana, coesão, longevidade.
     pub genes: [f32; 4],
 }
@@ -1519,6 +1522,10 @@ pub struct World {
     /// partiu, ou 0). Não vai no checkpoint: num save carregado, a idade conta
     /// da abertura.
     colony_born: std::collections::HashMap<u32, (u64, u32)>,
+    /// V9.5.2: trechos de membrana rompidos pelo Queimar (contagem desde a
+    /// abertura) e por colônia (não vão no checkpoint).
+    pub membrane_breaches_total: u64,
+    colony_breaches: std::collections::HashMap<u32, u32>,
     /// V6.0.2: próximos ids de fito e de colônia (0 = recalcular pelo maior
     /// id existente; não vão no checkpoint).
     next_phyto_id: u32,
@@ -1641,6 +1648,8 @@ impl World {
             phytoplankton_metabolism: DEFAULT_PHYTOPLANKTON_METABOLISM,
             phytoplankton_starved: 0,
             colony_born: std::collections::HashMap::new(),
+            membrane_breaches_total: 0,
+            colony_breaches: std::collections::HashMap::new(),
             next_phyto_id: 0,
             next_colony_id: 0,
             colony_dirty: true,
@@ -3050,6 +3059,8 @@ impl World {
             phytoplankton_metabolism: DEFAULT_PHYTOPLANKTON_METABOLISM,
             phytoplankton_starved: 0,
             colony_born: std::collections::HashMap::new(),
+            membrane_breaches_total: 0,
+            colony_breaches: std::collections::HashMap::new(),
             next_phyto_id: 0,
             next_colony_id: 0,
             colony_dirty: true,
@@ -3173,12 +3184,23 @@ impl World {
         }
         let alive: std::collections::HashSet<u32> = self.food.iter().map(|p| p.colony).collect();
         self.colony_born.retain(|colony, _| alive.contains(colony));
+        self.colony_breaches.retain(|colony, _| alive.contains(colony));
     }
 
     /// V9.5.0: tick de nascimento da colônia e de qual colônia ela se partiu
     /// (0 = nasceu de um fito solto). `None` se ela nasceu antes da abertura.
     pub fn colony_birth(&self, colony: u32) -> Option<(u64, u32)> {
         self.colony_born.get(&colony).copied()
+    }
+
+    /// V9.5.2: trechos de membrana abertos agora (rompidos e ainda sem
+    /// fechar) e quantas colônias têm pelo menos um.
+    pub fn membrane_open_now(&self) -> (usize, usize) {
+        let mut colonies: Vec<u32> = self.food.iter().filter(|p| p.breached).map(|p| p.colony).collect();
+        let segments = colonies.len();
+        colonies.sort_unstable();
+        colonies.dedup();
+        (segments, colonies.len())
     }
 
     /// V9.5.0: resumo de todas as colônias com pelo menos `min_size` fitos.
@@ -3240,6 +3262,7 @@ impl World {
             report.membrane |= p.in_membrane_colony();
             report.membrane_reserve += p.membrane_share;
             report.cohesion += p.cohesion;
+            report.open_segments += p.breached as u32;
             if p.node {
                 report.border += 1;
                 membrane_sum += p.membrane;
@@ -3261,6 +3284,7 @@ impl World {
         }
         report.genes = genes.map(|g| g / n);
         report.reserve = self.biomass.iter().filter(|b| b.colony == colony).map(|b| b.energy).sum();
+        report.breaches = self.colony_breaches.get(&colony).copied().unwrap_or(0);
         // Células dentro: centro a menos de 85% do raio da colônia.
         let inside = (radius * 0.85).max(0.0);
         report.cells_inside = self
@@ -4937,7 +4961,13 @@ impl World {
                     particle.membrane = (particle.membrane - share).max(0.0);
                     particle.burning = true;
                     if particle.membrane < block {
-                        particle.breached = true;
+                        // V9.5.2: conta o rompimento (trecho que acabou de abrir).
+                        if !particle.breached {
+                            let colony = particle.colony;
+                            self.membrane_breaches_total += 1;
+                            *self.colony_breaches.entry(colony).or_insert(0) += 1;
+                        }
+                        self.food[j].breached = true;
                     }
                 }
             }
@@ -7323,6 +7353,9 @@ mod tests {
         }
         burning.apply_membrane_contacts();
         assert!(burning.food.iter().any(|p| p.breached), "o trecho queimado abre");
+        // V9.5.2: o rompimento é contado.
+        assert!(burning.membrane_breaches_total > 0);
+        assert!(burning.membrane_open_now().0 > 0);
         assert!(burning.food.iter().any(|p| !p.shielded(burning.membrane_block)));
     }
 
