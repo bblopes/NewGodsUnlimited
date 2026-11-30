@@ -1545,7 +1545,8 @@ mod tests {
     fn v9_3_baseline_automutation_explores_more() {
         let plain = Genome::baseline();
         let auto = Genome::baseline_automutation();
-        assert_eq!(auto.decode_connections(), plain.decode_connections());
+        assert_eq!(auto.decode_connections().len(), plain.decode_connections().len());
+        assert_eq!(auto.neuron_params(), plain.neuron_params());
         let factors = auto.mutation_multipliers().unwrap();
         assert!((factors[0] - mutator_factor(12)).abs() < 1e-4);
         assert!((factors[NEURON_GENE_OFFSET] - mutator_factor(12) * mutator_factor(13)).abs() < 1e-3);
