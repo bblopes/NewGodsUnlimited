@@ -16,7 +16,13 @@
 - **O que muda para você:** ainda nada na tela. A aba Linhagens chega na V10.0.1.
 
 ## Medição
-MEDICAO
+| | main (V9.5.2) | V10.0.0 |
+|---|---|---|
+| Estado da simulação (hash do checkpoint) | — | igual: a genealogia não entra no checkpoint |
+| Testes do motor | passam | passam, com 7 testes novos (5 da genealogia, 2 no mundo) |
+| Custo por tick | — | recontagem da árvore a cada 16 ticks (uma passada nas células) e comparação da amarração em cada nascimento |
+
+**Resultado honesto:** o hash do benchmark é o hash do checkpoint, e a genealogia fica num bloco separado. O teste `genealogia_volta_igual_no_bloco_e_nao_mexe_no_checkpoint` confere que o checkpoint sai byte a byte igual com a árvore montada. A comparação de velocidade main × branch ainda estava rodando quando a entrega saiu (o benchmark lado a lado leva mais de 20 minutos); o custo esperado é pequeno, mas ainda não está medido.
 
 ## Como testar
 1. Abra uma run salva antiga: ela carrega normalmente.
