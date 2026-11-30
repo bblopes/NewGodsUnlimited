@@ -1661,6 +1661,7 @@ impl WorkerState {
         let acao = self.pressao.amostra(tick, self.world.organisms.len(), self.world.food.len(), &regras, self.env.pressure_on);
         let Some(acao) = acao else { return };
         let antes = self.world.sun.intensity;
+        let basal_antes = self.world.sun.basal;
         let (depois, resumo, fase) = match &acao {
             pressao::Acao::Desligar => {
                 let n = self.pressao.cortes.last().map(|c| c.numero).unwrap_or(0);
@@ -1681,7 +1682,12 @@ impl WorkerState {
             }
         };
         match acao {
-            pressao::Acao::Desligar => self.world.sun.intensity = 0.0,
+            // V8.0.3: sol desligado = sem luz nenhuma (intensidade e luz basal);
+            // a abiogênese também para enquanto durar (ver o laço de ticks).
+            pressao::Acao::Desligar => {
+                self.world.sun.intensity = 0.0;
+                self.world.sun.basal = 0.0;
+            }
             pressao::Acao::Religar(_) => self.world.sun = self.env.sun(),
         }
         let numero = self.pressao.cortes.last().map(|c| c.numero).unwrap_or(0);
@@ -1696,7 +1702,10 @@ impl WorkerState {
                     "protocolo": "ciclos_controlados_de_estabilidade",
                     "fase": fase,
                     "desligamento": numero,
-                    "mudancas": { "sun_intensity": { "antes": antes, "depois": depois, "variacao_pct": variacao } },
+                    "mudancas": {
+                        "sun_intensity": { "antes": antes, "depois": depois, "variacao_pct": variacao },
+                        "sun_basal": { "antes": basal_antes, "depois": self.world.sun.basal },
+                    },
                 }),
             );
         }
@@ -1756,6 +1765,7 @@ impl WorkerState {
                 // V8.0.0: o sol continua desligado se o protocolo está no meio de um desligamento.
                 if self.pressao.sol_desligado && self.env.pressure_on {
                     self.world.sun.intensity = 0.0;
+                    self.world.sun.basal = 0.0;
                 }
                 self.world.set_anti_cramming(self.env.anti_cramming());
                 self.world.reproduction_minimum = self.env.min_repro;
@@ -2627,10 +2637,12 @@ fn worker(
         let mut ticks_done = 0u32;
         pool.install(|| for _ in 0..batch {
             ticks_done += 1;
+            // V8.0.3: sem abiogênese enquanto o protocolo mantém o sol desligado.
+            let emission = if state.pressao.sol_desligado { 0.0 } else { state.env.emission };
             state.world.tick(
                 &state.flow,
-                state.env.emission,
-                state.env.emission,
+                emission,
+                emission,
                 state.env.lifetime,
                 state.env.food_energy,
                 state.env.mental,

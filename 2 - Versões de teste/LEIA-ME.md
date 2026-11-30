@@ -48,6 +48,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 | `V8 - Protocolos de pressão/V8.0.1/` | 🎛️ Abre com as condições da última run (29/11): mapa SETUP DREAM 2, células, biologia e física | 29/11/2026 |
 | `V8 - Protocolos de pressão/V8.0.2/` | 🐛 Protocolo de pressão reconhece a população depois de uma extinção (população mínima não fica em 0) | 29/11/2026 |
 | `V8 - Protocolos de pressão/V8.1.0/` | ✨ Peso pela energia guardada (menos velocidade e nado mais caro para células cheias); Células com Reprodução, Decisões caras e Peso, com gráfico ao vivo | 29/11/2026 |
+| `V8 - Protocolos de pressão/V8.1.1/` | 🐛 Sol desligado pelo protocolo apaga também a luz basal e para a abiogênese (fito não nasce mais durante a seca) | 29/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.4/` | Sensor de contato com membrana (Mb) e motor Queimar (Qm); Baseline já perfura; membrana segura a comida; empuxo × coesão, adesão e fagocitose pela colônia | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.7/` | Pré-aquecimento: a run abre só com fito e as células entram com 3000 fitos; abre e já roda | 29/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.6/` | Membrana só em colônia com 8+ fitos, fina (<6) não bloqueia, teto de 40; a Baseline volta a comer | 29/11/2026 |
