@@ -12,7 +12,9 @@
 - **O que muda para você:** durante o desligamento, nenhum fito nasce. Os fitos só caem, e o desligamento acaba quando sobra o % escolhido. A seca fica mais forte que na V8.1.0, então vale começar com "Fitos que sobrevivem" mais alto (70%).
 
 ## Medição
-(preenchida pelo CI antes do merge)
+Só a interface mudou (protocolo e laço de ticks do programa). O motor da biblioteca é o mesmo da V8.1.0: o benchmark e os testes do motor dão o mesmo resultado. A compilação e os testes da interface passaram no CI.
+
+**Resultado honesto:** com o protocolo desligado, nada muda. Com ele ligado, a simulação muda de propósito: durante o desligamento não há luz nem abiogênese. Isso deixa as secas mais fortes e mais curtas que na V8.1.0.
 
 ## Como testar
 1. Abra a run, ligue o protocolo e espere o "sol desligado".
