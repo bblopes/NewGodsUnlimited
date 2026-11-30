@@ -1000,7 +1000,12 @@ mod tests {
     fn random_genome_decodes_to_half_of_its_records_as_active_connections() {
         let mut state = 42;
         let genome = Genome::random(&mut state);
-        assert_eq!(genome.decode_connections().len(), CONNECTION_RECORDS / 2);
+        // V9: das 32 ligações ativas, só entram as que estão num caminho de
+        // sensor até motor.
+        let decoded = genome.decode_connections();
+        assert!(!decoded.is_empty() && decoded.len() <= CONNECTION_RECORDS / 2);
+        let live = genome.live_nodes();
+        assert!(decoded.iter().all(|c| connection_is_live(&live, c.source, c.destination)));
     }
 
     #[test]
@@ -1216,7 +1221,8 @@ mod tests {
         let connections = migrated.decode_connections();
         assert!(connections.iter().any(|c| c.source == 26 && c.destination == 28));
         assert!(connections.iter().any(|c| c.source == 28 && c.destination == MOTOR_START + 10));
-        assert!(migrated.neural_slot_is_active(BURN_MOTOR_SLOT));
+        // V9: Queimar entra sem nenhuma ligação, então não funciona.
+        assert!(!migrated.neural_slot_is_active(BURN_MOTOR_SLOT));
     }
 
     #[test]
