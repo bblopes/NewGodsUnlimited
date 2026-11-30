@@ -1470,6 +1470,8 @@ pub struct World {
     pub phytoplankton_bit_flip: f32,
     /// V9.4.0: metabolismo do fito (energia do estoque gasta por tick).
     pub phytoplankton_metabolism: f32,
+    /// V9.4.0: fitos mortos de fome desde a abertura (diagnóstico; não vai no checkpoint).
+    pub phytoplankton_starved: u64,
     /// V6.0.2: próximos ids de fito e de colônia (0 = recalcular pelo maior
     /// id existente; não vão no checkpoint).
     next_phyto_id: u32,
@@ -1590,6 +1592,7 @@ impl World {
             phytoplankton_stock_limit: DEFAULT_PHYTOPLANKTON_STOCK_LIMIT,
             phytoplankton_bit_flip: DEFAULT_PHYTOPLANKTON_BIT_FLIP,
             phytoplankton_metabolism: DEFAULT_PHYTOPLANKTON_METABOLISM,
+            phytoplankton_starved: 0,
             next_phyto_id: 0,
             next_colony_id: 0,
             colony_dirty: true,
@@ -1927,6 +1930,7 @@ impl World {
             if particle.stock < 0.0 && particle.age_ticks >= PHYTOPLANKTON_STARVATION_GRACE {
                 *expired = true;
                 *starved = true;
+                self.phytoplankton_starved += 1;
             }
         }
         observer.end(TickPhase::FoodDivision);
@@ -2994,6 +2998,7 @@ impl World {
             phytoplankton_stock_limit: DEFAULT_PHYTOPLANKTON_STOCK_LIMIT,
             phytoplankton_bit_flip: DEFAULT_PHYTOPLANKTON_BIT_FLIP,
             phytoplankton_metabolism: DEFAULT_PHYTOPLANKTON_METABOLISM,
+            phytoplankton_starved: 0,
             next_phyto_id: 0,
             next_colony_id: 0,
             colony_dirty: true,

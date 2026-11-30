@@ -381,14 +381,53 @@ fn measure_without_instrumentation(
     ticks: u64,
 ) -> Measurement {
     let mut world = make_world(seed, population, founders, defaults);
-    for _ in 0..warmup_ticks {
+    // V9.4.0: NGU_DIAG=N imprime o estado a cada N ticks (diagnóstico).
+    let diag: u64 = std::env::var("NGU_DIAG").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    if let Some(metabolism) = std::env::var("NGU_METAB").ok().and_then(|v| v.parse::<f32>().ok()) {
+        world.set_phytoplankton_metabolism(metabolism);
+    }
+    for step in 0..warmup_ticks + ticks {
+        if step == warmup_ticks {
+            break;
+        }
         advance(&mut world, flow, defaults, false);
+        if diag > 0 && step % diag == 0 {
+            diagnose(&world);
+        }
     }
     let started = Instant::now();
     for _ in 0..ticks {
         advance(&mut world, flow, defaults, false);
     }
+    if diag > 0 {
+        diagnose(&world);
+    }
     measurement(world, started.elapsed())
+}
+
+fn diagnose(world: &World) {
+    let membraned = {
+        let mut colonies: Vec<u32> =
+            world.food.iter().filter(|p| p.in_membrane_colony()).map(|p| p.colony).collect();
+        colonies.sort_unstable();
+        colonies.dedup();
+        colonies.len()
+    };
+    let stock: f32 = world.food.iter().map(|p| p.stock).sum();
+    println!(
+        "diag tick {} células {} fitos {} colônias_membrana {} vermelhos {} fome_fito {} estoque_fitos {:.0} comida_células {:.0} biomassa {} bio_comida {:.0} bio_de_fito {:.0}",
+        world.tick,
+        world.organisms.len(),
+        world.food.len(),
+        membraned,
+        world.red_phytoplankton_count(),
+        world.phytoplankton_starved,
+        stock,
+        world.ledger.food,
+        world.biomass.len(),
+        world.biomass_ledger.eaten,
+        world.biomass_ledger.from_phyto,
+    );
 }
 
 fn measure_with_profile(

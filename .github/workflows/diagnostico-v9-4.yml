@@ -1,0 +1,37 @@
+# Diagnóstico temporário da V9.4.0 (sessao-100). Apagar antes do merge.
+name: Diagnóstico V9.4
+on:
+  push:
+    branches: ['v9-4-0']
+    paths: ['.github/workflows/diagnostico-v9-4.yml', '5 - Código-fonte/src/**']
+jobs:
+  diag:
+    runs-on: windows-latest
+    timeout-minutes: 80
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: '5 - Código-fonte'
+    strategy:
+      fail-fast: false
+      matrix:
+        metab: ['0.02', '0']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            5 - Código-fonte/target
+          key: bench-${{ hashFiles('5 - Código-fonte/Cargo.lock') }}
+      - run: cargo build --release --bin benchmark_simulacao
+      - name: sessao-100
+        timeout-minutes: 60
+        env:
+          NGU_DIAG: '1000'
+          NGU_METAB: ${{ matrix.metab }}
+        run: |
+          $run = (Resolve-Path 'dados-de-teste/populacao-referencia.ecosrun').Path
+          ./target/release/benchmark_simulacao.exe --cenario sessao --populacao 100 --ticks 200 --aquecimento 15000 --repeticoes 1 --run-validado $run --sem-arquivo
