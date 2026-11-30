@@ -506,6 +506,15 @@ function runsBlock() {
 }
 
 // V9.5.0: painel da colônia (C1) e idade (C2).
+// Colônia (2+ fitos) com um fito a até 32 u do ponto, ou null.
+function colonyAt(wx, wy) {
+  if (!F?.food_colony?.length) return null;
+  let best = -1, bd = 32 * 32; const fd = F.food;
+  for (let i = 0, n = F.food_colony.length; i < n; i++) { const dx = fd[i * 2] - wx, dy = fd[i * 2 + 1] - wy, q = dx * dx + dy * dy; if (q < bd) { bd = q; best = i; } }
+  if (best < 0) return null;
+  const id = F.food_colony[best]; let n = 0; for (const c of F.food_colony) if (c === id) n++;
+  return n >= 2 ? { id, n } : null;
+}
 function sendColonyPanel() { send({ type: 'colony_panel', open: S.tab === 'colonia' && !S.collapsed, id: S.colonySel ?? null }); }
 // V9.5.1: ordena por qualquer coluna (clique no cabeçalho; clicar de novo inverte).
 function colonyOrder() {
@@ -516,7 +525,10 @@ function colonyOrder() {
 }
 function openColony(id) {
   S.colonySel = id; S.colHist = { id, pts: [], last: -1 }; S.colGone = false;
-  const c = (F?.colonies || []).find(c => c.id === id); if (c) { cam.cx = c.x; cam.cy = c.y; }
+  // Centraliza pela posição dos fitos (a lista só vem com a aba aberta).
+  let sx = 0, sy = 0, n = 0; const fc = F?.food_colony || [];
+  for (let i = 0; i < fc.length; i++) if (fc[i] === id) { sx += F.food[i * 2]; sy += F.food[i * 2 + 1]; n++; }
+  if (n) { cam.cx = sx / n; cam.cy = sy / n; }
   if (S.tab !== 'colonia' || S.collapsed) { S.tab = 'colonia'; S.collapsed = false; renderRail(); }
   sendColonyPanel(); renderPanel(); renderStage();
 }
@@ -1469,17 +1481,7 @@ function draw() {
   // V9.5.0: colônia sob o mouse (superfície clareia; ID no balão).
   S.hoverColony = null;
   const canHover = mouse.inside && !mouse.down && !S.insert && !S.flagPlacing && !editingMap() && F.food_colony && F.food_colony.length;
-  if (canHover) {
-    const [hx, hy] = toWorld(mouse.x, mouse.y);
-    if (cellAt(hx, hy) < 0) {
-      let best = -1, bd = 32 * 32; const fd = F.food;
-      for (let i = 0, n = F.food_colony.length; i < n; i++) { const dx = fd[i * 2] - hx, dy = fd[i * 2 + 1] - hy, q = dx * dx + dy * dy; if (q < bd) { bd = q; best = i; } }
-      if (best >= 0) {
-        const id = F.food_colony[best]; let n = 0; for (const c of F.food_colony) if (c === id) n++;
-        if (n >= 2) S.hoverColony = { id, n };
-      }
-    }
-  }
+  if (canHover) { const [hx, hy] = toWorld(mouse.x, mouse.y); if (cellAt(hx, hy) < 0) S.hoverColony = colonyAt(hx, hy); }
   const colonyPath = (id, r) => {
     ctx.beginPath(); let any = false;
     for (let i = 0, n = F.food_colony.length; i < n; i++) {
@@ -1676,7 +1678,9 @@ cv.addEventListener('mouseup', e => {
   }
   if (editingMap()) return;
   const h = cellAt(wx, wy); if (h >= 0) { selectCell(F.ids[h]); return; }
-  if (S.hoverColony) openColony(S.hoverColony.id);
+  // V9.5.1: procura a colônia na hora do clique (enquanto o botão está
+  // apertado o hover fica desligado, e por isso o clique não abria nada).
+  const col = colonyAt(wx, wy); if (col) openColony(col.id);
 });
 cv.addEventListener('wheel', e => {
   e.preventDefault(); const [wx, wy] = toWorld(mouse.x, mouse.y);
