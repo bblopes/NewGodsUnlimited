@@ -1014,11 +1014,6 @@ impl LongevityGene {
         Self::from_age_ticks((DEFAULT_LIFESPAN_TICKS as f32 * variation).round() as u64)
     }
 
-    /// V9.1.0 (A3): alelo lido do genoma.
-    pub fn from_allele(allele: u16) -> Self {
-        Self { allele }
-    }
-
     pub fn maximum_age_ticks(self) -> u64 {
         let range = MAX_LIFESPAN_TICKS - MIN_LIFESPAN_TICKS;
         MIN_LIFESPAN_TICKS + (range * self.allele as u64) / u16::MAX as u64
@@ -1042,7 +1037,8 @@ impl LongevityGene {
         self.allele
     }
 
-    fn from_allele(allele: u16) -> Self {
+    /// V9.1.0 (A3): alelo lido do genoma.
+    pub fn from_allele(allele: u16) -> Self {
         Self { allele }
     }
 }
