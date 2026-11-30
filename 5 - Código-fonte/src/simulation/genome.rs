@@ -1436,7 +1436,9 @@ mod tests {
         old.write_record(1, 0, 23, 8, true);
         // A leitura de uma run V18 passa pelas duas migrações: PF (+3) e
         // sensor de idade (+1).
-        let migrated = Genome::from_pre_food_pheromone_bytes(*old.bytes()).with_age_sensor_slot().with_membrane_slots();
+        let mut old_bytes = [0u8; PRE_MUTATOR_GENOME_BYTES];
+        old_bytes.copy_from_slice(&old.bytes()[..PRE_MUTATOR_GENOME_BYTES]);
+        let migrated = Genome::from_pre_food_pheromone_bytes(old_bytes).with_age_sensor_slot().with_membrane_slots();
         assert!(migrated.decode_connections().iter().any(|connection| {
             connection.source == INTERNAL_START
                 && connection.destination == MOTOR_START

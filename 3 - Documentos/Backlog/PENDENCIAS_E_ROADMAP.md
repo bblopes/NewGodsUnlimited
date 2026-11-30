@@ -3,6 +3,13 @@
 Levantamento de 21/11/2026 de tudo que os documentos marcam como pendente,
 conferido contra o código. Agrupado por tema, na ordem de dependência sugerida.
 
+## V9 — Simbiose e genoma (30/11/2026)
+
+- ✅ V9.0.0: nó funciona só num caminho de sensor até motor (fim dos bits de ligado); fito vermelho (Doomsday Protocol); biomassa presa só com membrana; membrana de pé só abre com Queimar; A1 (24 genes mutadores móveis, camadas que multiplicam, 0 a 8×) e A4 (canais P1–P3 em região própria). Genoma de 207 bytes.
+- Próximo nesta V9: **A2** neurônio genético (viés, inclinação, limiar), **A3** longevidade dentro do genoma, **presets** (proposta antiga da V9), **Genome Disclose** (PDF de referência viva do genoma).
+- Backlog do segmento genoma: ao observar uma célula que morre, pular para a mais parecida (hoje a aba some); descendência pai → filho que faça sentido (estudo, liga com genealogia).
+- Fito vermelho: evoluir para simbiose (quem recebe, reserva); medir quanto ele prolonga a vida das colônias nos ciclos de sol.
+
 ## V6 — Fitoplâncton e biomassa (planejada, 28/11/2026)
 
 Fitoplâncton em colônias com membrana (perfurar custa energia, fissão pela
@@ -116,9 +123,9 @@ genoma, canais químicos fora da fiação, aba Física, presets de mapa.
 
 ## 5. Genética
 
-- **Canais químicos sobrepostos à fiação** (achado de 21/11/2026): os 9 bits que escolhem P1/P2/P3 ficam dentro do registro de fiação #63 (bits 1207–1215). Decidir se separa numa região própria, o que exigiria migrar genomas e saves.
+- ~~**Canais químicos sobrepostos à fiação**~~ (feito na V9.0.0: região própria no fim do genoma).
 - ~~Atualizar `DOCUMENTACAO_ANALISE_GENETICA.md`~~ (feito em 22/11/2026).
-- **Mutação adaptativa**: três coeficientes hereditários. Decisão em aberto: faixa 0,25×–3,36× ou teto 4×. Ver [proposta](../Propostas/PROPOSTA_MUTACAO_ADAPTATIVA.md).
+- ~~**Mutação adaptativa**~~ (feito na V9.0.0 como 24 genes mutadores móveis por região, registro e campo, de 0 a 8×).
 - Decidir se a longevidade entra no `Genome` (hoje não afeta cor, PG nem similaridade).
 
 ## 6. Laboratório
