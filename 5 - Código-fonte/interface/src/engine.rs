@@ -2868,9 +2868,12 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
 
     let allele_bits = slice(allele_start, 5);
     let activity_bits = slice(activity_start, activity_length);
-    let active_nodes = activity_bits.chars().filter(|bit| *bit == '1').count();
-    let inactive_names: Vec<String> = (0..activity_length)
-        .filter(|index| activity_bits.as_bytes().get(*index) == Some(&b'0'))
+    // V9.0.0: os bits de atividade viraram vestígio (sempre 1). Quem
+    // funciona é decidido pela fiação: nó num caminho de sensor até motor.
+    let live = genome.live_nodes();
+    let active_nodes = live.iter().filter(|on| **on).count();
+    let live_names: Vec<String> = (0..live.len())
+        .filter(|index| live[*index])
         .map(|index| {
             let slot = if index < MOTOR_START - INTERNAL_START {
                 INTERNAL_START + index
@@ -2938,17 +2941,17 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
         },
         GenomeSection {
             key: "atividade".to_owned(),
-            name: "Atividade dos nós neurais".to_owned(),
+            name: "Atividade dos nós (vestígio desde a V9)".to_owned(),
             start: activity_start,
             length: activity_length,
             bits: activity_bits,
-            summary: format!("{active_nodes} de {activity_length} nós ligados"),
-            note: if inactive_names.is_empty() {
-                "Um bit por nó, na ordem I0–I15, T1–T3 e os 11 motores. Todos ligados.".to_owned()
+            summary: format!("{active_nodes} de {activity_length} nós funcionando pela fiação"),
+            note: if live_names.is_empty() {
+                "Desde a V9 estes bits não decidem nada (ficam em 1 e não mutam). Um nó funciona quando está num caminho de sensor até motor. Nenhum funciona.".to_owned()
             } else {
                 format!(
-                    "Um bit por nó, na ordem I0–I15, T1–T3 e os 11 motores. Desligados: {}.",
-                    inactive_names.join(", ")
+                    "Desde a V9 estes bits não decidem nada (ficam em 1 e não mutam). Um nó funciona quando está num caminho de sensor até motor. Funcionando: {}.",
+                    live_names.join(", ")
                 )
             },
         },

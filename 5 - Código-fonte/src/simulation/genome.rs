@@ -229,11 +229,10 @@ impl Genome {
     /// cruzada do PF guia, ele nada na diagonal quando há gradiente nos dois
     /// eixos. Filhos mutam normalmente: nada aqui é fixo na linhagem.
     pub fn baseline() -> Self {
+        // V9.0.0: não há mais bit de ligado/desligado. Um nó funciona quando
+        // está num caminho efetivo de sensor até motor; os 31 bits antigos
+        // ficam todos em 1 (vestígio, sem efeito).
         let mut genome = Self::empty_with_default_sensor();
-        for index in 0..NEURAL_NODE_ACTIVITY_BITS {
-            genome.set_bit(NEURAL_NODE_ACTIVITY_OFFSET + index, false);
-        }
-        genome.enable_all_motor_nodes();
         let mut paths: Vec<(usize, usize, i8)> = Vec::with_capacity(26);
         for _ in 0..3 {
             paths.push((PF_X_SLOT, MOTOR_START + 1, 8)); // direita
@@ -246,7 +245,6 @@ impl Genome {
         for (record, (source, destination, weight)) in paths.into_iter().enumerate() {
             genome.write_record(record, source, destination, weight, true);
         }
-        genome.set_neural_slot_active(BURN_INTERNAL_SLOT, true);
         genome
     }
 
@@ -385,8 +383,12 @@ impl Genome {
 
     pub fn mutated_from(parent: &Self, random_state: &mut u64) -> Self {
         let mut child = parent.clone();
+        // V9.0.0: os 31 bits antigos de atividade neural não mutam mais (são
+        // vestígio, sempre 1). O sorteio continua passando por eles para não
+        // embaralhar a sequência aleatória dos demais bits.
+        let vestigial = NEURAL_NODE_ACTIVITY_OFFSET..NEURAL_NODE_ACTIVITY_OFFSET + NEURAL_NODE_ACTIVITY_BITS;
         for bit_index in 0..GENOME_BIT_COUNT {
-            if next_u32(random_state) % MUTATION_DENOMINATOR == 0 {
+            if next_u32(random_state) % MUTATION_DENOMINATOR == 0 && !vestigial.contains(&bit_index) {
                 child.flip_bit(bit_index);
             }
         }
@@ -394,12 +396,13 @@ impl Genome {
     }
 
     pub fn decode_connections(&self) -> Vec<DecodedConnection> {
+        let live = self.live_nodes();
         let mut connections = Vec::with_capacity(CONNECTION_RECORDS / 2);
         for record_index in 0..CONNECTION_RECORDS {
             let (source, destination, weight_steps, active) = self.read_record(record_index);
             if active
                 && is_legal_connection(source, destination)
-                && self.connection_uses_active_nodes(source, destination)
+                && connection_is_live(&live, source, destination)
             {
                 connections.push(DecodedConnection {
                     source,
@@ -427,10 +430,46 @@ impl Genome {
 
     /// Reconstrói um genoma salvo sem reinterpretar ou mutar seus bits.
     pub fn from_bytes(bits: [u8; GENOME_BYTES]) -> Self {
-        Self {
+        let mut genome = Self {
             bits,
             chemistry: OnceLock::new(),
+        };
+        genome.fold_legacy_activity();
+        genome
+    }
+
+    /// V9.0.0: até a V8 cada interno e motor tinha um bit de ligado. Um
+    /// genoma salvo antes disso pode ter registros ativos apontando para um
+    /// nó desligado; pela regra nova eles acordariam e mudariam o
+    /// comportamento. Aqui eles são desligados (bit ativo = 0) e os bits
+    /// antigos voltam a 1. Em genomas da V9 todos os bits já são 1, então a
+    /// chamada não muda nada (é idempotente).
+    pub fn fold_legacy_activity(&mut self) {
+        let raw_on = |genome: &Self, slot: usize| -> bool {
+            let index = if (INTERNAL_START..MOTOR_START).contains(&slot) {
+                slot - INTERNAL_START
+            } else if (MOTOR_START..SLOT_COUNT).contains(&slot) {
+                INTERNAL_COUNT + slot - MOTOR_START
+            } else {
+                return true;
+            };
+            genome.bit(NEURAL_NODE_ACTIVITY_OFFSET + index)
+        };
+        let all_on = (0..NEURAL_NODE_ACTIVITY_BITS)
+            .all(|index| self.bit(NEURAL_NODE_ACTIVITY_OFFSET + index));
+        if all_on {
+            return;
         }
+        for record_index in 0..CONNECTION_RECORDS {
+            let (source, destination, weight, active) = self.read_record(record_index);
+            if active
+                && is_legal_connection(source, destination)
+                && !(raw_on(self, destination) && raw_on(self, source))
+            {
+                self.write_record(record_index, source, destination, weight, false);
+            }
+        }
+        self.enable_all_neural_nodes();
     }
 
     /// Migra a topologia V18 (53 slots) para a V19 (56 slots). As quatro
@@ -442,6 +481,7 @@ impl Genome {
             bits,
             chemistry: OnceLock::new(),
         };
+        genome.fold_legacy_activity();
         for record_index in 0..CONNECTION_RECORDS {
             let (source, destination, weight, active) = genome.read_record(record_index);
             let valid = source < PRE_FOOD_PHEROMONE_SLOT_COUNT
@@ -503,10 +543,70 @@ impl Genome {
             .clamp(MIN_FOOD_SENSOR_RANGE, MAX_FOOD_SENSOR_RANGE)
     }
 
-    /// 30 bits, na ordem dos 19 internos e depois dos 11 motores. Sensores
-    /// externos não têm bit: são partes fixas da fisiologia.
+    /// Nós que funcionam, na ordem dos 19 internos e depois dos 12 motores.
+    /// V9.0.0: não vem mais de um bit; é o resultado de [`Self::live_nodes`].
     pub fn neural_node_activity(&self) -> [bool; NEURAL_NODE_COUNT] {
-        std::array::from_fn(|index| self.bit(NEURAL_NODE_ACTIVITY_OFFSET + index))
+        self.live_nodes()
+    }
+
+    /// V9.0.0: um nó funciona (e custa) só se fizer parte de um caminho
+    /// efetivo de algum sensor até algum motor:
+    /// 1. alcançável a partir dos sensores por registros ativos e legais;
+    /// 2. para internos, alcança um motor que também é alcançável.
+    /// Interno que só recebe (não chega a motor) ou que só envia (ninguém o
+    /// alimenta, então a saída é sempre 0) fica parado e não paga. Motor sem
+    /// nenhuma ligação efetiva chegando também.
+    pub fn live_nodes(&self) -> [bool; NEURAL_NODE_COUNT] {
+        let mut candidates = [(0usize, 0usize); CONNECTION_RECORDS];
+        let mut count = 0;
+        for record_index in 0..CONNECTION_RECORDS {
+            let (source, destination, _, active) = self.read_record(record_index);
+            if active && is_legal_connection(source, destination) {
+                candidates[count] = (source, destination);
+                count += 1;
+            }
+        }
+        let candidates = &candidates[..count];
+        // 1. Para frente, a partir dos sensores.
+        let mut reached = [false; SLOT_COUNT];
+        reached[..INTERNAL_START].iter_mut().for_each(|slot| *slot = true);
+        loop {
+            let mut changed = false;
+            for &(source, destination) in candidates {
+                if reached[source] && !reached[destination] {
+                    reached[destination] = true;
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        // 2. Para trás, a partir dos motores alcançados.
+        let mut useful = [false; SLOT_COUNT];
+        for slot in MOTOR_START..SLOT_COUNT {
+            useful[slot] = reached[slot];
+        }
+        loop {
+            let mut changed = false;
+            for &(source, destination) in candidates {
+                if source >= INTERNAL_START && reached[source] && useful[destination] && !useful[source] {
+                    useful[source] = true;
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        std::array::from_fn(|index| {
+            let slot = if index < INTERNAL_COUNT {
+                INTERNAL_START + index
+            } else {
+                MOTOR_START + index - INTERNAL_COUNT
+            };
+            useful[slot]
+        })
     }
 
     /// Migra genomas gravados antes da expansão química. A topologia antiga
@@ -697,8 +797,7 @@ impl Genome {
     }
 
     fn connection_uses_active_nodes(&self, source: usize, destination: usize) -> bool {
-        self.neural_slot_is_active(destination)
-            && (source < INTERNAL_START || self.neural_slot_is_active(source))
+        connection_is_live(&self.live_nodes(), source, destination)
     }
 
     /// Diz se um neurônio interno ou motor está habilitado pelo seu bit
@@ -712,7 +811,7 @@ impl Genome {
         } else {
             return false;
         };
-        self.bit(NEURAL_NODE_ACTIVITY_OFFSET + index)
+        self.live_nodes()[index]
     }
 
     fn set_neural_slot_active(&mut self, slot: usize, active: bool) {
@@ -810,6 +909,23 @@ impl Genome {
         let byte_index = bit_index / 8;
         self.bits[byte_index] ^= 1 << (7 - bit_index % 8);
     }
+}
+
+/// Ligação efetiva pela regra da V9: destino funcionando e, se a origem for
+/// um interno, origem funcionando também.
+fn connection_is_live(live: &[bool; NEURAL_NODE_COUNT], source: usize, destination: usize) -> bool {
+    let node = |slot: usize| -> Option<usize> {
+        if (INTERNAL_START..MOTOR_START).contains(&slot) {
+            Some(slot - INTERNAL_START)
+        } else if (MOTOR_START..SLOT_COUNT).contains(&slot) {
+            Some(INTERNAL_COUNT + slot - MOTOR_START)
+        } else {
+            None
+        }
+    };
+    let destination_live = node(destination).map_or(false, |index| live[index]);
+    let source_live = node(source).map_or(true, |index| live[index]);
+    destination_live && source_live
 }
 
 fn is_legal_connection(source: usize, destination: usize) -> bool {
@@ -945,27 +1061,68 @@ mod tests {
     }
 
     #[test]
-    fn inactive_neural_node_removes_its_incident_connections_and_changes_signature() {
+    fn v9_node_works_only_on_a_path_from_sensor_to_motor() {
+        let mut genome = Genome::empty_with_default_sensor();
+        let i0 = INTERNAL_START;
+        let i1 = INTERNAL_START + 1;
+        let i2 = INTERNAL_START + 2;
+        // Caminho completo: sensor 0 -> I0 -> motor esquerdo.
+        genome.write_record(0, 0, i0, 8, true);
+        genome.write_record(1, i0, MOTOR_START, 8, true);
+        // I1 só recebe (beco sem saída): não funciona, não paga.
+        genome.write_record(2, 1, i1, 8, true);
+        // I2 só envia (ninguém o alimenta): saída sempre 0, não funciona.
+        genome.write_record(3, i2, MOTOR_START + 1, 8, true);
+        let live = genome.live_nodes();
+        assert!(live[0], "I0 no caminho");
+        assert!(!live[1], "I1 beco sem saída");
+        assert!(!live[2], "I2 sem entrada");
+        assert!(live[INTERNAL_COUNT], "motor esquerdo alimentado");
+        assert!(!live[INTERNAL_COUNT + 1], "motor direito só tem I2 morto");
+        assert!(!live[INTERNAL_COUNT + 5], "Fagocitar sem ligação");
+        assert_eq!(genome.decode_connections().len(), 2);
+        let mut brain = crate::simulation::brain::Brain::default();
+        brain.configure_network(genome.decode_connections(), genome.neural_node_activity());
+        assert_eq!(brain.active_node_count(), 2);
+    }
+
+    #[test]
+    fn v9_inactive_record_wakes_a_motor_by_itself() {
+        let mut genome = Genome::empty_with_default_sensor();
+        genome.write_record(0, 7, MOTOR_START + 5, 8, false);
+        assert!(!genome.live_nodes()[INTERNAL_COUNT + 5]);
+        genome.write_record(0, 7, MOTOR_START + 5, 8, true);
+        assert!(genome.live_nodes()[INTERNAL_COUNT + 5]);
+        assert_eq!(genome.decode_connections().len(), 1);
+    }
+
+    #[test]
+    fn v9_legacy_genome_keeps_its_effective_wiring() {
         let mut state = 912;
         let mut genome = Genome::random(&mut state);
         genome.write_record(0, 0, MOTOR_START, 8, true);
-        let baseline = genome.clone();
-
+        // Até a V8: o motor esquerdo desligado pelo bit matava a ligação.
         genome.set_neural_slot_active(MOTOR_START, false);
+        let loaded = Genome::from_bytes(*genome.bytes());
+        assert!(!loaded.decode_connections().iter().any(|connection| {
+            connection.destination == MOTOR_START
+        }));
+        // Os bits antigos voltam a 1 e a chamada é idempotente.
+        assert!((0..NEURAL_NODE_ACTIVITY_BITS)
+            .all(|index| loaded.bit(NEURAL_NODE_ACTIVITY_OFFSET + index)));
+        let again = Genome::from_bytes(*loaded.bytes());
+        assert_eq!(again.bytes(), loaded.bytes());
+    }
 
-        assert!(!genome.neural_node_activity()[INTERNAL_COUNT]);
-        assert!(
-            baseline.decode_connections().iter().any(|connection| {
-                connection.source == 0 && connection.destination == MOTOR_START
-            })
-        );
-        assert!(
-            !genome.decode_connections().iter().any(|connection| {
-                connection.source == 0 && connection.destination == MOTOR_START
-            })
-        );
-        assert!(genome.similarity_to(&baseline) < 1.0);
-        assert_ne!(genome.pheromone_signature(), baseline.pheromone_signature());
+    #[test]
+    fn v9_mutation_never_touches_the_vestigial_activity_bits() {
+        let mut state = 77;
+        let mut genome = Genome::baseline();
+        for _ in 0..3_000 {
+            genome = Genome::mutated_from(&genome, &mut state);
+        }
+        assert!((0..NEURAL_NODE_ACTIVITY_BITS)
+            .all(|index| genome.bit(NEURAL_NODE_ACTIVITY_OFFSET + index)));
     }
 
     #[test]
@@ -978,11 +1135,9 @@ mod tests {
         let migrated = Genome::from_pre_neural_node_activity_bytes(old);
 
         assert!((migrated.food_sensor_range() - current.food_sensor_range()).abs() < 0.001);
-        assert!(
-            migrated
-                .neural_node_activity()
-                .into_iter()
-                .all(|active| active)
+        assert_eq!(
+            migrated.decode_connections().len(),
+            current.decode_connections().len()
         );
     }
 
@@ -992,6 +1147,8 @@ mod tests {
         let mut old = Genome::random(&mut state);
         // V18: I0 era 23 e o motor esquerdo era 42.
         old.write_record(0, 23, 42, 8, true);
+        // V9: I0 precisa ser alimentado para funcionar (sensor 0 -> I0).
+        old.write_record(1, 0, 23, 8, true);
         // A leitura de uma run V18 passa pelas duas migrações: PF (+3) e
         // sensor de idade (+1).
         let migrated = Genome::from_pre_food_pheromone_bytes(*old.bytes()).with_age_sensor_slot().with_membrane_slots();
@@ -1019,13 +1176,16 @@ mod tests {
     }
 
     #[test]
-    fn baseline_has_only_the_burn_internal_and_every_motor_active() {
+    fn baseline_has_only_the_burn_internal_and_the_wired_motors_active() {
         let genome = Genome::baseline();
         for slot in INTERNAL_START..MOTOR_START {
             assert_eq!(genome.neural_slot_is_active(slot), slot == BURN_INTERNAL_SLOT, "interno {slot}");
         }
+        // V9: só funcionam os motores com ligação: os 4 de nado, Reproduzir
+        // e Queimar.
+        let wired = [MOTOR_START, MOTOR_START + 1, MOTOR_START + 2, MOTOR_START + 3, REPRODUCE_MOTOR_SLOT, BURN_MOTOR_SLOT];
         for slot in MOTOR_START..SLOT_COUNT {
-            assert!(genome.neural_slot_is_active(slot), "motor {slot} inativo");
+            assert_eq!(genome.neural_slot_is_active(slot), wired.contains(&slot), "motor {slot}");
         }
         assert_eq!(genome.decode_connections().len(), 35);
         assert!(genome
