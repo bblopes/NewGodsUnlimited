@@ -222,6 +222,29 @@ pub struct EnvSettings {
     pub stab_quiet: f32,
     #[serde(default = "default_pressure_brake")]
     pub pressure_brake: f32,
+    /// V10.1.0 — Estações: o sol sobe e desce em onda (seno).
+    /// intensidade = média + amplitude × sen(2π × tick / período), entre 0 e 1.
+    /// Um protocolo de cada vez: com Estações ligado, os Cortes brutos param.
+    #[serde(default)]
+    pub pressure_wave_on: bool,
+    #[serde(default = "default_wave_mean")]
+    pub pressure_wave_mean: f32,
+    #[serde(default = "default_wave_amp")]
+    pub pressure_wave_amp: f32,
+    #[serde(default = "default_wave_period")]
+    pub pressure_wave_period: f32,
+}
+
+fn default_wave_mean() -> f32 {
+    0.6
+}
+
+fn default_wave_amp() -> f32 {
+    0.4
+}
+
+fn default_wave_period() -> f32 {
+    40_000.0
 }
 
 fn default_pressure_survive() -> f32 {
@@ -459,6 +482,10 @@ impl Default for EnvSettings {
             stab_min_cells: default_stab_min_cells(),
             stab_quiet: default_stab_quiet(),
             pressure_brake: default_pressure_brake(),
+            pressure_wave_on: false,
+            pressure_wave_mean: default_wave_mean(),
+            pressure_wave_amp: default_wave_amp(),
+            pressure_wave_period: default_wave_period(),
         }
     }
 }
@@ -558,6 +585,12 @@ impl EnvSettings {
         self.stab_min_cells = self.stab_min_cells.clamp(0.0, 100_000.0).round();
         self.stab_quiet = self.stab_quiet.clamp(0.0, 20.0).round();
         self.pressure_brake = self.pressure_brake.clamp(0.0, 10_000.0).round();
+        self.pressure_wave_mean = self.pressure_wave_mean.clamp(0.0, 1.0);
+        self.pressure_wave_amp = self.pressure_wave_amp.clamp(0.0, 1.0);
+        self.pressure_wave_period = self.pressure_wave_period.clamp(1_000.0, 10_000_000.0).round();
+        if self.pressure_wave_on {
+            self.pressure_on = false;
+        }
         self.ac_distance = self
             .ac_distance
             .clamp(MIN_EXCLUSION_DISTANCE, MAX_EXCLUSION_DISTANCE);
@@ -590,7 +623,18 @@ impl EnvSettings {
         c.stab_min_cells = d.stab_min_cells;
         c.stab_quiet = d.stab_quiet;
         c.pressure_brake = d.pressure_brake;
+        c.pressure_wave_on = d.pressure_wave_on;
+        c.pressure_wave_mean = d.pressure_wave_mean;
+        c.pressure_wave_amp = d.pressure_wave_amp;
+        c.pressure_wave_period = d.pressure_wave_period;
         c
+    }
+
+    /// V10.1.0: intensidade do sol das Estações neste tick.
+    pub fn wave_intensity(&self, tick: u64) -> f32 {
+        let period = self.pressure_wave_period.max(1.0) as f64;
+        let angle = std::f64::consts::TAU * (tick as f64 % period) / period;
+        (self.pressure_wave_mean + self.pressure_wave_amp * angle.sin() as f32).clamp(0.0, 1.0)
     }
 
     fn sun(&self) -> SunSettings {
@@ -1071,6 +1115,8 @@ pub struct Sample {
     pub deaths_phagocytosis: u64,
     pub deaths_age: u64,
     pub average_energy: f32,
+    /// V10.1.0: intensidade do sol no momento da amostra.
+    pub sun_intensity: f32,
     pub average_age: f32,
     pub average_generation: f32,
     pub max_generation: u32,
@@ -1882,7 +1928,7 @@ impl WorkerState {
     fn passo_pressao(&mut self) {
         let tick = self.world.tick;
         let regras = self.env.pressure_rules();
-        let acao = self.pressao.amostra(tick, self.world.organisms.len(), self.world.food.len(), &regras, self.env.pressure_on);
+        let acao = self.pressao.amostra(tick, self.world.organisms.len(), self.world.food.len(), &regras, self.env.pressure_on && !self.env.pressure_wave_on);
         let Some(acao) = acao else { return };
         let antes = self.world.sun.intensity;
         let basal_antes = self.world.sun.basal;
@@ -1991,6 +2037,9 @@ impl WorkerState {
                 self.world.set_biomass_settings(self.env.biomass());
                 self.world.set_membrane_rules(self.env.membrane_min_colony, self.env.membrane_block, self.env.membrane_max);
                 self.world.sun = self.env.sun();
+                if self.env.pressure_wave_on {
+                    self.world.sun.intensity = self.env.wave_intensity(self.world.tick);
+                }
                 // V8.0.0: o sol continua desligado se o protocolo está no meio de um desligamento.
                 if self.pressao.sol_desligado && self.env.pressure_on {
                     self.world.sun.intensity = 0.0;
@@ -3085,6 +3134,10 @@ fn worker(
                 }
                 break;
             }
+            // V10.1.0: Estações (o sol segue a onda; atualiza a cada 25 ticks).
+            if state.env.pressure_wave_on && state.world.tick % 25 == 0 {
+                state.world.sun.intensity = state.env.wave_intensity(state.world.tick);
+            }
             if state.world.tick % pressao::AMOSTRA_TICKS == 0 {
                 state.passo_pressao();
             }
@@ -3827,6 +3880,7 @@ fn capture_sample(world: &World) -> Sample {
         deaths_phagocytosis: world.deaths_by_phagocytosis_total,
         deaths_age: world.deaths_by_age_total,
         average_energy: world.average_energy(),
+        sun_intensity: world.sun.intensity,
         average_age: world.average_age_ticks(),
         average_generation: world.average_generation(),
         max_generation,
