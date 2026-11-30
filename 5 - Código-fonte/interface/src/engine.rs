@@ -29,7 +29,7 @@ use new_gods_unlimited::simulation::genome::{
 };
 use new_gods_unlimited::simulation::biomass::{
     BiomassSettings, DEFAULT_BIOMASS_BITE, DEFAULT_BIOMASS_GRAVITY, DEFAULT_BIOMASS_RANGE,
-    DEFAULT_BIOMASS_SMELL, DEFAULT_BIOMASS_YIELD,
+    DEFAULT_BIOMASS_SMELL, DEFAULT_BIOMASS_YIELD, DEFAULT_RED_PHYTO_CHANCE, DEFAULT_RED_PHYTO_CONSUMPTION,
 };
 use new_gods_unlimited::simulation::pheromone::{PheromoneDisplay, FIELD_HEIGHT, FIELD_WIDTH};
 use new_gods_unlimited::simulation::world::{
@@ -180,6 +180,11 @@ pub struct EnvSettings {
     pub biomass_bite: f32,
     #[serde(default = "default_biomass_smell")]
     pub biomass_smell: f32,
+    /// V9.0.0: fito vermelho (chance de nascer vermelho e consumo por tick).
+    #[serde(default = "default_red_chance")]
+    pub red_chance: f32,
+    #[serde(default = "default_red_consumption")]
+    pub red_consumption: f32,
     /// V6.0.6: colônia menor que isto não tem membrana.
     #[serde(default = "default_membrane_min_colony")]
     pub membrane_min_colony: f32,
@@ -257,6 +262,14 @@ fn default_biomass_bite() -> f32 {
 
 fn default_biomass_smell() -> f32 {
     DEFAULT_BIOMASS_SMELL
+}
+
+fn default_red_chance() -> f32 {
+    DEFAULT_RED_PHYTO_CHANCE
+}
+
+fn default_red_consumption() -> f32 {
+    DEFAULT_RED_PHYTO_CONSUMPTION
 }
 
 fn default_membrane_min_colony() -> f32 {
@@ -415,6 +428,8 @@ impl Default for EnvSettings {
             biomass_range: DEFAULT_BIOMASS_RANGE,
             biomass_bite: DEFAULT_BIOMASS_BITE,
             biomass_smell: DEFAULT_BIOMASS_SMELL,
+            red_chance: DEFAULT_RED_PHYTO_CHANCE,
+            red_consumption: DEFAULT_RED_PHYTO_CONSUMPTION,
             membrane_min_colony: DEFAULT_MEMBRANE_MIN_COLONY,
             membrane_block: DEFAULT_MEMBRANE_BLOCK,
             membrane_max: DEFAULT_MEMBRANE_MAX,
@@ -438,6 +453,8 @@ impl EnvSettings {
             range: self.biomass_range,
             bite: self.biomass_bite,
             smell: self.biomass_smell,
+            red_chance: self.red_chance,
+            red_consumption: self.red_consumption,
         }
     }
 
@@ -507,6 +524,8 @@ impl EnvSettings {
         self.biomass_range = self.biomass_range.clamp(20.0, 300.0);
         self.biomass_bite = self.biomass_bite.clamp(0.0, 5.0);
         self.biomass_smell = self.biomass_smell.clamp(0.0, 2.0);
+        self.red_chance = self.red_chance.clamp(0.0, 1.0);
+        self.red_consumption = self.red_consumption.clamp(0.0, 20.0);
         self.membrane_min_colony = self.membrane_min_colony.clamp(1.0, 500.0).round();
         self.membrane_block = self.membrane_block.clamp(0.0, 500.0);
         self.membrane_max = self.membrane_max.clamp(1.0, 5_000.0);
@@ -837,6 +856,8 @@ pub struct Frame {
     pub tick: u64,
     pub population: usize,
     pub food_count: usize,
+    /// V9.0.0: fitos vermelhos vivos.
+    pub red_count: usize,
     /// V6.0.7: pré-aquecimento em andamento: fitos necessários (0 = não) e
     /// quantas células esperam.
     pub warmup_phyto: usize,
@@ -2377,6 +2398,7 @@ impl WorkerState {
             tick: world.tick,
             population: world.organisms.len(),
             food_count: world.food.len(),
+            red_count: world.red_phytoplankton_count(),
             warmup_phyto: if world.warming_up() { world.warmup_phyto_target } else { 0 },
             warmup_cells: world.pending_founders.len(),
             tps: if self.paused { 0.0 } else { self.effective_tps },
@@ -3011,11 +3033,15 @@ fn binary_entropy(probability: f32) -> f32 {
 /// Cor do fito pela mistura dos genes: verde (estoque, fotossintetizante),
 /// marrom (membrana, cascudo) e amarelo (coesão, "alfinete").
 fn phyto_style(particle: &Phytoplankton, stock_limit: f32) -> u32 {
+    let full = (particle.fullness(stock_limit) * 255.0) as u32;
+    // V9.0.0: fito vermelho (Doomsday Protocol).
+    if particle.red {
+        return (full << 24) | (220 << 16) | (38 << 8) | 38;
+    }
     let [e, m, c] = particle.channel_fractions();
     let r = (e * 47.0 + m * 140.0 + c * 230.0).clamp(0.0, 255.0) as u32;
     let g = (e * 178.0 + m * 92.0 + c * 200.0).clamp(0.0, 255.0) as u32;
     let b = (e * 79.0 + m * 45.0 + c * 50.0).clamp(0.0, 255.0) as u32;
-    let full = (particle.fullness(stock_limit) * 255.0) as u32;
     (full << 24) | (r << 16) | (g << 8) | b
 }
 

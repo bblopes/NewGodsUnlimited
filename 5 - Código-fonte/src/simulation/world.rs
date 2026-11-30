@@ -193,6 +193,11 @@ pub const MAX_PHYTOPLANKTON_GENERATION: f32 =
     PHYTOPLANKTON_RATE_TO_GENERATION * MAX_PHYTOPLANKTON_REPRODUCTION_PER_TICK;
 /// Estoque em que o fito se divide (o dobro da área).
 pub const DEFAULT_PHYTOPLANKTON_STOCK_LIMIT: f32 = 92.0;
+/// V9.0.0: parte do que o fito vermelho digere que fica com ele (o resto
+/// vai para os fitos ligados). É também a manutenção dele por tick.
+pub const RED_PHYTO_KEEP: f32 = 0.10;
+/// V9.0.0: piso da firmeza da membrana de pé contra a célula.
+const MEMBRANE_WALL_FLOOR: f32 = 0.8;
 /// Chance de cada bit do genoma do fito virar no nascimento.
 pub const DEFAULT_PHYTOPLANKTON_BIT_FLIP: f32 = 0.02;
 /// A luz prolonga a vida, mas não congela o envelhecimento. A intensidade
@@ -605,6 +610,16 @@ pub struct Phytoplankton {
     pub node: bool,
     /// V6.0.4: este trecho foi queimado neste tick (não regenera agora).
     burning: bool,
+    /// V9.0.0: fito vermelho (Doomsday Protocol). Não faz fotossíntese nem
+    /// se divide: digere a biomassa presa da própria colônia, fica com 10% e
+    /// repassa o resto, em partes iguais, aos fitos ligados a ele.
+    pub red: bool,
+    /// V9.0.0: o trecho foi queimado abaixo da grossura de bloqueio e ainda
+    /// não regenerou: é a passagem aberta pelo Queimar. Não vai no checkpoint.
+    breached: bool,
+    /// V9.0.0: grossura-alvo da membrana da colônia deste fito (0 = colônia
+    /// sem membrana). Refeita a cada tick; não vai no checkpoint.
+    colony_membrane: f32,
 }
 
 impl Phytoplankton {
@@ -629,14 +644,28 @@ impl Phytoplankton {
             membrane: 0.0,
             node: true,
             burning: false,
+            red: false,
+            breached: false,
+            colony_membrane: 0.0,
         }
     }
 
     /// V6.0.4: o trecho de membrana deste fito ainda segura células.
     /// V6.0.6: só segura com a grossura mínima de bloqueio (`block`, pontos).
     #[inline]
+    /// V9.0.0: numa colônia com membrana de pé (grossura-alvo ≥ bloqueio),
+    /// todo nó segura, mesmo um trecho fino (recém-nascido ou pobre): só
+    /// abre o trecho que o Queimar levou abaixo do bloqueio (`breached`).
     pub fn shielded(&self, block: f32) -> bool {
-        self.node && self.membrane >= block.max(0.01)
+        let block = block.max(0.01);
+        self.node && (self.membrane >= block || (self.colony_membrane >= block && !self.breached))
+    }
+
+    /// V9.0.0: a colônia deste fito tem membrana (retém biomassa e pode ter
+    /// fito vermelho).
+    #[inline]
+    pub fn in_membrane_colony(&self) -> bool {
+        self.link_count > 0 && self.colony_membrane > 0.0
     }
 
     /// V6.0.4: rigidez do fito contra o empurrão (coesão e ligações).
@@ -1730,6 +1759,14 @@ impl World {
                 .iter()
                 .map(|particle| light_table.expired(map, particle)),
         );
+        // V9.0.0: o fito vermelho digere a biomassa presa e repassa; sem
+        // estoque (sem biomassa por tempo demais) ele morre.
+        self.feed_red_phytoplankton();
+        for (expired, particle) in food_expired.iter_mut().zip(&self.food) {
+            if particle.red && particle.stock <= 0.0 {
+                *expired = true;
+            }
+        }
         observer.end(TickPhase::FoodMovement);
         // ── Etapa 6b (V6.1.0): biomassa (gravidade, corrente, colônia, fusão)
         observer.begin(TickPhase::Biomass);
@@ -1985,7 +2022,8 @@ impl World {
                     built,
                     particle.position,
                     energy,
-                    if particle.link_count > 0 { particle.colony } else { 0 },
+                    // V9.0.0: só colônia com membrana retém a biomassa.
+                    if particle.in_membrane_colony() { particle.colony } else { 0 },
                 );
             }
             self.biomass_grid = grid;
@@ -2097,7 +2135,8 @@ impl World {
             write_u32(writer, food.id)?;
             write_u32(writer, food.colony)?;
             write_f32(writer, food.cohesion)?;
-            write_u32(writer, food.link_count as u32)?;
+            // V9.0.0: o bit 16 marca o fito vermelho (runs antigas têm 0).
+            write_u32(writer, food.link_count as u32 | if food.red { 1 << 16 } else { 0 })?;
             for link in food.links {
                 write_u32(writer, link)?;
             }
@@ -2426,7 +2465,9 @@ impl World {
                 particle.id = read_u32(reader)?;
                 particle.colony = read_u32(reader)?;
                 particle.cohesion = read_f32(reader)?;
-                particle.link_count = (read_u32(reader)? as usize).min(PHYTOPLANKTON_MAX_LINKS) as u8;
+                let word = read_u32(reader)?;
+                particle.red = word & (1 << 16) != 0;
+                particle.link_count = ((word & 0xFFFF) as usize).min(PHYTOPLANKTON_MAX_LINKS) as u8;
                 for link in &mut particle.links {
                     *link = read_u32(reader)?;
                 }
@@ -2868,6 +2909,8 @@ impl World {
             range: settings.range.clamp(20.0, biomass::BIOMASS_MAX_RANGE),
             bite: settings.bite.clamp(0.0, 5.0),
             smell: settings.smell.clamp(0.0, 2.0),
+            red_chance: settings.red_chance.clamp(0.0, 1.0),
+            red_consumption: settings.red_consumption.clamp(0.0, 20.0),
         };
     }
 
@@ -3997,6 +4040,73 @@ impl World {
     /// rende cada vez menos (sem teto bruto). A borda é o número de nós ×
     /// espaçamento. Cada nó volta para `T` à taxa de regeneração, pagando com
     /// a própria parte da reserva; acima de `T` ele é cortado para `T`.
+    /// V9.0.0: fitos vermelhos (Doomsday Protocol). Cada um digere, por
+    /// tick, uma quantidade fixa da biomassa presa da própria colônia (só em
+    /// colônia com membrana), fica com 10% (é o que o mantém vivo: ele paga
+    /// esses mesmos 10% de manutenção) e repassa 90%, em partes iguais, aos
+    /// fitos ligados diretamente a ele. Quem recebe usa como se tivesse
+    /// produzido (dividido pelos genes Estoque, Membrana e Coesão). Ele não
+    /// tira nada dos vizinhos. Sem fitos ligados, digere só a manutenção.
+    fn feed_red_phytoplankton(&mut self) {
+        if !self.food.iter().any(|particle| particle.red) {
+            return;
+        }
+        let consumption = self.biomass_settings.red_consumption.max(0.0);
+        let upkeep = consumption * RED_PHYTO_KEEP;
+        let stock_limit = self.phytoplankton_stock_limit.max(1.0);
+        let mut digested = 0.0f64;
+        let mut transfers: Vec<(u32, f32)> = Vec::new();
+        for index in 0..self.food.len() {
+            if !self.food[index].red {
+                continue;
+            }
+            let colony = self.food[index].colony;
+            let links = self.food[index].link_count as usize;
+            let want = if links > 0 { consumption } else { upkeep };
+            let mut taken = 0.0f32;
+            if want > 0.0 && self.food[index].in_membrane_colony() {
+                for item in self.biomass.iter_mut() {
+                    if taken >= want {
+                        break;
+                    }
+                    if item.colony == colony && item.energy > 0.0 {
+                        let bite = (want - taken).min(item.energy);
+                        item.energy -= bite;
+                        taken += bite;
+                    }
+                }
+            }
+            digested += taken as f64;
+            let kept = if links > 0 { taken * RED_PHYTO_KEEP } else { taken };
+            let particle = &mut self.food[index];
+            particle.stock = (particle.stock + kept - upkeep).min(stock_limit);
+            if links > 0 && taken > kept {
+                let share = (taken - kept) / links as f32;
+                for &id in particle.linked_ids() {
+                    transfers.push((id, share));
+                }
+            }
+        }
+        for (id, share) in transfers {
+            let Some(target_index) = self.phytoplankton_index(id) else { continue };
+            let target = &mut self.food[target_index];
+            if target.red {
+                target.stock = (target.stock + share).min(stock_limit);
+                continue;
+            }
+            let [stock_part, membrane_part, cohesion_part] = target.channel_fractions();
+            target.stock += stock_part * share;
+            target.membrane_share += membrane_part * share;
+            target.cohesion += cohesion_part * share;
+        }
+        self.biomass_ledger.red_digested += digested;
+    }
+
+    /// V9.0.0: quantos fitos vermelhos existem agora.
+    pub fn red_phytoplankton_count(&self) -> usize {
+        self.food.iter().filter(|particle| particle.red).count()
+    }
+
     fn update_phytoplankton_membranes(&mut self) {
         let slots = self.colony_slots as usize;
         let mut scratch = std::mem::take(&mut self.phyto_scratch);
@@ -4037,8 +4147,13 @@ impl World {
         scratch.slot_thickness = thickness;
         let regen = self.membrane_regen;
         let energy_per_point = PHYTOPLANKTON_SPACING / MEMBRANE_SCALE;
+        let block = self.membrane_block.max(0.01);
         for particle in &mut self.food {
             let target = scratch.slot_thickness.get(particle.slot as usize).copied().unwrap_or(0.0);
+            particle.colony_membrane = target;
+            if particle.breached && (particle.membrane >= block || target < block || !particle.node) {
+                particle.breached = false;
+            }
             if !particle.node || particle.membrane > target {
                 particle.membrane = target;
                 particle.burning = false;
@@ -4099,8 +4214,22 @@ impl World {
                 .map(|index| centers[index].1)
         };
         if slow_tick {
+            // V9.0.0: colônia que perdeu a membrana solta a biomassa.
+            let mut membraned: Vec<u32> = if centers.is_empty() {
+                Vec::new()
+            } else {
+                self.food
+                    .iter()
+                    .filter(|particle| particle.in_membrane_colony())
+                    .map(|particle| particle.colony)
+                    .collect()
+            };
+            membraned.sort_unstable();
+            membraned.dedup();
             for item in &mut self.biomass {
-                if item.colony != 0 && center_of(item.colony).is_none() {
+                if item.colony != 0
+                    && (center_of(item.colony).is_none() || membraned.binary_search(&item.colony).is_err())
+                {
                     item.colony = 0;
                 }
             }
@@ -4252,7 +4381,9 @@ impl World {
                     bins |= 1 << sector;
                     targets.push(j);
                     let overlap = barrier - distance;
-                    let stiffness = particle.rigidity();
+                    // V9.0.0: membrana de pé é parede firme para a célula,
+                    // mesmo numa borda pouco coesa; só o Queimar abre.
+                    let stiffness = particle.rigidity().max(MEMBRANE_WALL_FLOOR);
                     particle.push += direction * overlap * 0.5 * soft;
                     reaction -= direction * overlap * stiffness;
                     overlaps += 1;
@@ -4298,6 +4429,9 @@ impl World {
                     let particle = &mut self.food[j];
                     particle.membrane = (particle.membrane - share).max(0.0);
                     particle.burning = true;
+                    if particle.membrane < block {
+                        particle.breached = true;
+                    }
                 }
             }
         }
@@ -4372,6 +4506,7 @@ impl World {
         let next_id = &mut self.next_phyto_id;
         let bit_flip = self.phytoplankton_bit_flip;
         let membrane_decay = self.membrane_decay;
+        let red_chance = self.biomass_settings.red_chance;
         for index in 0..initial_count {
             let parent_position = self.food[index].position;
             // V6.0.1: a tabela guarda `geração × luz` (negativo onde a luz não
@@ -4384,7 +4519,8 @@ impl World {
             // V6.0.3: a parte deste fito na reserva da membrana se desgasta
             // (sustentação) e recebe o canal Membrana.
             parent.membrane_share -= parent.membrane_share * membrane_decay;
-            if generation <= 0.0 {
+            // V9.0.0: o vermelho não faz fotossíntese nem se divide.
+            if parent.red || generation <= 0.0 {
                 continue;
             }
             let [stock_share, membrane_channel, cohesion_share] = parent.channel_fractions();
@@ -4460,6 +4596,14 @@ impl World {
             };
             if linked {
                 child.add_link(parent.id);
+            }
+            // V9.0.0: nascendo numa colônia com membrana, chance de vir
+            // vermelho (Doomsday Protocol).
+            if red_chance > 0.0
+                && parent.in_membrane_colony()
+                && next_random_unit_from(random_state) < red_chance
+            {
+                child.red = true;
             }
             births.push(child);
         }
@@ -6333,9 +6477,7 @@ mod tests {
         assert!((world.biomass_ledger.from_cells as f32 - total).abs() < 0.01);
     }
 
-    #[test]
-    fn expired_phyto_in_a_colony_leaves_trapped_biomass() {
-        let mut world = World::new(92, 0);
+    fn dying_pair(world: &mut World) {
         let mut a = Phytoplankton::new(vec2(600.0, 600.0), 0);
         a.id = 1;
         a.colony = 9;
@@ -6350,11 +6492,123 @@ mod tests {
         b.add_link(1);
         world.food = vec![a, b];
         world.next_phyto_id = 3;
+        world.membrane_regen = 0.0;
+    }
+
+    #[test]
+    fn expired_phyto_in_a_membrane_colony_leaves_trapped_biomass() {
+        let mut world = World::new(92, 0);
+        dying_pair(&mut world);
+        // Colônia de 2 já forma membrana com estas regras.
+        world.set_membrane_rules(1.0, 0.01, 5_000.0);
         biomass_tick(&mut world);
         let trapped: Vec<_> = world.biomass.iter().filter(|item| item.colony != 0).collect();
         assert_eq!(world.biomass.len(), 1);
-        assert_eq!(trapped.len(), 1, "fica presa na colônia");
+        assert_eq!(trapped.len(), 1, "fica presa na colônia com membrana");
         assert!((world.biomass[0].energy - 50.0 * 0.7).abs() < 1.0);
+    }
+
+    #[test]
+    fn v9_colony_without_membrane_does_not_hold_biomass() {
+        let mut world = World::new(92, 0);
+        dying_pair(&mut world);
+        // Colônia de 2 com mínimo de 8: sem membrana.
+        world.set_membrane_rules(8.0, 6.0, 5_000.0);
+        biomass_tick(&mut world);
+        assert_eq!(world.biomass.len(), 1);
+        assert_eq!(world.biomass[0].colony, 0, "sem membrana a biomassa fica solta");
+    }
+
+    #[test]
+    fn v9_red_phyto_digests_trapped_biomass_and_feeds_only_its_links() {
+        let mut world = World::new_with_map(95, 0, MapDefinition::empty());
+        let mut red = Phytoplankton::new(vec2(600.0, 600.0), 0);
+        red.id = 1;
+        red.colony = 9;
+        red.red = true;
+        red.stock = 10.0;
+        red.colony_membrane = 20.0;
+        red.add_link(2);
+        red.add_link(3);
+        let mut left = Phytoplankton::new(vec2(564.0, 600.0), 0);
+        left.id = 2;
+        left.colony = 9;
+        left.colony_membrane = 20.0;
+        left.add_link(1);
+        let mut right = Phytoplankton::new(vec2(636.0, 600.0), 0);
+        right.id = 3;
+        right.colony = 9;
+        right.colony_membrane = 20.0;
+        right.add_link(1);
+        let mut stranger = Phytoplankton::new(vec2(900.0, 600.0), 0);
+        stranger.id = 4;
+        stranger.colony = 9;
+        stranger.colony_membrane = 20.0;
+        world.food = vec![red, left, right, stranger];
+        world.next_phyto_id = 5;
+        world.biomass = vec![Biomass { position: vec2(600.0, 600.0), energy: 100.0, colony: 9 }];
+        let mut settings = world.biomass_settings;
+        settings.red_consumption = 1.0;
+        world.set_biomass_settings(settings);
+        world.feed_red_phytoplankton();
+        assert!((world.biomass[0].energy - 99.0).abs() < 1e-4, "digere 1 por tick");
+        // Fica com 10% e paga 10% de manutenção: o estoque não muda.
+        assert!((world.food[0].stock - 10.0).abs() < 1e-4);
+        let received = |p: &Phytoplankton| p.stock + p.membrane_share + p.cohesion;
+        assert!((received(&world.food[1]) - 0.45).abs() < 1e-4, "metade de 90%");
+        assert!((received(&world.food[2]) - 0.45).abs() < 1e-4, "metade de 90%");
+        assert_eq!(received(&world.food[3]), 0.0, "só os ligados recebem");
+        assert!((world.biomass_ledger.red_digested - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn v9_red_phyto_starves_without_biomass_and_never_divides() {
+        let mut world = World::new_with_map(95, 0, MapDefinition::empty());
+        let mut red = Phytoplankton::new(vec2(600.0, 600.0), 0);
+        red.id = 1;
+        red.colony = 9;
+        red.red = true;
+        red.stock = 0.02;
+        red.colony_membrane = 20.0;
+        world.food = vec![red];
+        world.next_phyto_id = 2;
+        world.feed_red_phytoplankton();
+        assert!(world.food[0].stock <= 0.0, "sem biomassa o estoque acaba");
+        biomass_tick(&mut world);
+        assert!(world.food.iter().all(|p| !p.red), "o vermelho sem estoque morre");
+    }
+
+    #[test]
+    fn v9_red_flag_survives_a_checkpoint() {
+        let mut world = World::new(94, 0);
+        let mut red = Phytoplankton::new(vec2(500.0, 500.0), 0);
+        red.red = true;
+        red.id = 1;
+        red.add_link(2);
+        world.food = vec![red];
+        let mut bytes = Vec::new();
+        world.write_checkpoint(&mut bytes).unwrap();
+        let restored = World::read_checkpoint(&mut bytes.as_slice()).unwrap();
+        assert!(restored.food[0].red);
+        assert_eq!(restored.food[0].link_count, 1);
+    }
+
+    #[test]
+    fn v9_standing_membrane_blocks_even_a_thin_patch_until_it_is_burned() {
+        let mut world = cell_against_membrane(0.0);
+        world.set_membrane_rules(1.0, 6.0, 5_000.0);
+        for particle in &mut world.food {
+            particle.membrane = 2.0;
+            particle.colony_membrane = 30.0;
+        }
+        assert!(world.food[0].shielded(world.membrane_block), "membrana de pé segura o trecho fino");
+        world.apply_membrane_contacts();
+        assert!(world.organisms[0].sensors.membrane_contact > 0.0);
+        // Queimar abre a passagem.
+        world.organisms[0].motors.burn = 1.0;
+        world.apply_membrane_contacts();
+        assert!(world.food.iter().any(|p| p.breached), "o trecho queimado abre");
+        assert!(world.food.iter().any(|p| !p.shielded(world.membrane_block)));
     }
 
     #[test]

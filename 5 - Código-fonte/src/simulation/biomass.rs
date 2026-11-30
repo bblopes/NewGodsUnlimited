@@ -44,6 +44,12 @@ pub const ACCRETE_RANGE_TRAPPED: f32 = 150.0;
 pub const DEFAULT_BIOMASS_RANGE: f32 = 150.0;
 pub const DEFAULT_BIOMASS_BITE: f32 = 0.25;
 pub const DEFAULT_BIOMASS_SMELL: f32 = 0.1;
+/// V9.0.0: 1 em 50 nascimentos numa colônia com membrana vem vermelho.
+pub const DEFAULT_RED_PHYTO_CHANCE: f32 = 0.02;
+/// V9.0.0: calibrado de baixo para cima: um fito comum gera 0,552/tick em
+/// luz plena; o vermelho repassa metade disso (0,276), que são 90% do que
+/// ele digere: 0,276 ÷ 0,9 ≈ 0,31 por tick.
+pub const DEFAULT_RED_PHYTO_CONSUMPTION: f32 = 0.31;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Biomass {
@@ -79,6 +85,10 @@ pub struct BiomassSettings {
     pub bite: f32,
     /// PF emitido por unidade de energia, relativo a um fito.
     pub smell: f32,
+    /// V9.0.0: chance de um fito nascer vermelho numa colônia com membrana.
+    pub red_chance: f32,
+    /// V9.0.0: biomassa que cada fito vermelho digere por tick (fixa).
+    pub red_consumption: f32,
 }
 
 impl Default for BiomassSettings {
@@ -89,6 +99,8 @@ impl Default for BiomassSettings {
             range: DEFAULT_BIOMASS_RANGE,
             bite: DEFAULT_BIOMASS_BITE,
             smell: DEFAULT_BIOMASS_SMELL,
+            red_chance: DEFAULT_RED_PHYTO_CHANCE,
+            red_consumption: DEFAULT_RED_PHYTO_CONSUMPTION,
         }
     }
 }
@@ -106,12 +118,14 @@ pub struct BiomassLedger {
     pub eaten: f64,
     /// Restos menores que o mínimo, removidos.
     pub dust: f64,
+    /// V9.0.0: digerida pelos fitos vermelhos (vai para os fitos).
+    pub red_digested: f64,
 }
 
 impl BiomassLedger {
     /// Energia que deveria estar na biomassa agora, pelas contas.
     pub fn balance(&self) -> f64 {
-        self.opening + self.from_phyto + self.from_cells + self.from_surplus - self.eaten - self.dust
+        self.opening + self.from_phyto + self.from_cells + self.from_surplus - self.eaten - self.dust - self.red_digested
     }
 }
 
@@ -446,7 +460,7 @@ mod tests {
 
     #[test]
     fn ledger_balance() {
-        let ledger = BiomassLedger { opening: 10.0, from_phyto: 5.0, from_cells: 3.0, from_surplus: 2.0, eaten: 4.0, dust: 1.0 };
+        let ledger = BiomassLedger { opening: 10.0, from_phyto: 5.0, from_cells: 3.0, from_surplus: 2.0, eaten: 4.0, dust: 1.0, red_digested: 0.0 };
         assert!((ledger.balance() - 15.0).abs() < 1e-9);
     }
 }
