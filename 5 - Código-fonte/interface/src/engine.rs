@@ -1086,6 +1086,14 @@ pub struct Sample {
     /// V6.0.3: grossura da membrana (média por fito e maior), em pontos.
     pub membrane_mean: f32,
     pub membrane_max: f32,
+    /// V9.5.2: membranas rompidas: rompimentos desde a abertura (acumulado),
+    /// trechos abertos agora e colônias com trecho aberto.
+    #[serde(default)]
+    pub membrane_breaches: u64,
+    #[serde(default)]
+    pub membrane_open: usize,
+    #[serde(default)]
+    pub membrane_open_colonies: usize,
     /// V7.0.0: medidas de comportamento, acumuladas desde a carga da run.
     /// Motores na ordem de `BEHAVIOR_MOTORS` (nado, reproduzir, fagocitar,
     /// PG, P1, P2, P3, doar, queimar).
@@ -2743,6 +2751,8 @@ impl WorkerState {
                     y: r.center.y,
                     radius: r.radius,
                     cells_inside: r.cells_inside,
+                    open_segments: r.open_segments,
+                    breaches: r.breaches,
                     genes: r.genes,
                 });
             }
@@ -2791,6 +2801,8 @@ pub struct ColonyView {
     pub y: f32,
     pub radius: f32,
     pub cells_inside: u32,
+    pub open_segments: u32,
+    pub breaches: u32,
     pub genes: [f32; 4],
 }
 
@@ -3379,6 +3391,7 @@ fn capture_sample(world: &World) -> Sample {
     let ledger = world.ledger;
     let energy_total: f64 = world.organisms.iter().map(|organism| organism.energy as f64).sum();
     let colonies = world.phytoplankton_colony_stats();
+    let membrane_open = world.membrane_open_now();
     let membrane = world.membrane_stats();
     let phyto = {
         let mut sums = [0.0f64; 4];
@@ -3456,6 +3469,9 @@ fn capture_sample(world: &World) -> Sample {
         phyto_gene_stock: phyto[1],
         phyto_gene_membrane: phyto[2],
         phyto_gene_cohesion: phyto[3],
+        membrane_breaches: world.membrane_breaches_total,
+        membrane_open: membrane_open.0,
+        membrane_open_colonies: membrane_open.1,
         phyto_colonies: colonies.0,
         phyto_colony_max: colonies.1,
         phyto_colony_mean: colonies.2,
