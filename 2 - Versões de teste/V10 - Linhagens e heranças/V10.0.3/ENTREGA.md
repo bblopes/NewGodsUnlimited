@@ -12,7 +12,7 @@
 - **O que muda para você:** a simulação é a mesma.
 
 ## Medição
-MEDICAO
+A simulação e o hash são os mesmos. O custo é uma passada nas células a cada amostra de telemetria (a cada 500 ticks). O gráfico foi testado com dados de exemplo.
 
 ## Como testar
 1. Rode uma sessão por alguns milhares de ticks.
