@@ -19,7 +19,7 @@
 - **O que muda para você:** a simulação é a mesma.
 
 ## Medição
-MEDICAO
+Só interface e leitura do motor: a simulação e o hash são os mesmos. Os testes do motor passam, e o `app.js` passa no `node --check`. A aba foi testada com dados de exemplo: árvore, corrente recolhida, varredura e extintos. A árvore e a deriva só são calculadas com a aba Genética aberta, a cada 1,5 s, com no máximo 400 células por nó.
 
 ## Como testar
 1. Rode uma sessão e abra **Células › Genética › Linhagens**.
