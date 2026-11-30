@@ -15,7 +15,7 @@
 - **O que muda para você:** a simulação é a mesma.
 
 ## Medição
-MEDICAO
+A simulação e o hash são os mesmos: os campos novos não vão no checkpoint. O teste do motor confere que a mãe reconstruída a partir da filha bate bit a bit com a mãe real. O custo por nascimento é comparar os 250 bytes do genoma, e o relatório só é montado com a célula aberta.
 
 ## Como testar
 1. Clique numa célula que nasceu na sessão e abra **Família e herança**.
