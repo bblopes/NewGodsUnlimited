@@ -13,7 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use new_gods_unlimited::simulation::genome::{Genome, GENOME_BYTES, PRE_MUTATOR_GENOME_BYTES};
+use new_gods_unlimited::simulation::genome::{Genome, GENOME_BYTES, PRE_MUTATOR_GENOME_BYTES, PRE_NEURON_GENOME_BYTES};
 
 /// 1: topologia de 56 slots (até a V4). 2: 57 slots, com o sensor de idade
 /// no slot 26 (V5.0.0). O formato 1 é migrado ao abrir, com cópia de segurança.
@@ -91,7 +91,10 @@ impl Banco {
         };
         let formato_antigo = self.dados.formato;
         for individuo in &mut self.dados.individuos {
-            if individuo.bytes_do_genoma != GENOME_BYTES && individuo.bytes_do_genoma != PRE_MUTATOR_GENOME_BYTES {
+            if individuo.bytes_do_genoma != GENOME_BYTES
+                && individuo.bytes_do_genoma != PRE_MUTATOR_GENOME_BYTES
+                && individuo.bytes_do_genoma != PRE_NEURON_GENOME_BYTES
+            {
                 continue;
             }
             if let Some(genoma) = genoma_de(individuo) {
@@ -216,6 +219,16 @@ pub fn genoma_de(individuo: &IndividuoSalvo) -> Option<Genome> {
         let mut genome = Genome::from_pre_mutator_bytes(bytes);
         genome.fold_legacy_activity();
         return Some(genome);
+    }
+    // V9.1.0: indivíduos da V9.0.0 têm 207 bytes (sem genes de neurônio).
+    if individuo.bytes_do_genoma == PRE_NEURON_GENOME_BYTES
+        && individuo.genoma.len() == PRE_NEURON_GENOME_BYTES * 2
+    {
+        let mut bytes = [0u8; PRE_NEURON_GENOME_BYTES];
+        for (index, byte) in bytes.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&individuo.genoma[index * 2..index * 2 + 2], 16).ok()?;
+        }
+        return Some(Genome::from_pre_neuron_bytes(bytes));
     }
     if individuo.bytes_do_genoma != GENOME_BYTES || individuo.genoma.len() != GENOME_BYTES * 2 {
         return None;

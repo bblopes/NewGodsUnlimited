@@ -241,6 +241,8 @@ pub fn ler_run(base: &Path, arquivo: &str) -> io::Result<(CabecalhoDaRun, World)
         6 => World::read_checkpoint_pre_fatigue(&mut leitor)?,
         // Formato 7 (V7.1.0 a V8.1.1): genoma de 157 bytes, sem mutadores.
         7 => World::read_checkpoint_pre_mutators(&mut leitor)?,
+        // Formato 8 (V9.0.0): genoma de 207 bytes, sem genes de neurônio.
+        8 => World::read_checkpoint_pre_neuron_genes(&mut leitor)?,
         _ => World::read_checkpoint(&mut leitor)?,
     };
     Ok((cabecalho, mundo))

@@ -26,7 +26,8 @@ use new_gods_unlimited::simulation::brain::{
 };
 use new_gods_unlimited::simulation::genome::{
     Genome, MutatorTarget, BITS_PER_RECORD, CHANNEL_REGION_OFFSET, CONNECTION_RECORDS, FIELD_NAMES,
-    GENOME_BIT_COUNT, MUTATOR_BITS, MUTATOR_COUNT, MUTATOR_OFFSET, MUTATOR_REGION_NAMES,
+    GENOME_BIT_COUNT, LONGEVITY_BITS, LONGEVITY_OFFSET, MUTATOR_BITS, MUTATOR_COUNT, MUTATOR_OFFSET,
+    MUTATOR_REGION_NAMES, NEURON_GENE_BITS, NEURON_GENE_OFFSET,
 };
 use new_gods_unlimited::simulation::biomass::{
     BiomassSettings, DEFAULT_BIOMASS_BITE, DEFAULT_BIOMASS_GRAVITY, DEFAULT_BIOMASS_RANGE,
@@ -515,7 +516,8 @@ impl EnvSettings {
         self.dc_idle = self.dc_idle.clamp(0e+00, 2.0);
         self.dc_phago = self.dc_phago.clamp(0e+00, 5.0);
         self.dc_fatigue = self.dc_fatigue.clamp(0e+00, 2e+01);
-        self.dc_threshold = self.dc_threshold.clamp(0e+00, 0.95);
+        // V9.1.0 (A2): o limiar fixo saiu; cada neurônio tem o seu no genoma.
+        self.dc_threshold = 0.0;
         self.dc_division = self.dc_division.clamp(0e+00, 0.5);
         self.dc_donation = self.dc_donation.clamp(0e+00, 2.0);
         self.dc_signal = self.dc_signal.clamp(0e+00, 2e+02);
@@ -2051,7 +2053,7 @@ impl WorkerState {
                     .map(|log| log.1.clone())
                     .unwrap_or_default();
                 let cabecalho = CabecalhoDaRun {
-                    formato: 8,
+                    formato: 9,
                     nome: name.clone(),
                     env: self.env.clone(),
                     init: self.init.clone(),
@@ -3022,20 +3024,46 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
             },
         },
     ];
-    if let Some(max_age) = max_age {
-        sections.push(GenomeSection {
-            key: "longevidade".to_owned(),
-            name: "Longevidade (fora do genoma neural)".to_owned(),
-            start: 0,
-            length: 0,
-            bits: String::new(),
-            summary: format!("idade máxima {max_age} ticks"),
-            note: format!(
-                "Alelo separado do genoma: não muda cor, similaridade nem PG. Chance de mudar 1 bit por nascimento: 1/64 × {:.2} (mutadores).",
-                genome.longevity_mutation_multiplier()
-            ),
-        });
-    }
+    // V9.1.0 (A2): genes dos neurônios, em palavras (só os que não são neutros).
+    let params = genome.neuron_params();
+    let tuned: Vec<String> = params
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.threshold > 0.004 || p.bias.abs() > 0.02 || (p.slope - 1.0).abs() > 0.02)
+        .map(|(node, p)| {
+            let slot = if node < MOTOR_START - INTERNAL_START {
+                INTERNAL_START + node
+            } else {
+                MOTOR_START + node - (MOTOR_START - INTERNAL_START)
+            };
+            format!("{} L {:.2} · b {:+.2} · k {:.2}", slot_label(slot), p.threshold, p.bias, p.slope)
+        })
+        .collect();
+    sections.push(GenomeSection {
+        key: "neuronios".to_owned(),
+        name: "Genes dos neurônios (viés, inclinação, limiar)".to_owned(),
+        start: NEURON_GENE_OFFSET,
+        length: NEURON_GENE_BITS,
+        bits: slice(NEURON_GENE_OFFSET, NEURON_GENE_BITS),
+        summary: format!("{} de 31 nós fora do neutro", tuned.len()),
+        note: if tuned.is_empty() {
+            "3 bytes por nó (I0–I15, T1–T3, os 12 motores): viés (−4 a +4), inclinação (0,25 a 4) e limiar (0 a 0,95). Abaixo do limiar o nó não age nem custa; acima, a força vai de 0 a 1. Todos neutros.".to_owned()
+        } else {
+            format!("3 bytes por nó: viés, inclinação e limiar. Abaixo do limiar o nó não age nem custa. Fora do neutro: {}.", tuned.join(" · "))
+        },
+    });
+    sections.push(GenomeSection {
+        key: "longevidade".to_owned(),
+        name: "Longevidade (dentro do genoma desde a V9.1)".to_owned(),
+        start: LONGEVITY_OFFSET,
+        length: LONGEVITY_BITS,
+        bits: slice(LONGEVITY_OFFSET, LONGEVITY_BITS),
+        summary: match max_age {
+            Some(max_age) => format!("alelo {} · idade máxima {max_age} ticks", genome.longevity_allele()),
+            None => format!("alelo {}", genome.longevity_allele()),
+        },
+        note: "16 bits: de 1.000 a 11.000 ticks. Entra na cor, no PG e na semelhança, e muta com o genoma (1/64 por nascimento na taxa-base; os mutadores regulam).".to_owned(),
+    });
     GenomeMap {
         total_bits: GENOME_BIT_COUNT,
         channels,

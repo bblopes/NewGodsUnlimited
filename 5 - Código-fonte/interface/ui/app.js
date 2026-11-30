@@ -92,7 +92,7 @@ const getF = path => { if (!path.includes('.')) return S[path]; const [g, k] = p
 const setF = (path, v) => { const [g, k] = path.split('.'); S[g][k] = v; };
 const isDirty = path => { const [g, k] = path.split('.'); if (g === 'env') return S.env[k] !== S.envApplied[k]; if (g === 'init') return S.init[k] !== S.initApplied[k]; return false; };
 const envPending = () => Object.keys(S.env).filter(k => S.env[k] !== S.envApplied[k]);
-const BIO_KEYS = ['move_on', 'move_ref', 'move_speed', 'move_cost', 'min_repro', 'limit', 'mental', 'emission', 'lifetime', 'phyto_gen', 'phyto_limit', 'phyto_flip', 'membrane_knee', 'membrane_decay', 'membrane_regen', 'membrane_tension', 'burn_intensity', 'burn_cost', 'membrane_adhesion', 'dc_idle', 'dc_phago', 'dc_fatigue', 'dc_threshold', 'dc_division', 'dc_donation', 'dc_signal', 'dc_sensor', 'membrane_min_colony', 'membrane_block', 'membrane_max', 'biomass_yield', 'biomass_gravity', 'biomass_range', 'biomass_bite', 'biomass_smell', 'red_chance', 'red_consumption'];
+const BIO_KEYS = ['move_on', 'move_ref', 'move_speed', 'move_cost', 'min_repro', 'limit', 'mental', 'emission', 'lifetime', 'phyto_gen', 'phyto_limit', 'phyto_flip', 'membrane_knee', 'membrane_decay', 'membrane_regen', 'membrane_tension', 'burn_intensity', 'burn_cost', 'membrane_adhesion', 'dc_idle', 'dc_phago', 'dc_fatigue', 'dc_division', 'dc_donation', 'dc_signal', 'dc_sensor', 'membrane_min_colony', 'membrane_block', 'membrane_max', 'biomass_yield', 'biomass_gravity', 'biomass_range', 'biomass_bite', 'biomass_smell', 'red_chance', 'red_consumption'];
 const bioPending = () => envPending().filter(k => BIO_KEYS.includes(k));
 const physPending = () => envPending().filter(k => !BIO_KEYS.includes(k));
 const initPending = () => Object.keys(S.init).filter(k => S.init[k] !== S.initApplied[k]);
@@ -324,7 +324,7 @@ function tabBiologia() {
       ${slider('env.dc_idle', 'Cobrança sem alvo', 0, 2, 0.05, '× custo', '<span>Queimar e Fagocitar ligados sem alvo pagam esta fração do custo com alvo; 0 = regra antiga</span>', 1, 2)}
       ${slider('env.dc_phago', 'Fagocitar · custo', 0, 2, 0.01, 'energia/tick', '<span>com o motor no máximo, numa célula de raio R (antes 0,04)</span>', 1, 2)}
       ${slider('env.dc_fatigue', 'Fadiga', 0, 10, 0.1, '× no máximo', '<span>usar sem parar multiplica o custo de Queimar e Fagocitar por até 1 + este valor (~100 ticks seguidos); 0 = sem fadiga</span>', 1, 1)}
-      ${slider('env.dc_threshold', 'Limiar de ação', 0, 0.95, 0.05, 'ativação', '<span>Queimar e Fagocitar só agem a partir daqui; abaixo pagam e não fazem nada</span>', 1, 2)}
+      <div class="hint">Desde a V9.1 não existe mais limiar fixo: cada neurônio tem viés, inclinação e limiar no genoma. Abaixo do limiar, o motor não age nem cobra.</div>
       ${slider('env.dc_division', 'Perda na divisão', 0, 30, 1, '% da energia', '<span>fração da energia do pai que se perde ao dividir</span>', 100, 0)}
       ${slider('env.dc_donation', 'Doar · canal aberto', 0, 0.5, 0.01, 'energia/tick', '<span>custo de deixar o motor Doar ligado, com ou sem vizinho</span>', 1, 2)}
       ${slider('env.dc_signal', 'Sinais químicos · custo', 0, 50, 1, '×', '<span>multiplica o custo de emitir PG (reforço) e P1–P3; 1 = antigo</span>', 1, 0)}
@@ -535,7 +535,7 @@ function neuralNet(d) {
     <text x="34" y="9" text-anchor="middle" style="fill:var(--mu2)">sensores</text><text x="150" y="9" text-anchor="middle" style="fill:var(--mu2)">internos</text><text x="266" y="9" text-anchor="middle" style="fill:var(--mu2)">motores</text>
     ${inertWires}${wires}${nodes}</svg>`;
 }
-const SECTION_COLORS = { fiacao: 'var(--ac)', canais: '#b48cf0', alcance: 'var(--ok)', atividade: 'var(--wa)', reserva: 'var(--mu2)', mutadores: '#e0628a' };
+const SECTION_COLORS = { fiacao: 'var(--ac)', canais: '#b48cf0', alcance: 'var(--ok)', atividade: 'var(--wa)', reserva: 'var(--mu2)', mutadores: '#e0628a', neuronios: '#4fb3d9', longevidade: '#d9a64f' };
 function genomeGrid(bits, map) {
   const colorAt = i => {
     if (!map) return 'var(--ac)';

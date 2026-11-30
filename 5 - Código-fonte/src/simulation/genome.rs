@@ -5,7 +5,7 @@ use macroquad::prelude::*;
 use crate::{
     config::{DEFAULT_FOOD_SENSOR_RANGE, MAX_FOOD_SENSOR_RANGE, MIN_FOOD_SENSOR_RANGE},
     simulation::brain::{
-        DecodedConnection, AGE_SENSOR_SLOT, BURN_MOTOR_SLOT, INTERNAL_COUNT, INTERNAL_START,
+        DecodedConnection, NeuronParams, AGE_SENSOR_SLOT, BURN_MOTOR_SLOT, INTERNAL_COUNT, INTERNAL_START,
         MEMBRANE_SENSOR_SLOT, MOTOR_SLOT_COUNT, MOTOR_START, NEURAL_NODE_COUNT, SLOT_COUNT,
     },
 };
@@ -31,8 +31,18 @@ pub const MUTATOR_OFFSET: usize = PRE_MUTATOR_GENOME_BYTES * 8;
 /// (antes ficavam dentro do registro de ligação 63).
 pub const CHANNEL_REGION_OFFSET: usize = MUTATOR_OFFSET + MUTATOR_COUNT * MUTATOR_BITS;
 pub const CHANNEL_REGION_BITS: usize = 9;
+/// Bytes gravados pela V9.0.0 (antes dos genes dos neurônios e da
+/// longevidade dentro do genoma).
+pub const PRE_NEURON_GENOME_BYTES: usize = (CHANNEL_REGION_OFFSET + CHANNEL_REGION_BITS + 7) / 8;
+/// V9.1.0 (A2): viés, inclinação e limiar de cada um dos 31 nós (internos
+/// e motores), um byte cada: `[viés][inclinação][limiar]`.
+pub const NEURON_GENE_OFFSET: usize = CHANNEL_REGION_OFFSET + CHANNEL_REGION_BITS;
+pub const NEURON_GENE_BITS: usize = NEURAL_NODE_COUNT * 3 * 8;
+/// V9.1.0 (A3): alelo de longevidade (16 bits) dentro do genoma.
+pub const LONGEVITY_OFFSET: usize = NEURON_GENE_OFFSET + NEURON_GENE_BITS;
+pub const LONGEVITY_BITS: usize = 16;
 /// Bits hereditários (entram na cor, no PG e na semelhança).
-pub const GENOME_BIT_COUNT: usize = CHANNEL_REGION_OFFSET + CHANNEL_REGION_BITS;
+pub const GENOME_BIT_COUNT: usize = LONGEVITY_OFFSET + LONGEVITY_BITS;
 pub const GENOME_BYTES: usize = (GENOME_BIT_COUNT + 7) / 8;
 /// Teto da chance de mutação de um bit, com todos os mutadores somados.
 pub const MAX_BIT_MUTATION_CHANCE: f32 = 1.0 / 16.0;
@@ -102,7 +112,19 @@ const FROZEN_START: usize = NEURAL_NODE_ACTIVITY_OFFSET;
 const FROZEN_END: usize = MUTATOR_OFFSET;
 
 /// Regiões que um mutador do tipo "região" pode apontar.
-pub const MUTATOR_REGION_NAMES: [&str; 5] = ["fiação", "alcance", "canais", "longevidade", "mutadores"];
+pub const MUTATOR_REGION_NAMES: [&str; 6] = ["fiação", "alcance", "canais", "longevidade", "mutadores", "neurônios"];
+
+/// Bytes neutros de um nó: viés 128 (0), inclinação 128 (1×), limiar 0.
+const NEUTRAL_NEURON_BYTES: [u32; 3] = [128, 128, 0];
+
+/// V9.1.0 (A2): bytes do genoma → genes do neurônio.
+pub fn neuron_params_from_bytes(bias: u32, slope: u32, threshold: u32) -> NeuronParams {
+    NeuronParams {
+        bias: (bias as f32 - 128.0) / 32.0,
+        slope: 2f32.powf((slope as f32 - 128.0) / 64.0),
+        threshold: threshold as f32 / 255.0 * 0.95,
+    }
+}
 
 /// Alvo de um gene mutador.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -204,6 +226,14 @@ impl Genome {
         // V9.0.0: canais P1–P3 sorteados na região própria. Mutadores
         // começam todos desligados (neutros).
         genome.write_bits(CHANNEL_REGION_OFFSET, CHANNEL_REGION_BITS, next_u32(random_state) & 511);
+        // V9.1.0 (A2): viés perto de 0, inclinação perto de 1, limiar de 0 a
+        // 0,3 (bytes 0 a 81).
+        for node in 0..NEURAL_NODE_COUNT {
+            let bias = (128 + (next_u32(random_state) % 17) as i32 - 8) as u8;
+            let slope = (128 + (next_u32(random_state) % 17) as i32 - 8) as u8;
+            let threshold = (next_u32(random_state) % 82) as u8;
+            genome.write_neuron_bytes(node, bias, slope, threshold);
+        }
         genome
     }
 
@@ -304,6 +334,9 @@ impl Genome {
         for (record, (source, destination, weight)) in paths.into_iter().enumerate() {
             genome.write_record(record, source, destination, weight, true);
         }
+        // V9.1.0 (A2): Queimar só age (e só custa) com ativação ≥ 0,5, como o
+        // antigo limiar fixo; os outros nós ficam neutros.
+        genome.write_neuron_bytes(INTERNAL_COUNT + (BURN_MOTOR_SLOT - MOTOR_START), 128, 128, 134);
         genome
     }
 
@@ -543,14 +576,57 @@ impl Genome {
         Some(factors)
     }
 
-    /// A1: multiplicador da chance de mutação do gene de longevidade
-    /// (mutadores geral e da região "longevidade").
-    pub fn longevity_mutation_multiplier(&self) -> f32 {
-        self.mutators()
-            .iter()
-            .filter(|mutator| matches!(mutator.target, MutatorTarget::Global | MutatorTarget::Region(3)))
-            .map(|mutator| mutator.factor)
-            .product()
+    /// V9.1.0 (A2): genes de cada nó (19 internos e 12 motores).
+    pub fn neuron_params(&self) -> [NeuronParams; NEURAL_NODE_COUNT] {
+        std::array::from_fn(|node| {
+            let offset = NEURON_GENE_OFFSET + node * 24;
+            neuron_params_from_bytes(
+                self.read_bits(offset, 8),
+                self.read_bits(offset + 8, 8),
+                self.read_bits(offset + 16, 8),
+            )
+        })
+    }
+
+    /// V9.1.0 (A2): grava os bytes de um nó (viés, inclinação, limiar).
+    pub fn write_neuron_bytes(&mut self, node: usize, bias: u8, slope: u8, threshold: u8) {
+        let offset = NEURON_GENE_OFFSET + node * 24;
+        self.write_bits(offset, 8, bias as u32);
+        self.write_bits(offset + 8, 8, slope as u32);
+        self.write_bits(offset + 16, 8, threshold as u32);
+    }
+
+    fn set_neutral_neuron_genes(&mut self) {
+        for node in 0..NEURAL_NODE_COUNT {
+            let offset = NEURON_GENE_OFFSET + node * 24;
+            for (gene, value) in NEUTRAL_NEURON_BYTES.iter().enumerate() {
+                self.write_bits(offset + gene * 8, 8, *value);
+            }
+        }
+    }
+
+    /// V9.1.0 (A3): alelo de longevidade dentro do genoma.
+    pub fn longevity_allele(&self) -> u16 {
+        self.read_bits(LONGEVITY_OFFSET, LONGEVITY_BITS) as u16
+    }
+
+    pub fn set_longevity_allele(&mut self, allele: u16) {
+        self.write_bits(LONGEVITY_OFFSET, LONGEVITY_BITS, allele as u32);
+    }
+
+    /// V9.1.0: genoma gravado pela V9.0.0 (207 bytes). Os genes dos
+    /// neurônios entram neutros; a longevidade é escrita por quem carrega.
+    pub fn from_pre_neuron_bytes(bits: [u8; PRE_NEURON_GENOME_BYTES]) -> Self {
+        let mut genome = Self {
+            bits: [0; GENOME_BYTES],
+            chemistry: OnceLock::new(),
+        };
+        genome.bits[..PRE_NEURON_GENOME_BYTES].copy_from_slice(&bits);
+        // Bits que sobravam no último byte da V9.0.0 pertencem agora aos
+        // genes do primeiro nó: zera e escreve os neutros.
+        genome.set_neutral_neuron_genes();
+        genome.set_longevity_allele(0);
+        genome
     }
 
     pub fn decode_connections(&self) -> Vec<DecodedConnection> {
@@ -607,6 +683,7 @@ impl Genome {
         };
         genome.bits[..PRE_MUTATOR_GENOME_BYTES].copy_from_slice(&bits);
         genome.adopt_legacy_channels();
+        genome.set_neutral_neuron_genes();
         genome
     }
 
@@ -967,6 +1044,7 @@ impl Genome {
             bits: [0; GENOME_BYTES],
             chemistry: OnceLock::new(),
         };
+        genome.set_neutral_neuron_genes();
         genome.write_bits(
             FOOD_SENSOR_ALLELE_OFFSET,
             FOOD_SENSOR_ALLELE_BITS,
@@ -1091,13 +1169,15 @@ impl Genome {
     }
 }
 
-/// A1: trecho de bits de cada região (a longevidade fica fora dos bits).
+/// A1: trecho de bits de cada região.
 fn region_span(region: usize) -> Option<(usize, usize)> {
     match region {
         0 => Some((0, NEURAL_GENOME_BITS)),
         1 => Some((FOOD_SENSOR_ALLELE_OFFSET, FOOD_SENSOR_ALLELE_BITS)),
         2 => Some((CHANNEL_REGION_OFFSET, CHANNEL_REGION_BITS)),
+        3 => Some((LONGEVITY_OFFSET, LONGEVITY_BITS)),
         4 => Some((MUTATOR_OFFSET, MUTATOR_COUNT * MUTATOR_BITS)),
+        5 => Some((NEURON_GENE_OFFSET, NEURON_GENE_BITS)),
         _ => None,
     }
 }
@@ -1322,6 +1402,60 @@ mod tests {
     }
 
     #[test]
+    fn a2_neutral_neuron_is_the_old_neuron() {
+        let neutral = NeuronParams::NEUTRAL;
+        for x in [-3.0f32, -0.4, 0.0, 0.3, 1.7] {
+            let old = 2.0 / (1.0 + (-x).exp()) - 1.0;
+            assert!((neutral.internal(x) - old).abs() < 1e-6);
+            assert!((neutral.motor(x) - old.max(0.0)).abs() < 1e-6);
+        }
+        assert_eq!(neuron_params_from_bytes(128, 128, 0), NeuronParams::NEUTRAL);
+        let genome = Genome::empty_with_default_sensor();
+        assert!(genome.neuron_params().iter().all(|p| *p == NeuronParams::NEUTRAL));
+    }
+
+    #[test]
+    fn a2_below_threshold_nothing_above_it_rescaled() {
+        let p = NeuronParams { bias: 0.0, slope: 1.0, threshold: 0.5 };
+        assert_eq!(p.motor(0.5), 0.0, "ativação 0,245 < 0,5");
+        let strong = p.motor(4.0); // ativação ~0,964
+        assert!(strong > 0.9 && strong <= 1.0, "{strong}");
+        assert_eq!(p.internal(-0.5), 0.0);
+        assert!(p.internal(-4.0) < -0.9, "interno mantém o sinal");
+        let ranges = [neuron_params_from_bytes(0, 0, 255), neuron_params_from_bytes(255, 255, 0)];
+        assert!((ranges[0].bias + 4.0).abs() < 1e-4 && (ranges[0].slope - 0.25).abs() < 1e-4);
+        assert!((ranges[0].threshold - 0.95).abs() < 1e-4);
+        assert!(ranges[1].bias < 4.0 && ranges[1].slope < 4.0);
+    }
+
+    #[test]
+    fn a2_baseline_burn_waits_for_half_activation_and_founders_vary() {
+        let baseline = Genome::baseline();
+        let burn = baseline.neuron_params()[INTERNAL_COUNT + (BURN_MOTOR_SLOT - MOTOR_START)];
+        assert!((burn.threshold - 0.5).abs() < 0.01);
+        let mut state = 3;
+        let founder = Genome::random(&mut state);
+        let params = founder.neuron_params();
+        assert!(params.iter().all(|p| p.threshold <= 0.31 && p.bias.abs() <= 0.26));
+        assert!(params.iter().any(|p| p.threshold > 0.0));
+    }
+
+    #[test]
+    fn a3_longevity_lives_in_the_genome_and_v9_0_genomes_migrate() {
+        let mut genome = Genome::baseline();
+        genome.set_longevity_allele(40_000);
+        assert_eq!(genome.longevity_allele(), 40_000);
+        let plain = Genome::baseline();
+        assert!(genome.similarity_to(&plain) < 1.0, "longevidade entra na semelhança");
+        let mut old = [0u8; PRE_NEURON_GENOME_BYTES];
+        old.copy_from_slice(&genome.bytes()[..PRE_NEURON_GENOME_BYTES]);
+        let migrated = Genome::from_pre_neuron_bytes(old);
+        assert_eq!(migrated.decode_connections().len(), genome.decode_connections().len());
+        assert!(migrated.neuron_params().iter().all(|p| *p == NeuronParams::NEUTRAL));
+        assert_eq!(migrated.longevity_allele(), 0, "quem carrega escreve a longevidade");
+    }
+
+    #[test]
     fn a4_v8_genome_keeps_channels_and_wiring_in_the_new_layout() {
         let mut state = 31;
         let mut old = Genome::random(&mut state);
@@ -1342,7 +1476,6 @@ mod tests {
     fn a1_neutral_genome_has_no_multipliers() {
         let genome = Genome::baseline();
         assert!(genome.mutation_multipliers().is_none());
-        assert_eq!(genome.longevity_mutation_multiplier(), 1.0);
         assert_eq!(mutator_factor(8), 1.0);
         assert_eq!(mutator_factor(0), 0.0);
         assert!((mutator_factor(15) - 8.0).abs() < 1e-4);
@@ -1362,7 +1495,7 @@ mod tests {
         assert!((factors[origin] - 64.0).abs() < 1e-2, "geral × registro");
         assert!((factors[weight] - 8.0).abs() < 1e-2, "geral × registro × campo (1/8)");
         assert_eq!(genome.mutators().len(), 3);
-        assert!((genome.longevity_mutation_multiplier() - 8.0).abs() < 1e-3);
+        assert!((factors[LONGEVITY_OFFSET] - 8.0).abs() < 1e-3, "geral alcança a longevidade");
     }
 
     #[test]
