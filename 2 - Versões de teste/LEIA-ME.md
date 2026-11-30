@@ -13,6 +13,7 @@ grande mudança dela:
 | `V5 - Funções novas/` | V5.x | **funções novas**: mecânicas novas da simulação e da interface, em paralelo à V4 |
 | `V7 - Dinâmicas de sobrevivência/` | V7.x | **dinâmicas de sobrevivência**: decisões caras (ligar um motor custa, com ou sem alvo), fadiga, custo dos sensores; começa pelas medidas de comportamento |
 | `V8 - Protocolos de pressão/` | V8.x | **protocolos de pressão**: o programa aplica pressões sozinho na sessão (secas pelo sol em ciclos de estabilidade) e mostra estatísticas ao vivo; passo antes do Laboratório |
+| `V9 - Simbiose e genoma/` | V9.x | **simbiose e genoma**: cérebro decidido pela fiação, fito vermelho que distribui a biomassa da colônia, membrana que só abre com Queimar, genes mutadores (mutação da mutação) e o genoma maior |
 | `V6 - Fitoplâncton e biomassa/` | V6.x | **fitoplâncton e biomassa**: fito com energia e genoma, colônias com membrana, biomassa; começa pelo livro-caixa de energia |
 
 ```text
@@ -49,6 +50,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 | `V8 - Protocolos de pressão/V8.0.2/` | 🐛 Protocolo de pressão reconhece a população depois de uma extinção (população mínima não fica em 0) | 29/11/2026 |
 | `V8 - Protocolos de pressão/V8.1.0/` | ✨ Peso pela energia guardada (menos velocidade e nado mais caro para células cheias); Células com Reprodução, Decisões caras e Peso, com gráfico ao vivo | 29/11/2026 |
 | `V8 - Protocolos de pressão/V8.1.1/` | 🐛 Sol desligado pelo protocolo apaga também a luz basal e para a abiogênese (fito não nasce mais durante a seca) | 29/11/2026 |
+| `V9 - Simbiose e genoma/V9.0.0/` | ✨ Nó funciona só num caminho de sensor até motor; fito vermelho (Doomsday Protocol); biomassa presa só com membrana; membrana de pé só abre com Queimar; 24 genes mutadores (A1) e canais P1–P3 em região própria (A4); genoma de 207 bytes | 30/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.4/` | Sensor de contato com membrana (Mb) e motor Queimar (Qm); Baseline já perfura; membrana segura a comida; empuxo × coesão, adesão e fagocitose pela colônia | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.7/` | Pré-aquecimento: a run abre só com fito e as células entram com 3000 fitos; abre e já roda | 29/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.6/` | Membrana só em colônia com 8+ fitos, fina (<6) não bloqueia, teto de 40; a Baseline volta a comer | 29/11/2026 |

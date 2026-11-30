@@ -21,15 +21,16 @@ use new_gods_unlimited::config::{WORLD_HEIGHT, WORLD_WIDTH};
 use new_gods_unlimited::environment::flow::{FlowField, FlowPreset};
 use new_gods_unlimited::environment::map::{MapDefinition, MAP_GRID_HEIGHT, MAP_GRID_WIDTH};
 use new_gods_unlimited::simulation::brain::{
-    AGE_SENSOR_SLOT, EXTERNAL_SLOT_COUNT, INTERNAL_START, MOTOR_START, SLOT_COUNT,
+    AGE_SENSOR_SLOT, EXTERNAL_SLOT_COUNT, INTERNAL_START, MOTOR_START, NEURAL_NODE_COUNT, SLOT_COUNT,
     TIMER_INTERNAL_START,
 };
 use new_gods_unlimited::simulation::genome::{
-    Genome, BITS_PER_RECORD, CONNECTION_RECORDS, GENOME_BIT_COUNT, GENOME_BYTES,
+    Genome, MutatorTarget, BITS_PER_RECORD, CHANNEL_REGION_OFFSET, CONNECTION_RECORDS, FIELD_NAMES,
+    GENOME_BIT_COUNT, MUTATOR_BITS, MUTATOR_COUNT, MUTATOR_OFFSET, MUTATOR_REGION_NAMES,
 };
 use new_gods_unlimited::simulation::biomass::{
     BiomassSettings, DEFAULT_BIOMASS_BITE, DEFAULT_BIOMASS_GRAVITY, DEFAULT_BIOMASS_RANGE,
-    DEFAULT_BIOMASS_SMELL, DEFAULT_BIOMASS_YIELD,
+    DEFAULT_BIOMASS_SMELL, DEFAULT_BIOMASS_YIELD, DEFAULT_RED_PHYTO_CHANCE, DEFAULT_RED_PHYTO_CONSUMPTION,
 };
 use new_gods_unlimited::simulation::pheromone::{PheromoneDisplay, FIELD_HEIGHT, FIELD_WIDTH};
 use new_gods_unlimited::simulation::world::{
@@ -180,6 +181,11 @@ pub struct EnvSettings {
     pub biomass_bite: f32,
     #[serde(default = "default_biomass_smell")]
     pub biomass_smell: f32,
+    /// V9.0.0: fito vermelho (chance de nascer vermelho e consumo por tick).
+    #[serde(default = "default_red_chance")]
+    pub red_chance: f32,
+    #[serde(default = "default_red_consumption")]
+    pub red_consumption: f32,
     /// V6.0.6: colônia menor que isto não tem membrana.
     #[serde(default = "default_membrane_min_colony")]
     pub membrane_min_colony: f32,
@@ -257,6 +263,14 @@ fn default_biomass_bite() -> f32 {
 
 fn default_biomass_smell() -> f32 {
     DEFAULT_BIOMASS_SMELL
+}
+
+fn default_red_chance() -> f32 {
+    DEFAULT_RED_PHYTO_CHANCE
+}
+
+fn default_red_consumption() -> f32 {
+    DEFAULT_RED_PHYTO_CONSUMPTION
 }
 
 fn default_membrane_min_colony() -> f32 {
@@ -415,6 +429,8 @@ impl Default for EnvSettings {
             biomass_range: DEFAULT_BIOMASS_RANGE,
             biomass_bite: DEFAULT_BIOMASS_BITE,
             biomass_smell: DEFAULT_BIOMASS_SMELL,
+            red_chance: DEFAULT_RED_PHYTO_CHANCE,
+            red_consumption: DEFAULT_RED_PHYTO_CONSUMPTION,
             membrane_min_colony: DEFAULT_MEMBRANE_MIN_COLONY,
             membrane_block: DEFAULT_MEMBRANE_BLOCK,
             membrane_max: DEFAULT_MEMBRANE_MAX,
@@ -438,6 +454,8 @@ impl EnvSettings {
             range: self.biomass_range,
             bite: self.biomass_bite,
             smell: self.biomass_smell,
+            red_chance: self.red_chance,
+            red_consumption: self.red_consumption,
         }
     }
 
@@ -507,6 +525,8 @@ impl EnvSettings {
         self.biomass_range = self.biomass_range.clamp(20.0, 300.0);
         self.biomass_bite = self.biomass_bite.clamp(0.0, 5.0);
         self.biomass_smell = self.biomass_smell.clamp(0.0, 2.0);
+        self.red_chance = self.red_chance.clamp(0.0, 1.0);
+        self.red_consumption = self.red_consumption.clamp(0.0, 20.0);
         self.membrane_min_colony = self.membrane_min_colony.clamp(1.0, 500.0).round();
         self.membrane_block = self.membrane_block.clamp(0.0, 500.0);
         self.membrane_max = self.membrane_max.clamp(1.0, 5_000.0);
@@ -837,6 +857,8 @@ pub struct Frame {
     pub tick: u64,
     pub population: usize,
     pub food_count: usize,
+    /// V9.0.0: fitos vermelhos vivos.
+    pub red_count: usize,
     /// V6.0.7: pré-aquecimento em andamento: fitos necessários (0 = não) e
     /// quantas células esperam.
     pub warmup_phyto: usize,
@@ -2029,7 +2051,7 @@ impl WorkerState {
                     .map(|log| log.1.clone())
                     .unwrap_or_default();
                 let cabecalho = CabecalhoDaRun {
-                    formato: 7,
+                    formato: 8,
                     nome: name.clone(),
                     env: self.env.clone(),
                     init: self.init.clone(),
@@ -2377,6 +2399,7 @@ impl WorkerState {
             tick: world.tick,
             population: world.organisms.len(),
             food_count: world.food.len(),
+            red_count: world.red_phytoplankton_count(),
             warmup_phyto: if world.warming_up() { world.warmup_phyto_target } else { 0 },
             warmup_cells: world.pending_founders.len(),
             tps: if self.paused { 0.0 } else { self.effective_tps },
@@ -2821,10 +2844,12 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
             .to_owned()
     };
     let neural_bits = CONNECTION_RECORDS * BITS_PER_RECORD;
-    let channel_start = neural_bits - 9;
+    // V9.0.0 (A4): canais em região própria, no fim do genoma.
+    let channel_start = CHANNEL_REGION_OFFSET;
     let allele_start = neural_bits;
     let activity_start = allele_start + 5;
-    let activity_length = GENOME_BIT_COUNT - activity_start;
+    let activity_length = NEURAL_NODE_COUNT;
+    let reserve_start = activity_start + activity_length;
 
     let mut records = Vec::with_capacity(CONNECTION_RECORDS);
     for index in 0..CONNECTION_RECORDS {
@@ -2868,9 +2893,12 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
 
     let allele_bits = slice(allele_start, 5);
     let activity_bits = slice(activity_start, activity_length);
-    let active_nodes = activity_bits.chars().filter(|bit| *bit == '1').count();
-    let inactive_names: Vec<String> = (0..activity_length)
-        .filter(|index| activity_bits.as_bytes().get(*index) == Some(&b'0'))
+    // V9.0.0: os bits de atividade viraram vestígio (sempre 1). Quem
+    // funciona é decidido pela fiação: nó num caminho de sensor até motor.
+    let live = genome.live_nodes();
+    let active_nodes = live.iter().filter(|on| **on).count();
+    let live_names: Vec<String> = (0..live.len())
+        .filter(|index| live[*index])
         .map(|index| {
             let slot = if index < MOTOR_START - INTERNAL_START {
                 INTERNAL_START + index
@@ -2881,11 +2909,27 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
         })
         .collect();
 
-    let total_bytes_bits = GENOME_BYTES * 8;
-    let reserve: String = (GENOME_BIT_COUNT..total_bytes_bits)
-        .map(|index| {
-            let byte = genome.bytes()[index / 8];
-            if byte & (1 << (7 - index % 8)) != 0 { '1' } else { '0' }
+    let reserve = slice(reserve_start, MUTATOR_OFFSET - reserve_start);
+    // A1: mutadores ativos, em palavras.
+    let mutators = genome.mutators();
+    let mutator_bits = slice(MUTATOR_OFFSET, MUTATOR_COUNT * MUTATOR_BITS);
+    let describe = |target: MutatorTarget| -> String {
+        match target {
+            MutatorTarget::Global => "genoma inteiro".to_owned(),
+            MutatorTarget::Region(region) => format!("região {}", MUTATOR_REGION_NAMES[region]),
+            MutatorTarget::Record(record) => format!("registro {record}"),
+            MutatorTarget::Field(record, field) => format!("{} do registro {record}", FIELD_NAMES[field]),
+        }
+    };
+    let mutator_list: Vec<String> = mutators
+        .iter()
+        .map(|mutator| {
+            format!(
+                "M{} → {} ×{}",
+                mutator.index,
+                describe(mutator.target),
+                if mutator.level == 0 { "0 (congela)".to_owned() } else { format!("{:.2}", mutator.factor) }
+            )
         })
         .collect();
 
@@ -2912,7 +2956,7 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
                 channels[0], channels[1], channels[2]
             ),
             note: format!(
-                "Três grupos de 3 bits ({}, {}, {}). Ficam nos 9 bits finais da fiação, sobrepostos ao registro 63.{}",
+                "Três grupos de 3 bits ({}, {}, {}). Desde a V9 têm região própria no fim do genoma (antes ficavam dentro do registro 63).{}",
                 raw_channels[0],
                 raw_channels[1],
                 raw_channels[2],
@@ -2938,28 +2982,44 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
         },
         GenomeSection {
             key: "atividade".to_owned(),
-            name: "Atividade dos nós neurais".to_owned(),
+            name: "Atividade dos nós (vestígio desde a V9)".to_owned(),
             start: activity_start,
             length: activity_length,
             bits: activity_bits,
-            summary: format!("{active_nodes} de {activity_length} nós ligados"),
-            note: if inactive_names.is_empty() {
-                "Um bit por nó, na ordem I0–I15, T1–T3 e os 11 motores. Todos ligados.".to_owned()
+            summary: format!("{active_nodes} de {activity_length} nós funcionando pela fiação"),
+            note: if live_names.is_empty() {
+                "Desde a V9 estes bits não decidem nada (ficam em 1 e não mutam). Um nó funciona quando está num caminho de sensor até motor. Nenhum funciona.".to_owned()
             } else {
                 format!(
-                    "Um bit por nó, na ordem I0–I15, T1–T3 e os 11 motores. Desligados: {}.",
-                    inactive_names.join(", ")
+                    "Desde a V9 estes bits não decidem nada (ficam em 1 e não mutam). Um nó funciona quando está num caminho de sensor até motor. Funcionando: {}.",
+                    live_names.join(", ")
                 )
             },
         },
         GenomeSection {
             key: "reserva".to_owned(),
             name: "Reserva".to_owned(),
-            start: GENOME_BIT_COUNT,
+            start: reserve_start,
             length: reserve.len(),
             bits: reserve,
             summary: "não usada".to_owned(),
-            note: "Bits que sobram no último byte; ficam livres para regras futuras.".to_owned(),
+            note: "Bits livres para regras futuras; não mutam.".to_owned(),
+        },
+        GenomeSection {
+            key: "mutadores".to_owned(),
+            name: "Mutadores (mutação da mutação)".to_owned(),
+            start: MUTATOR_OFFSET,
+            length: MUTATOR_COUNT * MUTATOR_BITS,
+            bits: mutator_bits,
+            summary: format!("{} de {MUTATOR_COUNT} ativos", mutators.len()),
+            note: if mutator_list.is_empty() {
+                "24 genes de 16 bits: ativo, tipo (geral, região, registro ou campo), endereço, campo e nível (0 congela; 8 = 1×; 15 = 8×). Nenhum ativo: toda a mutação está na taxa-base (1 em 1.024 por bit).".to_owned()
+            } else {
+                format!(
+                    "24 genes de 16 bits: ativo, tipo, endereço, campo e nível (0 congela; 8 = 1×; 15 = 8×). Camadas multiplicam. Ativos: {}.",
+                    mutator_list.join(" · ")
+                )
+            },
         },
     ];
     if let Some(max_age) = max_age {
@@ -2970,7 +3030,10 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
             length: 0,
             bits: String::new(),
             summary: format!("idade máxima {max_age} ticks"),
-            note: "Alelo separado do genoma: não muda cor, similaridade nem PG.".to_owned(),
+            note: format!(
+                "Alelo separado do genoma: não muda cor, similaridade nem PG. Chance de mudar 1 bit por nascimento: 1/64 × {:.2} (mutadores).",
+                genome.longevity_mutation_multiplier()
+            ),
         });
     }
     GenomeMap {
@@ -3008,11 +3071,15 @@ fn binary_entropy(probability: f32) -> f32 {
 /// Cor do fito pela mistura dos genes: verde (estoque, fotossintetizante),
 /// marrom (membrana, cascudo) e amarelo (coesão, "alfinete").
 fn phyto_style(particle: &Phytoplankton, stock_limit: f32) -> u32 {
+    let full = (particle.fullness(stock_limit) * 255.0) as u32;
+    // V9.0.0: fito vermelho (Doomsday Protocol).
+    if particle.red {
+        return (full << 24) | (220 << 16) | (38 << 8) | 38;
+    }
     let [e, m, c] = particle.channel_fractions();
     let r = (e * 47.0 + m * 140.0 + c * 230.0).clamp(0.0, 255.0) as u32;
     let g = (e * 178.0 + m * 92.0 + c * 200.0).clamp(0.0, 255.0) as u32;
     let b = (e * 79.0 + m * 45.0 + c * 50.0).clamp(0.0, 255.0) as u32;
-    let full = (particle.fullness(stock_limit) * 255.0) as u32;
     (full << 24) | (r << 16) | (g << 8) | b
 }
 

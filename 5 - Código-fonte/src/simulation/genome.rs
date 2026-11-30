@@ -16,10 +16,26 @@ pub const BITS_PER_RECORD: usize = 19;
 pub const PRE_FOOD_SENSOR_RANGE_GENOME_BYTES: usize = 152;
 /// Bytes gravados pela V16, antes de os neurônios poderem ser desligados.
 pub const PRE_NEURAL_NODE_ACTIVITY_GENOME_BYTES: usize = 153;
-/// Cinco bits extras carregam o alcance do sensor de alimento. Os três bits
-/// baixos desse byte e os 27 bits seguintes passam a carregar a atividade dos
-/// 19 internos e 11 motores. Os cinco bits finais continuam como reserva.
-pub const GENOME_BYTES: usize = 157;
+/// Bytes gravados até a V8 (antes dos mutadores e da região própria dos
+/// canais químicos): fiação, alcance, 31 bits de atividade e 4 de reserva.
+pub const PRE_MUTATOR_GENOME_BYTES: usize = 157;
+/// V9.0.0 (A1): genes mutadores. Cada um tem 16 bits
+/// `[ativo:1][tipo:2][endereço:6][campo:2][nível:4][livre:1]` e multiplica a
+/// chance de mutação do trecho que ele aponta (geral, região, registro ou
+/// campo de um registro). O endereço também muta: o mutador "anda" pelo
+/// genoma, como um transposon.
+pub const MUTATOR_COUNT: usize = 24;
+pub const MUTATOR_BITS: usize = 16;
+pub const MUTATOR_OFFSET: usize = PRE_MUTATOR_GENOME_BYTES * 8;
+/// V9.0.0 (A4): os 9 bits de P1–P3 ganham região própria no fim do genoma
+/// (antes ficavam dentro do registro de ligação 63).
+pub const CHANNEL_REGION_OFFSET: usize = MUTATOR_OFFSET + MUTATOR_COUNT * MUTATOR_BITS;
+pub const CHANNEL_REGION_BITS: usize = 9;
+/// Bits hereditários (entram na cor, no PG e na semelhança).
+pub const GENOME_BIT_COUNT: usize = CHANNEL_REGION_OFFSET + CHANNEL_REGION_BITS;
+pub const GENOME_BYTES: usize = (GENOME_BIT_COUNT + 7) / 8;
+/// Teto da chance de mutação de um bit, com todos os mutadores somados.
+pub const MAX_BIT_MUTATION_CHANCE: f32 = 1.0 / 16.0;
 pub const LEGACY_V1_GENOME_BYTES: usize = 136;
 pub const MUTATION_DENOMINATOR: u32 = 1_024;
 /// Último slot válido antes de PF abrir três entradas externas na V19.
@@ -77,11 +93,51 @@ const BURN_PATHS: [(usize, usize, i8); 9] = [
 const NEURAL_GENOME_BITS: usize = PRE_FOOD_SENSOR_RANGE_GENOME_BYTES * 8;
 const FOOD_SENSOR_ALLELE_BITS: usize = 5;
 const NEURAL_NODE_ACTIVITY_BITS: usize = NEURAL_NODE_COUNT;
-pub const GENOME_BIT_COUNT: usize =
-    NEURAL_GENOME_BITS + FOOD_SENSOR_ALLELE_BITS + NEURAL_NODE_ACTIVITY_BITS;
-const PHEROMONE_CHANNEL_OFFSET: usize = NEURAL_GENOME_BITS - 9;
+/// Onde os canais P1–P3 ficavam até a V8 (dentro do registro 63).
+const LEGACY_CHANNEL_OFFSET: usize = NEURAL_GENOME_BITS - 9;
 const FOOD_SENSOR_ALLELE_OFFSET: usize = NEURAL_GENOME_BITS;
 const NEURAL_NODE_ACTIVITY_OFFSET: usize = FOOD_SENSOR_ALLELE_OFFSET + FOOD_SENSOR_ALLELE_BITS;
+/// Bits que não mutam: a atividade antiga (vestígio da V8) e a reserva.
+const FROZEN_START: usize = NEURAL_NODE_ACTIVITY_OFFSET;
+const FROZEN_END: usize = MUTATOR_OFFSET;
+
+/// Regiões que um mutador do tipo "região" pode apontar.
+pub const MUTATOR_REGION_NAMES: [&str; 5] = ["fiação", "alcance", "canais", "longevidade", "mutadores"];
+
+/// Alvo de um gene mutador.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MutatorTarget {
+    /// Todo o genoma (e a longevidade).
+    Global,
+    /// Uma região (índice em [`MUTATOR_REGION_NAMES`]).
+    Region(usize),
+    /// Os 19 bits de um registro de ligação.
+    Record(usize),
+    /// Um campo de um registro: 0 origem, 1 destino, 2 peso, 3 ativo.
+    Field(usize, usize),
+}
+
+/// Um gene mutador ativo, já decodificado.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mutator {
+    pub index: usize,
+    pub target: MutatorTarget,
+    pub level: u8,
+    pub factor: f32,
+}
+
+/// Nível 0 congela o alvo; 1 a 15 vai de 1/8× a 8× em escala logarítmica,
+/// com o 8 neutro (1×).
+pub fn mutator_factor(level: u8) -> f32 {
+    if level == 0 {
+        0.0
+    } else {
+        2f32.powf((level as f32 - 8.0) * 3.0 / 7.0)
+    }
+}
+
+const FIELD_SPANS: [(usize, usize); 4] = [(0, 6), (6, 6), (12, 6), (18, 1)];
+pub const FIELD_NAMES: [&str; 4] = ["origem", "destino", "peso", "ativo"];
 const DEFAULT_FOOD_SENSOR_ALLELE: u32 = 16;
 
 /// Genoma compacto: 64 registros `[origem:6][destino:6][peso:6][ativo:1]`
@@ -145,6 +201,9 @@ impl Genome {
             DEFAULT_FOOD_SENSOR_ALLELE,
         );
         genome.enable_all_neural_nodes();
+        // V9.0.0: canais P1–P3 sorteados na região própria. Mutadores
+        // começam todos desligados (neutros).
+        genome.write_bits(CHANNEL_REGION_OFFSET, CHANNEL_REGION_BITS, next_u32(random_state) & 511);
         genome
     }
 
@@ -229,11 +288,10 @@ impl Genome {
     /// cruzada do PF guia, ele nada na diagonal quando há gradiente nos dois
     /// eixos. Filhos mutam normalmente: nada aqui é fixo na linhagem.
     pub fn baseline() -> Self {
+        // V9.0.0: não há mais bit de ligado/desligado. Um nó funciona quando
+        // está num caminho efetivo de sensor até motor; os 31 bits antigos
+        // ficam todos em 1 (vestígio, sem efeito).
         let mut genome = Self::empty_with_default_sensor();
-        for index in 0..NEURAL_NODE_ACTIVITY_BITS {
-            genome.set_bit(NEURAL_NODE_ACTIVITY_OFFSET + index, false);
-        }
-        genome.enable_all_motor_nodes();
         let mut paths: Vec<(usize, usize, i8)> = Vec::with_capacity(26);
         for _ in 0..3 {
             paths.push((PF_X_SLOT, MOTOR_START + 1, 8)); // direita
@@ -246,7 +304,6 @@ impl Genome {
         for (record, (source, destination, weight)) in paths.into_iter().enumerate() {
             genome.write_record(record, source, destination, weight, true);
         }
-        genome.set_neural_slot_active(BURN_INTERNAL_SLOT, true);
         genome
     }
 
@@ -385,21 +442,125 @@ impl Genome {
 
     pub fn mutated_from(parent: &Self, random_state: &mut u64) -> Self {
         let mut child = parent.clone();
+        // V9.0.0: os 31 bits antigos de atividade (vestígio) e a reserva não
+        // mutam. O sorteio passa por eles para manter a sequência.
+        // A1: a chance de cada bit é a base (1/1.024) vezes os mutadores do
+        // pai que cobrem o bit; sem mutador ativo, é a base pura.
+        let multipliers = parent.mutation_multipliers();
         for bit_index in 0..GENOME_BIT_COUNT {
-            if next_u32(random_state) % MUTATION_DENOMINATOR == 0 {
+            let draw = next_u32(random_state);
+            if (FROZEN_START..FROZEN_END).contains(&bit_index) {
+                continue;
+            }
+            let flip = match &multipliers {
+                None => draw % MUTATION_DENOMINATOR == 0,
+                Some(factors) => {
+                    let factor = factors[bit_index];
+                    if factor == 1.0 {
+                        draw % MUTATION_DENOMINATOR == 0
+                    } else {
+                        let chance = (factor / MUTATION_DENOMINATOR as f32).min(MAX_BIT_MUTATION_CHANCE);
+                        (draw as f32 / 4_294_967_296.0) < chance
+                    }
+                }
+            };
+            if flip {
                 child.flip_bit(bit_index);
             }
         }
         child
     }
 
+    /// A1: mutadores ativos, na ordem do genoma.
+    pub fn mutators(&self) -> Vec<Mutator> {
+        (0..MUTATOR_COUNT)
+            .filter_map(|index| {
+                let offset = MUTATOR_OFFSET + index * MUTATOR_BITS;
+                if !self.bit(offset) {
+                    return None;
+                }
+                let kind = self.read_bits(offset + 1, 2);
+                let address = self.read_bits(offset + 3, 6) as usize;
+                let field = self.read_bits(offset + 9, 2) as usize;
+                let level = self.read_bits(offset + 11, 4) as u8;
+                let target = match kind {
+                    0 => MutatorTarget::Global,
+                    1 => MutatorTarget::Region(address % MUTATOR_REGION_NAMES.len()),
+                    2 => MutatorTarget::Record(address),
+                    _ => MutatorTarget::Field(address, field),
+                };
+                Some(Mutator { index, target, level, factor: mutator_factor(level) })
+            })
+            .collect()
+    }
+
+    /// A1: escreve um mutador (usado por testes e fundadores de estudo).
+    pub fn write_mutator(&mut self, index: usize, active: bool, target: MutatorTarget, level: u8) {
+        let offset = MUTATOR_OFFSET + index * MUTATOR_BITS;
+        let (kind, address, field) = match target {
+            MutatorTarget::Global => (0, 0, 0),
+            MutatorTarget::Region(region) => (1, region as u32, 0),
+            MutatorTarget::Record(record) => (2, record as u32, 0),
+            MutatorTarget::Field(record, field) => (3, record as u32, field as u32),
+        };
+        self.set_bit(offset, active);
+        self.write_bits(offset + 1, 2, kind);
+        self.write_bits(offset + 3, 6, address & 63);
+        self.write_bits(offset + 9, 2, field & 3);
+        self.write_bits(offset + 11, 4, level as u32 & 15);
+    }
+
+    /// A1: multiplicador de cada bit hereditário (camadas multiplicam:
+    /// geral × região × registro × campo). `None` = nenhum mutador ativo.
+    pub fn mutation_multipliers(&self) -> Option<Vec<f32>> {
+        let mutators = self.mutators();
+        if mutators.is_empty() {
+            return None;
+        }
+        let mut factors = vec![1.0f32; GENOME_BIT_COUNT];
+        let mut scale = |start: usize, length: usize, factor: f32| {
+            for value in &mut factors[start..(start + length).min(GENOME_BIT_COUNT)] {
+                *value *= factor;
+            }
+        };
+        for mutator in &mutators {
+            match mutator.target {
+                MutatorTarget::Global => scale(0, GENOME_BIT_COUNT, mutator.factor),
+                MutatorTarget::Region(region) => {
+                    if let Some((start, length)) = region_span(region) {
+                        scale(start, length, mutator.factor);
+                    }
+                }
+                MutatorTarget::Record(record) => {
+                    scale(record * BITS_PER_RECORD, BITS_PER_RECORD, mutator.factor)
+                }
+                MutatorTarget::Field(record, field) => {
+                    let (offset, length) = FIELD_SPANS[field];
+                    scale(record * BITS_PER_RECORD + offset, length, mutator.factor);
+                }
+            }
+        }
+        Some(factors)
+    }
+
+    /// A1: multiplicador da chance de mutação do gene de longevidade
+    /// (mutadores geral e da região "longevidade").
+    pub fn longevity_mutation_multiplier(&self) -> f32 {
+        self.mutators()
+            .iter()
+            .filter(|mutator| matches!(mutator.target, MutatorTarget::Global | MutatorTarget::Region(3)))
+            .map(|mutator| mutator.factor)
+            .product()
+    }
+
     pub fn decode_connections(&self) -> Vec<DecodedConnection> {
+        let live = self.live_nodes();
         let mut connections = Vec::with_capacity(CONNECTION_RECORDS / 2);
         for record_index in 0..CONNECTION_RECORDS {
             let (source, destination, weight_steps, active) = self.read_record(record_index);
             if active
                 && is_legal_connection(source, destination)
-                && self.connection_uses_active_nodes(source, destination)
+                && connection_is_live(&live, source, destination)
             {
                 connections.push(DecodedConnection {
                     source,
@@ -427,21 +588,75 @@ impl Genome {
 
     /// Reconstrói um genoma salvo sem reinterpretar ou mutar seus bits.
     pub fn from_bytes(bits: [u8; GENOME_BYTES]) -> Self {
-        Self {
+        let mut genome = Self {
             bits,
             chemistry: OnceLock::new(),
+        };
+        genome.fold_legacy_activity();
+        genome
+    }
+
+    /// V9.0.0: genoma gravado até a V8 (157 bytes). Os mutadores entram
+    /// todos desligados e os canais P1–P3 são copiados para a região própria.
+    /// Não aplica a regra antiga de atividade: quem chama faz
+    /// [`Self::fold_legacy_activity`] depois de acertar a topologia.
+    pub fn from_pre_mutator_bytes(bits: [u8; PRE_MUTATOR_GENOME_BYTES]) -> Self {
+        let mut genome = Self {
+            bits: [0; GENOME_BYTES],
+            chemistry: OnceLock::new(),
+        };
+        genome.bits[..PRE_MUTATOR_GENOME_BYTES].copy_from_slice(&bits);
+        genome.adopt_legacy_channels();
+        genome
+    }
+
+    /// V9.0.0 (A4): copia os 9 bits de P1–P3 do lugar antigo (registro 63)
+    /// para a região própria. O registro 63 fica como estava.
+    fn adopt_legacy_channels(&mut self) {
+        let value = self.read_bits(LEGACY_CHANNEL_OFFSET, CHANNEL_REGION_BITS);
+        self.write_bits(CHANNEL_REGION_OFFSET, CHANNEL_REGION_BITS, value);
+    }
+
+    /// V9.0.0: até a V8 cada interno e motor tinha um bit de ligado. Um
+    /// genoma salvo antes disso pode ter registros ativos apontando para um
+    /// nó desligado; pela regra nova eles acordariam e mudariam o
+    /// comportamento. Aqui eles são desligados (bit ativo = 0) e os bits
+    /// antigos voltam a 1. Em genomas da V9 todos os bits já são 1, então a
+    /// chamada não muda nada (é idempotente).
+    pub fn fold_legacy_activity(&mut self) {
+        let raw_on = |genome: &Self, slot: usize| -> bool {
+            let index = if (INTERNAL_START..MOTOR_START).contains(&slot) {
+                slot - INTERNAL_START
+            } else if (MOTOR_START..SLOT_COUNT).contains(&slot) {
+                INTERNAL_COUNT + slot - MOTOR_START
+            } else {
+                return true;
+            };
+            genome.bit(NEURAL_NODE_ACTIVITY_OFFSET + index)
+        };
+        let all_on = (0..NEURAL_NODE_ACTIVITY_BITS)
+            .all(|index| self.bit(NEURAL_NODE_ACTIVITY_OFFSET + index));
+        if all_on {
+            return;
         }
+        for record_index in 0..CONNECTION_RECORDS {
+            let (source, destination, weight, active) = self.read_record(record_index);
+            if active
+                && is_legal_connection(source, destination)
+                && !(raw_on(self, destination) && raw_on(self, source))
+            {
+                self.write_record(record_index, source, destination, weight, false);
+            }
+        }
+        self.enable_all_neural_nodes();
     }
 
     /// Migra a topologia V18 (53 slots) para a V19 (56 slots). As quatro
     /// entradas antigas de alimento passam a ser visão, e os novos PF/PFx/PFy
     /// ocupam 23–25. Internos e motores são deslocados em três posições sem
     /// mudar sua identidade funcional.
-    pub fn from_pre_food_pheromone_bytes(bits: [u8; GENOME_BYTES]) -> Self {
-        let mut genome = Self {
-            bits,
-            chemistry: OnceLock::new(),
-        };
+    pub fn from_pre_food_pheromone_bytes(bits: [u8; PRE_MUTATOR_GENOME_BYTES]) -> Self {
+        let mut genome = Self::from_pre_mutator_bytes(bits);
         for record_index in 0..CONNECTION_RECORDS {
             let (source, destination, weight, active) = genome.read_record(record_index);
             let valid = source < PRE_FOOD_PHEROMONE_SLOT_COUNT
@@ -473,6 +688,7 @@ impl Genome {
         genome.bits[..PRE_NEURAL_NODE_ACTIVITY_GENOME_BYTES].copy_from_slice(&bits);
         genome.chemistry = OnceLock::new();
         genome.enable_all_neural_nodes();
+        genome.adopt_legacy_channels();
         genome
     }
 
@@ -489,6 +705,7 @@ impl Genome {
             FOOD_SENSOR_ALLELE_BITS,
             DEFAULT_FOOD_SENSOR_ALLELE,
         );
+        genome.adopt_legacy_channels();
         genome
     }
 
@@ -503,10 +720,70 @@ impl Genome {
             .clamp(MIN_FOOD_SENSOR_RANGE, MAX_FOOD_SENSOR_RANGE)
     }
 
-    /// 30 bits, na ordem dos 19 internos e depois dos 11 motores. Sensores
-    /// externos não têm bit: são partes fixas da fisiologia.
+    /// Nós que funcionam, na ordem dos 19 internos e depois dos 12 motores.
+    /// V9.0.0: não vem mais de um bit; é o resultado de [`Self::live_nodes`].
     pub fn neural_node_activity(&self) -> [bool; NEURAL_NODE_COUNT] {
-        std::array::from_fn(|index| self.bit(NEURAL_NODE_ACTIVITY_OFFSET + index))
+        self.live_nodes()
+    }
+
+    /// V9.0.0: um nó funciona (e custa) só se fizer parte de um caminho
+    /// efetivo de algum sensor até algum motor:
+    /// 1. alcançável a partir dos sensores por registros ativos e legais;
+    /// 2. para internos, alcança um motor que também é alcançável.
+    /// Interno que só recebe (não chega a motor) ou que só envia (ninguém o
+    /// alimenta, então a saída é sempre 0) fica parado e não paga. Motor sem
+    /// nenhuma ligação efetiva chegando também.
+    pub fn live_nodes(&self) -> [bool; NEURAL_NODE_COUNT] {
+        let mut candidates = [(0usize, 0usize); CONNECTION_RECORDS];
+        let mut count = 0;
+        for record_index in 0..CONNECTION_RECORDS {
+            let (source, destination, _, active) = self.read_record(record_index);
+            if active && is_legal_connection(source, destination) {
+                candidates[count] = (source, destination);
+                count += 1;
+            }
+        }
+        let candidates = &candidates[..count];
+        // 1. Para frente, a partir dos sensores.
+        let mut reached = [false; SLOT_COUNT];
+        reached[..INTERNAL_START].iter_mut().for_each(|slot| *slot = true);
+        loop {
+            let mut changed = false;
+            for &(source, destination) in candidates {
+                if reached[source] && !reached[destination] {
+                    reached[destination] = true;
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        // 2. Para trás, a partir dos motores alcançados.
+        let mut useful = [false; SLOT_COUNT];
+        for slot in MOTOR_START..SLOT_COUNT {
+            useful[slot] = reached[slot];
+        }
+        loop {
+            let mut changed = false;
+            for &(source, destination) in candidates {
+                if source >= INTERNAL_START && reached[source] && useful[destination] && !useful[source] {
+                    useful[source] = true;
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        std::array::from_fn(|index| {
+            let slot = if index < INTERNAL_COUNT {
+                INTERNAL_START + index
+            } else {
+                MOTOR_START + index - INTERNAL_COUNT
+            };
+            useful[slot]
+        })
     }
 
     /// Migra genomas gravados antes da expansão química. A topologia antiga
@@ -533,6 +810,7 @@ impl Genome {
                 active,
             );
         }
+        genome.adopt_legacy_channels();
         genome
     }
 
@@ -561,6 +839,7 @@ impl Genome {
                 active,
             );
         }
+        genome.adopt_legacy_channels();
         genome
     }
 
@@ -588,6 +867,7 @@ impl Genome {
                 active,
             );
         }
+        genome.adopt_legacy_channels();
         genome
     }
 
@@ -637,9 +917,9 @@ impl Genome {
 
     fn compute_pheromone_channels(&self) -> [u8; 3] {
         let mut channels = [
-            self.read_bits(PHEROMONE_CHANNEL_OFFSET, 3) as u8,
-            self.read_bits(PHEROMONE_CHANNEL_OFFSET + 3, 3) as u8,
-            self.read_bits(PHEROMONE_CHANNEL_OFFSET + 6, 3) as u8,
+            self.read_bits(CHANNEL_REGION_OFFSET, 3) as u8,
+            self.read_bits(CHANNEL_REGION_OFFSET + 3, 3) as u8,
+            self.read_bits(CHANNEL_REGION_OFFSET + 6, 3) as u8,
         ];
         for index in 1..channels.len() {
             while channels[..index].contains(&channels[index]) {
@@ -697,8 +977,7 @@ impl Genome {
     }
 
     fn connection_uses_active_nodes(&self, source: usize, destination: usize) -> bool {
-        self.neural_slot_is_active(destination)
-            && (source < INTERNAL_START || self.neural_slot_is_active(source))
+        connection_is_live(&self.live_nodes(), source, destination)
     }
 
     /// Diz se um neurônio interno ou motor está habilitado pelo seu bit
@@ -712,7 +991,7 @@ impl Genome {
         } else {
             return false;
         };
-        self.bit(NEURAL_NODE_ACTIVITY_OFFSET + index)
+        self.live_nodes()[index]
     }
 
     fn set_neural_slot_active(&mut self, slot: usize, active: bool) {
@@ -812,6 +1091,34 @@ impl Genome {
     }
 }
 
+/// A1: trecho de bits de cada região (a longevidade fica fora dos bits).
+fn region_span(region: usize) -> Option<(usize, usize)> {
+    match region {
+        0 => Some((0, NEURAL_GENOME_BITS)),
+        1 => Some((FOOD_SENSOR_ALLELE_OFFSET, FOOD_SENSOR_ALLELE_BITS)),
+        2 => Some((CHANNEL_REGION_OFFSET, CHANNEL_REGION_BITS)),
+        4 => Some((MUTATOR_OFFSET, MUTATOR_COUNT * MUTATOR_BITS)),
+        _ => None,
+    }
+}
+
+/// Ligação efetiva pela regra da V9: destino funcionando e, se a origem for
+/// um interno, origem funcionando também.
+fn connection_is_live(live: &[bool; NEURAL_NODE_COUNT], source: usize, destination: usize) -> bool {
+    let node = |slot: usize| -> Option<usize> {
+        if (INTERNAL_START..MOTOR_START).contains(&slot) {
+            Some(slot - INTERNAL_START)
+        } else if (MOTOR_START..SLOT_COUNT).contains(&slot) {
+            Some(INTERNAL_COUNT + slot - MOTOR_START)
+        } else {
+            None
+        }
+    };
+    let destination_live = node(destination).map_or(false, |index| live[index]);
+    let source_live = node(source).map_or(true, |index| live[index]);
+    destination_live && source_live
+}
+
 fn is_legal_connection(source: usize, destination: usize) -> bool {
     source < MOTOR_START && (INTERNAL_START..SLOT_COUNT).contains(&destination)
 }
@@ -884,7 +1191,12 @@ mod tests {
     fn random_genome_decodes_to_half_of_its_records_as_active_connections() {
         let mut state = 42;
         let genome = Genome::random(&mut state);
-        assert_eq!(genome.decode_connections().len(), CONNECTION_RECORDS / 2);
+        // V9: das 32 ligações ativas, só entram as que estão num caminho de
+        // sensor até motor.
+        let decoded = genome.decode_connections();
+        assert!(!decoded.is_empty() && decoded.len() <= CONNECTION_RECORDS / 2);
+        let live = genome.live_nodes();
+        assert!(decoded.iter().all(|c| connection_is_live(&live, c.source, c.destination)));
     }
 
     #[test]
@@ -945,27 +1257,157 @@ mod tests {
     }
 
     #[test]
-    fn inactive_neural_node_removes_its_incident_connections_and_changes_signature() {
+    fn v9_node_works_only_on_a_path_from_sensor_to_motor() {
+        let mut genome = Genome::empty_with_default_sensor();
+        let i0 = INTERNAL_START;
+        let i1 = INTERNAL_START + 1;
+        let i2 = INTERNAL_START + 2;
+        // Caminho completo: sensor 0 -> I0 -> motor esquerdo.
+        genome.write_record(0, 0, i0, 8, true);
+        genome.write_record(1, i0, MOTOR_START, 8, true);
+        // I1 só recebe (beco sem saída): não funciona, não paga.
+        genome.write_record(2, 1, i1, 8, true);
+        // I2 só envia (ninguém o alimenta): saída sempre 0, não funciona.
+        genome.write_record(3, i2, MOTOR_START + 1, 8, true);
+        let live = genome.live_nodes();
+        assert!(live[0], "I0 no caminho");
+        assert!(!live[1], "I1 beco sem saída");
+        assert!(!live[2], "I2 sem entrada");
+        assert!(live[INTERNAL_COUNT], "motor esquerdo alimentado");
+        assert!(!live[INTERNAL_COUNT + 1], "motor direito só tem I2 morto");
+        assert!(!live[INTERNAL_COUNT + 5], "Fagocitar sem ligação");
+        assert_eq!(genome.decode_connections().len(), 2);
+        let mut brain = crate::simulation::brain::Brain::default();
+        brain.configure_network(genome.decode_connections(), genome.neural_node_activity());
+        assert_eq!(brain.active_node_count(), 2);
+    }
+
+    #[test]
+    fn v9_inactive_record_wakes_a_motor_by_itself() {
+        let mut genome = Genome::empty_with_default_sensor();
+        genome.write_record(0, 7, MOTOR_START + 5, 8, false);
+        assert!(!genome.live_nodes()[INTERNAL_COUNT + 5]);
+        genome.write_record(0, 7, MOTOR_START + 5, 8, true);
+        assert!(genome.live_nodes()[INTERNAL_COUNT + 5]);
+        assert_eq!(genome.decode_connections().len(), 1);
+    }
+
+    #[test]
+    fn v9_legacy_genome_keeps_its_effective_wiring() {
         let mut state = 912;
         let mut genome = Genome::random(&mut state);
         genome.write_record(0, 0, MOTOR_START, 8, true);
-        let baseline = genome.clone();
-
+        // Até a V8: o motor esquerdo desligado pelo bit matava a ligação.
         genome.set_neural_slot_active(MOTOR_START, false);
+        let loaded = Genome::from_bytes(*genome.bytes());
+        assert!(!loaded.decode_connections().iter().any(|connection| {
+            connection.destination == MOTOR_START
+        }));
+        // Os bits antigos voltam a 1 e a chamada é idempotente.
+        assert!((0..NEURAL_NODE_ACTIVITY_BITS)
+            .all(|index| loaded.bit(NEURAL_NODE_ACTIVITY_OFFSET + index)));
+        let again = Genome::from_bytes(*loaded.bytes());
+        assert_eq!(again.bytes(), loaded.bytes());
+    }
 
-        assert!(!genome.neural_node_activity()[INTERNAL_COUNT]);
-        assert!(
-            baseline.decode_connections().iter().any(|connection| {
-                connection.source == 0 && connection.destination == MOTOR_START
-            })
-        );
-        assert!(
-            !genome.decode_connections().iter().any(|connection| {
-                connection.source == 0 && connection.destination == MOTOR_START
-            })
-        );
-        assert!(genome.similarity_to(&baseline) < 1.0);
-        assert_ne!(genome.pheromone_signature(), baseline.pheromone_signature());
+    #[test]
+    fn v9_mutation_never_touches_the_vestigial_activity_bits() {
+        let mut state = 77;
+        let mut genome = Genome::baseline();
+        for _ in 0..3_000 {
+            genome = Genome::mutated_from(&genome, &mut state);
+        }
+        assert!((0..NEURAL_NODE_ACTIVITY_BITS)
+            .all(|index| genome.bit(NEURAL_NODE_ACTIVITY_OFFSET + index)));
+    }
+
+    #[test]
+    fn a4_v8_genome_keeps_channels_and_wiring_in_the_new_layout() {
+        let mut state = 31;
+        let mut old = Genome::random(&mut state);
+        old.write_bits(LEGACY_CHANNEL_OFFSET, 9, 0b011_101_110);
+        let mut bytes = [0u8; PRE_MUTATOR_GENOME_BYTES];
+        bytes.copy_from_slice(&old.bytes()[..PRE_MUTATOR_GENOME_BYTES]);
+        let migrated = Genome::from_pre_mutator_bytes(bytes);
+        assert_eq!(migrated.pheromone_channels(), [3, 5, 6]);
+        assert!(migrated.mutators().is_empty(), "mutadores começam desligados");
+        assert_eq!(migrated.decode_connections().len(), old.decode_connections().len());
+        // Mudar o registro 63 não mexe mais nos canais.
+        let mut changed = migrated.clone();
+        changed.write_record(63, 5, MOTOR_START, 3, true);
+        assert_eq!(changed.pheromone_channels(), [3, 5, 6]);
+    }
+
+    #[test]
+    fn a1_neutral_genome_has_no_multipliers() {
+        let genome = Genome::baseline();
+        assert!(genome.mutation_multipliers().is_none());
+        assert_eq!(genome.longevity_mutation_multiplier(), 1.0);
+        assert_eq!(mutator_factor(8), 1.0);
+        assert_eq!(mutator_factor(0), 0.0);
+        assert!((mutator_factor(15) - 8.0).abs() < 1e-4);
+        assert!((mutator_factor(1) - 0.125).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a1_layers_multiply() {
+        let mut genome = Genome::baseline();
+        genome.write_mutator(0, true, MutatorTarget::Global, 15);
+        genome.write_mutator(1, true, MutatorTarget::Record(5), 15);
+        genome.write_mutator(2, true, MutatorTarget::Field(5, 2), 1);
+        let factors = genome.mutation_multipliers().unwrap();
+        let origin = 5 * BITS_PER_RECORD;
+        let weight = 5 * BITS_PER_RECORD + 12;
+        assert!((factors[0] - 8.0).abs() < 1e-3, "só o geral");
+        assert!((factors[origin] - 64.0).abs() < 1e-2, "geral × registro");
+        assert!((factors[weight] - 8.0).abs() < 1e-2, "geral × registro × campo (1/8)");
+        assert_eq!(genome.mutators().len(), 3);
+        assert!((genome.longevity_mutation_multiplier() - 8.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a1_level_zero_freezes_its_target_even_against_a_global_boost() {
+        let mut genome = Genome::baseline();
+        // Congela a região dos mutadores (eles não mudam) e o registro 0.
+        genome.write_mutator(0, true, MutatorTarget::Region(4), 0);
+        genome.write_mutator(1, true, MutatorTarget::Record(0), 0);
+        genome.write_mutator(2, true, MutatorTarget::Global, 15);
+        let mut state = 5;
+        let mut child = genome.clone();
+        for _ in 0..2_000 {
+            child = Genome::mutated_from(&child, &mut state);
+        }
+        assert_eq!(child.read_record(0), genome.read_record(0), "registro 0 congelado");
+        assert_eq!(child.mutators(), genome.mutators(), "mutadores congelados");
+        assert!(child.similarity_to(&genome) < 0.99, "o resto mutou bastante");
+    }
+
+    #[test]
+    fn a1_boost_raises_the_number_of_mutations() {
+        let count = |genome: &Genome| {
+            let mut state = 11;
+            let mut flips = 0usize;
+            for _ in 0..400 {
+                let child = Genome::mutated_from(genome, &mut state);
+                flips += (0..GENOME_BIT_COUNT).filter(|&bit| child.bit(bit) != genome.bit(bit)).count();
+            }
+            flips
+        };
+        let plain = Genome::baseline();
+        let mut boosted = plain.clone();
+        boosted.write_mutator(0, true, MutatorTarget::Region(0), 15);
+        let base = count(&plain);
+        let more = count(&boosted);
+        assert!(more > base * 4, "8× na fiação: {base} → {more}");
+    }
+
+    #[test]
+    fn a1_mutators_enter_color_and_similarity() {
+        let plain = Genome::baseline();
+        let mut tagged = plain.clone();
+        tagged.write_mutator(3, true, MutatorTarget::Record(9), 12);
+        assert!(tagged.similarity_to(&plain) < 1.0);
+        assert_ne!(tagged.pheromone_signature(), plain.pheromone_signature());
     }
 
     #[test]
@@ -978,11 +1420,9 @@ mod tests {
         let migrated = Genome::from_pre_neural_node_activity_bytes(old);
 
         assert!((migrated.food_sensor_range() - current.food_sensor_range()).abs() < 0.001);
-        assert!(
-            migrated
-                .neural_node_activity()
-                .into_iter()
-                .all(|active| active)
+        assert_eq!(
+            migrated.decode_connections().len(),
+            current.decode_connections().len()
         );
     }
 
@@ -992,9 +1432,13 @@ mod tests {
         let mut old = Genome::random(&mut state);
         // V18: I0 era 23 e o motor esquerdo era 42.
         old.write_record(0, 23, 42, 8, true);
+        // V9: I0 precisa ser alimentado para funcionar (sensor 0 -> I0).
+        old.write_record(1, 0, 23, 8, true);
         // A leitura de uma run V18 passa pelas duas migrações: PF (+3) e
         // sensor de idade (+1).
-        let migrated = Genome::from_pre_food_pheromone_bytes(*old.bytes()).with_age_sensor_slot().with_membrane_slots();
+        let mut old_bytes = [0u8; PRE_MUTATOR_GENOME_BYTES];
+        old_bytes.copy_from_slice(&old.bytes()[..PRE_MUTATOR_GENOME_BYTES]);
+        let migrated = Genome::from_pre_food_pheromone_bytes(old_bytes).with_age_sensor_slot().with_membrane_slots();
         assert!(migrated.decode_connections().iter().any(|connection| {
             connection.source == INTERNAL_START
                 && connection.destination == MOTOR_START
@@ -1019,13 +1463,16 @@ mod tests {
     }
 
     #[test]
-    fn baseline_has_only_the_burn_internal_and_every_motor_active() {
+    fn baseline_has_only_the_burn_internal_and_the_wired_motors_active() {
         let genome = Genome::baseline();
         for slot in INTERNAL_START..MOTOR_START {
             assert_eq!(genome.neural_slot_is_active(slot), slot == BURN_INTERNAL_SLOT, "interno {slot}");
         }
+        // V9: só funcionam os motores com ligação: os 4 de nado, Reproduzir
+        // e Queimar.
+        let wired = [MOTOR_START, MOTOR_START + 1, MOTOR_START + 2, MOTOR_START + 3, REPRODUCE_MOTOR_SLOT, BURN_MOTOR_SLOT];
         for slot in MOTOR_START..SLOT_COUNT {
-            assert!(genome.neural_slot_is_active(slot), "motor {slot} inativo");
+            assert_eq!(genome.neural_slot_is_active(slot), wired.contains(&slot), "motor {slot}");
         }
         assert_eq!(genome.decode_connections().len(), 35);
         assert!(genome
@@ -1056,7 +1503,8 @@ mod tests {
         let connections = migrated.decode_connections();
         assert!(connections.iter().any(|c| c.source == 26 && c.destination == 28));
         assert!(connections.iter().any(|c| c.source == 28 && c.destination == MOTOR_START + 10));
-        assert!(migrated.neural_slot_is_active(BURN_MOTOR_SLOT));
+        // V9: Queimar entra sem nenhuma ligação, então não funciona.
+        assert!(!migrated.neural_slot_is_active(BURN_MOTOR_SLOT));
     }
 
     #[test]

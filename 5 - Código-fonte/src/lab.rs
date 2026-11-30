@@ -17,7 +17,7 @@ use crate::{
         map::{MAP_GRID_HEIGHT, MAP_GRID_WIDTH, MapDefinition},
     },
     simulation::{
-        genome::{GENOME_BYTES, Genome, PRE_FOOD_SENSOR_RANGE_GENOME_BYTES},
+        genome::{Genome, PRE_FOOD_SENSOR_RANGE_GENOME_BYTES, PRE_MUTATOR_GENOME_BYTES},
         world::{
             AntiCrammingConfig, DEFAULT_MENTAL_ENERGY_COST, FOOD_ENERGY,
             InitialNeuralConfiguration, MAX_ENERGY, World,
@@ -932,9 +932,9 @@ fn read_session_preset_settings(
     let mut validated_genomes = Vec::with_capacity(genome_count);
     for _ in 0..genome_count {
         let genome = if preset_version >= 2 {
-            let mut bits = [0; GENOME_BYTES];
+            let mut bits = [0; PRE_MUTATOR_GENOME_BYTES];
             reader.read_exact(&mut bits)?;
-            Genome::from_bytes(bits)
+            Genome::from_pre_mutator_bytes(bits)
         } else {
             let mut bits = [0; PRE_FOOD_SENSOR_RANGE_GENOME_BYTES];
             reader.read_exact(&mut bits)?;
@@ -1089,7 +1089,8 @@ fn encode_campaign(campaign: &StoredCampaign) -> Vec<u8> {
         config.validated_genomes.len().min(MAX_PRESET_GENOMES) as u32,
     );
     for genome in config.validated_genomes.iter().take(MAX_PRESET_GENOMES) {
-        bytes.extend(genome.bytes());
+        // V9.0.0: o laboratório antigo segue gravando 157 bytes por genoma.
+        bytes.extend(&genome.bytes()[..PRE_MUTATOR_GENOME_BYTES]);
     }
     let _ = config.map.write_to(&mut bytes);
     push_u32(&mut bytes, campaign.results.len() as u32);
@@ -1201,8 +1202,11 @@ fn decode_campaign(bytes: &[u8]) -> Option<StoredCampaign> {
         config.validated_genomes = Vec::with_capacity(genome_count);
         for _ in 0..genome_count {
             if newest_format {
-                let bits: [u8; GENOME_BYTES] = reader.take_exact(GENOME_BYTES)?.try_into().ok()?;
-                config.validated_genomes.push(Genome::from_bytes(bits));
+                let bits: [u8; PRE_MUTATOR_GENOME_BYTES] =
+                    reader.take_exact(PRE_MUTATOR_GENOME_BYTES)?.try_into().ok()?;
+                let mut genome = Genome::from_pre_mutator_bytes(bits);
+                genome.fold_legacy_activity();
+                config.validated_genomes.push(genome);
             } else {
                 let bits: [u8; PRE_FOOD_SENSOR_RANGE_GENOME_BYTES] = reader
                     .take_exact(PRE_FOOD_SENSOR_RANGE_GENOME_BYTES)?
