@@ -17,7 +17,7 @@
 MEDICAO
 
 ## Como testar
-1. Grave uma sessão (F9 ou o botão de gravar) por alguns milhares de ticks e pare.
+1. Grave uma sessão (botão **Gravar** no topo) por alguns milhares de ticks e clique em **Parar**.
 2. Abra o `RESUMO.md` da pasta da gravação e procure a seção da árvore e os eventos na linha do tempo.
 
 ## Ficou de fora
