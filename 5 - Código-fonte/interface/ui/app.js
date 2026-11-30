@@ -760,7 +760,7 @@ const hhmm = ms => ms ? new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digi
 function pressStatus() {
   const p = F?.pressure;
   if (!p) return { t: '—', s: '', c: 'var(--mu)' };
-  if (p.estado === 'sol_desligado') return { t: 'SOL DESLIGADO', s: `${fmt(F.food_count)} fitos · religa com ${fmt(p.alvo_fitos)} (de ${fmt(p.fitos_no_corte)} no desligamento)`, c: 'var(--dg)' };
+  if (p.estado === 'sol_desligado') return { t: 'SOL DESLIGADO', s: `sem luz (nem a basal) e sem abiogênese · ${fmt(F.food_count)} fitos · religa com ${fmt(p.alvo_fitos)} (de ${fmt(p.fitos_no_corte)} no desligamento)`, c: 'var(--dg)' };
   const sub = p.estavel ? 'simulação estável' : `${p.janelas_ok} de ${p.janelas_exigidas} janelas estáveis · janela atual ${fmt(p.progresso_janela * 100)}%`;
   if (!p.ligado) return { t: 'PROTOCOLO DESLIGADO', s: 'só medindo · ' + sub, c: 'var(--mu)' };
   return { t: 'AGUARDANDO ESTABILIDADE', s: p.estavel ? 'estável: o sol desliga na próxima amostra' : sub, c: p.estavel ? 'var(--ok)' : 'var(--wa)' };
