@@ -1326,6 +1326,9 @@ pub struct World {
     pub burn_intensity: f32,
     pub burn_cost: f32,
     pub membrane_adhesion: f32,
+    /// V8.1.0: peso pela energia guardada. `None` = regra antiga (pelo raio).
+    /// Controle da sessão; não vai no checkpoint.
+    pub movement_weight: Option<MovementWeight>,
     /// V7.1.0: decisões caras (controles da sessão; não vão no checkpoint).
     pub decision_costs: DecisionCosts,
     /// V6.1.0: biomassa (vai no checkpoint), controles e livro-caixa dela.
@@ -1433,6 +1436,7 @@ impl World {
             burn_intensity: DEFAULT_BURN_INTENSITY,
             burn_cost: DEFAULT_BURN_COST,
             membrane_adhesion: DEFAULT_MEMBRANE_ADHESION,
+            movement_weight: None,
             decision_costs: DecisionCosts::default(),
             biomass: Vec::new(),
             biomass_settings: BiomassSettings::default(),
@@ -1740,8 +1744,11 @@ impl World {
             let previous_position = organism.position;
             let environment_velocity =
                 flow.sample_with_map(organism.position, Some(&self.map)) * CELL_FLOW_COUPLING;
-            organism.position +=
-                environment_velocity + organism.motors.swim_velocity(organism.maximum_swim_speed());
+            let max_swim = match self.movement_weight {
+                Some(weight) => crate::config::MAX_SWIM_SPEED * weight.speed_factor(organism.energy),
+                None => organism.maximum_swim_speed(),
+            };
+            organism.position += environment_velocity + organism.motors.swim_velocity(max_swim);
             let radius = organism.physical_radius();
             organism.position.x =
                 clamp_coordinate_to_world(organism.position.x, radius, WORLD_WIDTH);
@@ -1773,10 +1780,17 @@ impl World {
         // O custo de existir e de nadar é pago antes do ganho alimentar.
         // Assim, alcançar o teto de energia após comer realmente dispara a divisão.
         observer.begin(TickPhase::Energy);
+        let movement_weight = self.movement_weight;
         for organism in &mut self.organisms {
             self.behavior.record(organism);
             let body_cost_scale = organism.physical_area_scale();
-            let swim_cost = organism.motors.energy_cost(MAX_MOTOR_ENERGY_COST);
+            let mut swim_cost = organism.motors.energy_cost(MAX_MOTOR_ENERGY_COST);
+            // V8.1.0: com o peso ligado, o nado escala pela energia guardada e
+            // não pelo raio. Dividir pelo `body_cost_scale` mantém a expressão
+            // abaixo igual (o basal continua pelo raio).
+            if let Some(weight) = movement_weight {
+                swim_cost *= weight.cost_factor(organism.energy) / body_cost_scale.max(f32::EPSILON);
+            }
             let mental_cost = organism
                 .brain
                 .mental_energy_cost(mental_energy_cost, ACTIVE_NEURON_ENERGY_COST);
@@ -2764,6 +2778,7 @@ impl World {
             burn_intensity: DEFAULT_BURN_INTENSITY,
             burn_cost: DEFAULT_BURN_COST,
             membrane_adhesion: DEFAULT_MEMBRANE_ADHESION,
+            movement_weight: None,
             decision_costs: DecisionCosts::default(),
             biomass_ledger: BiomassLedger {
                 opening: biomass.iter().map(|item| item.energy as f64).sum(),
@@ -2830,6 +2845,15 @@ impl World {
     }
 
     /// V6.0.4: intensidade e custo do motor Queimar e adesão da membrana.
+    /// V8.1.0: peso pela energia (None = regra antiga, pelo raio).
+    pub fn set_movement_weight(&mut self, weight: Option<MovementWeight>) {
+        self.movement_weight = weight.map(|w| MovementWeight {
+            reference_energy: w.reference_energy.clamp(1.0, 1_000_000.0),
+            speed_exponent: w.speed_exponent.clamp(0.0, 5.0),
+            cost_exponent: w.cost_exponent.clamp(0.0, 5.0),
+        });
+    }
+
     pub fn set_burn_settings(&mut self, intensity: f32, cost: f32, adhesion: f32) {
         self.burn_intensity = intensity.clamp(0.0, 20.0);
         self.burn_cost = cost.clamp(0.0, 20.0);
@@ -4830,6 +4854,28 @@ fn travel_capacity(position: Vec2, direction: Vec2, radius: f32) -> f32 {
     capacity.max(0.0)
 }
 
+/// V8.1.0: peso da célula pela energia guardada.
+/// peso = 1 + energia ÷ referência; velocidade máx. = 8 ÷ peso^a;
+/// custo do nado = 0,20 × peso^b (por ativação).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MovementWeight {
+    pub reference_energy: f32,
+    pub speed_exponent: f32,
+    pub cost_exponent: f32,
+}
+
+impl MovementWeight {
+    pub fn weight(&self, energy: f32) -> f32 {
+        1.0 + energy.max(0.0) / self.reference_energy.max(1.0)
+    }
+    pub fn speed_factor(&self, energy: f32) -> f32 {
+        self.weight(energy).powf(-self.speed_exponent)
+    }
+    pub fn cost_factor(&self, energy: f32) -> f32 {
+        self.weight(energy).powf(self.cost_exponent)
+    }
+}
+
 fn physical_radius_for_energy(energy: f32) -> f32 {
     // A área relativa vai de 1 em energia zero a 4 em 2.000 de energia. Não há
     // clamp: energia adicional continua virando área, mas o raio cresce pela
@@ -5127,6 +5173,20 @@ fn read_count(reader: &mut impl Read, maximum: usize) -> io::Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn movement_weight_slows_and_charges_heavy_cells() {
+        let w = MovementWeight { reference_energy: 1_000.0, speed_exponent: 0.5, cost_exponent: 1.0 };
+        assert!((w.weight(5_000.0) - 6.0).abs() < 1e-5);
+        assert!((w.speed_factor(5_000.0) - 6.0_f32.powf(-0.5)).abs() < 1e-5);
+        assert!((w.cost_factor(20_000.0) - 21.0).abs() < 1e-4);
+        assert!((w.speed_factor(0.0) - 1.0).abs() < 1e-6);
+        let mut world = World::new(7, 1);
+        world.set_movement_weight(Some(MovementWeight { reference_energy: 0.0, speed_exponent: 9.0, cost_exponent: 1.0 }));
+        let clamped = world.movement_weight.unwrap();
+        assert_eq!(clamped.reference_energy, 1.0);
+        assert_eq!(clamped.speed_exponent, 5.0);
+    }
 
     #[test]
     fn full_energy_cell_divides_into_two_equal_energy_cells() {

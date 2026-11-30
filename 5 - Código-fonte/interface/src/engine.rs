@@ -33,7 +33,7 @@ use new_gods_unlimited::simulation::biomass::{
 };
 use new_gods_unlimited::simulation::pheromone::{PheromoneDisplay, FIELD_HEIGHT, FIELD_WIDTH};
 use new_gods_unlimited::simulation::world::{
-    AntiCrammingConfig, EnergyLedger, Phytoplankton, BEHAVIOR_MOTOR_COUNT, SunSettings, World, CELL_RADIUS,
+    AntiCrammingConfig, EnergyLedger, MovementWeight, Phytoplankton, BEHAVIOR_MOTOR_COUNT, SunSettings, World, CELL_RADIUS,
     DEFAULT_MENTAL_ENERGY_COST, DEFAULT_PHYTOPLANKTON_BIT_FLIP, DEFAULT_PHYTOPLANKTON_GENERATION,
     DEFAULT_PHYTOPLANKTON_REPRODUCTION_PER_TICK, DEFAULT_PHYTOPLANKTON_STOCK_LIMIT, FOOD_ENERGY,
     MAX_PHYTOPLANKTON_GENERATION, PHYTOPLANKTON_RATE_TO_GENERATION, DEFAULT_MEMBRANE_DECAY,
@@ -135,6 +135,15 @@ pub struct EnvSettings {
     pub membrane_regen: f32,
     #[serde(default = "default_membrane_tension")]
     pub membrane_tension: f32,
+    /// V8.1.0: peso pela energia guardada (velocidade e custo do nado).
+    #[serde(default = "default_move_on")]
+    pub move_on: bool,
+    #[serde(default = "default_move_ref")]
+    pub move_ref: f32,
+    #[serde(default = "default_move_speed")]
+    pub move_speed: f32,
+    #[serde(default = "default_move_cost")]
+    pub move_cost: f32,
     /// V6.0.4: motor Queimar e adesão da membrana à célula.
     #[serde(default = "default_burn_intensity")]
     pub burn_intensity: f32,
@@ -294,6 +303,22 @@ fn default_dc_sensor() -> f32 {
     DEFAULT_SENSOR_ORGAN_COST
 }
 
+fn default_move_on() -> bool {
+    true
+}
+
+fn default_move_ref() -> f32 {
+    1_000.0
+}
+
+fn default_move_speed() -> f32 {
+    0.5
+}
+
+fn default_move_cost() -> f32 {
+    1.0
+}
+
 fn default_burn_intensity() -> f32 {
     DEFAULT_BURN_INTENSITY
 }
@@ -370,6 +395,10 @@ impl Default for EnvSettings {
             membrane_decay: DEFAULT_MEMBRANE_DECAY,
             membrane_regen: DEFAULT_MEMBRANE_REGEN,
             membrane_tension: DEFAULT_MEMBRANE_TENSION,
+            move_on: default_move_on(),
+            move_ref: default_move_ref(),
+            move_speed: default_move_speed(),
+            move_cost: default_move_cost(),
             burn_intensity: DEFAULT_BURN_INTENSITY,
             burn_cost: DEFAULT_BURN_COST,
             membrane_adhesion: DEFAULT_MEMBRANE_ADHESION,
@@ -412,6 +441,15 @@ impl EnvSettings {
         }
     }
 
+    /// V8.1.0: peso pela energia, como o motor usa.
+    pub fn movement_weight(&self) -> Option<MovementWeight> {
+        self.move_on.then_some(MovementWeight {
+            reference_energy: self.move_ref,
+            speed_exponent: self.move_speed,
+            cost_exponent: self.move_cost,
+        })
+    }
+
     /// V7.1.0: custos das decisões, como o motor usa.
     pub fn decision_costs(&self) -> DecisionCosts {
         DecisionCosts {
@@ -451,6 +489,9 @@ impl EnvSettings {
         self.membrane_regen = self.membrane_regen.clamp(0.0, 10.0);
         self.membrane_tension = self.membrane_tension.clamp(0.0, 0.5);
         self.burn_intensity = self.burn_intensity.clamp(0.0, 20.0);
+        self.move_ref = self.move_ref.clamp(1.0, 1_000_000.0);
+        self.move_speed = self.move_speed.clamp(0.0, 5.0);
+        self.move_cost = self.move_cost.clamp(0.0, 5.0);
         self.burn_cost = self.burn_cost.clamp(0.0, 20.0);
         self.membrane_adhesion = self.membrane_adhesion.clamp(0.0, 0.2);
         self.dc_idle = self.dc_idle.clamp(0e+00, 2.0);
@@ -1520,6 +1561,7 @@ fn make_world(
     world.set_phytoplankton_genetics(env.phyto_limit, env.phyto_flip);
     world.set_membrane_settings(env.membrane_knee, env.membrane_decay, env.membrane_regen, env.membrane_tension);
     world.set_burn_settings(env.burn_intensity, env.burn_cost, env.membrane_adhesion);
+    world.set_movement_weight(env.movement_weight());
     world.set_decision_costs(env.decision_costs());
     world.set_biomass_settings(env.biomass());
     world.set_membrane_rules(env.membrane_min_colony, env.membrane_block, env.membrane_max);
@@ -1706,6 +1748,7 @@ impl WorkerState {
                 self.world.set_phytoplankton_genetics(self.env.phyto_limit, self.env.phyto_flip);
                 self.world.set_membrane_settings(self.env.membrane_knee, self.env.membrane_decay, self.env.membrane_regen, self.env.membrane_tension);
                 self.world.set_burn_settings(self.env.burn_intensity, self.env.burn_cost, self.env.membrane_adhesion);
+                self.world.set_movement_weight(self.env.movement_weight());
                 self.world.set_decision_costs(self.env.decision_costs());
                 self.world.set_biomass_settings(self.env.biomass());
                 self.world.set_membrane_rules(self.env.membrane_min_colony, self.env.membrane_block, self.env.membrane_max);
@@ -2000,6 +2043,7 @@ impl WorkerState {
                     self.world.set_phytoplankton_genetics(self.env.phyto_limit, self.env.phyto_flip);
                     self.world.set_membrane_settings(self.env.membrane_knee, self.env.membrane_decay, self.env.membrane_regen, self.env.membrane_tension);
                     self.world.set_burn_settings(self.env.burn_intensity, self.env.burn_cost, self.env.membrane_adhesion);
+                    self.world.set_movement_weight(self.env.movement_weight());
                 self.world.set_decision_costs(self.env.decision_costs());
                     self.world.set_biomass_settings(self.env.biomass());
                     self.world.set_membrane_rules(self.env.membrane_min_colony, self.env.membrane_block, self.env.membrane_max);
