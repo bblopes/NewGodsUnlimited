@@ -84,6 +84,7 @@ let F = null;                 // último Frame do motor
 let MAP = null;               // último MapData
 // epoch 0 = "ainda sem amostras"; o motor numera as runs a partir de 1 (u64, nunca negativo).
 let TEL = { epoch: 0, samples: [] };
+let LEGEND = {};
 let GEN = null;
 let FLOW = { key: '', data: [] };
 let VIEW = null;               // indivíduo aberto na gaveta
@@ -890,6 +891,7 @@ function demoCharts(big) {
     card('Energia média', fmt(last.average_energy, 1), lineChart(ticks, [{ d: w.map(s => s.average_energy), c: 'var(--ac)' }], { h, step: w.map(s => s.reproduction_minimum) }), lg([['var(--ac)', 'energia média'], ['var(--wa)', 'mín. reprodução (em vigor)']])),
     card('Idade média', fmt(last.average_age) + ' ticks', lineChart(ticks, [{ d: w.map(s => s.average_age), c: 'var(--ac)' }], { h })),
     card('Diversidade genética', fmt(last.genetic_diversity * 100, 1) + '%', lineChart(ticks, [{ d: w.map(s => s.genetic_diversity * 100), c: '#b48cf0' }], { h })),
+    ...riverCard(w, ticks, h, card, lg),
     card('Gerações', `máx ${fmt(last.max_generation)} · méd ${fmt(last.average_generation, 1)}`, lineChart(ticks, [{ d: w.map(s => s.max_generation), c: 'var(--ac)' }, { d: w.map(s => s.average_generation), c: 'var(--mu)' }], { h }), lg([['var(--ac)', 'máxima'], ['var(--mu)', 'média']])),
     card('Natalidade', 'eventos / 1k ticks', lineChart(rt, [{ d: rate(w, 'births_neural'), c: 'var(--ok)' }, { d: rate(w, 'births_limit'), c: 'var(--wa)' }], { h }), lg([['var(--ok)', 'decisão neural'], ['var(--wa)', 'limite energético']])),
     card('Mortalidade', 'eventos / 1k ticks', lineChart(rt, [{ d: rate(w, 'deaths_starvation'), c: 'var(--dg)' }, { d: rate(w, 'deaths_age'), c: 'var(--mu)' }, { d: rate(w, 'deaths_phagocytosis'), c: '#b48cf0' }], { h }), lg([['var(--dg)', 'fome'], ['var(--mu)', 'idade'], ['#b48cf0', 'fagocitose']])),
@@ -999,6 +1001,31 @@ function drawMembranes(cw, ch, d) {
     m.fill();
   }
   ctx.drawImage(memCv, 0, 0, cw, ch);
+}
+// V10.0.3: gráfico de rio. Cada faixa é um nó da árvore; altura = fatia da população.
+function riverCard(w, ticks, h, card, lg) {
+  if (!w.some(s => s.lin_ids && s.lin_ids.some(id => id))) return [];
+  const total = {};
+  w.forEach(s => (s.lin_ids || []).forEach((id, k) => { if (id) total[id] = (total[id] || 0) + s.lin_alive[k] / Math.max(1, s.population); }));
+  const ids = Object.keys(total).map(Number).sort((a, b) => total[b] - total[a]).slice(0, 12).sort((a, b) => a - b);
+  const col = id => LEGEND[id]?.color || `hsl(${(id * 137) % 360} 45% 55%)`;
+  const code = id => LEGEND[id] ? '#' + LEGEND[id].code : '#?' + id;
+  const W = 320, t0 = ticks[0], t1 = ticks[ticks.length - 1] || t0 + 1;
+  const X = t => (t - t0) / Math.max(1, t1 - t0) * W;
+  const base = w.map(() => 0);
+  const shares = id => w.map(s => { const k = (s.lin_ids || []).indexOf(id); return k >= 0 ? s.lin_alive[k] / Math.max(1, s.population) : 0; });
+  const layers = ids.map(id => ({ id, d: shares(id) }));
+  layers.push({ id: 0, d: w.map((s, i) => Math.max(0, 1 - layers.reduce((a, l) => a + l.d[i], 0))) });
+  const paths = layers.map(l => {
+    const lo = base.slice(), hi = base.map((b, i) => b + l.d[i]);
+    for (let i = 0; i < base.length; i++) base[i] = hi[i];
+    const up = hi.map((v, i) => `${X(ticks[i]).toFixed(1)},${(h - v * h).toFixed(1)}`), dn = lo.map((v, i) => `${X(ticks[i]).toFixed(1)},${(h - v * h).toFixed(1)}`).reverse();
+    return `<path d="M${up.join('L')}L${dn.join('L')}Z" fill="${l.id ? col(l.id) : 'var(--s4)'}" fill-opacity="${l.id ? .85 : .6}"><title>${l.id ? code(l.id) : 'outros'}</title></path>`;
+  }).join('');
+  const last = w[w.length - 1];
+  const top = (last.lin_ids || []).map((id, k) => [id, last.lin_alive[k]]).filter(([id]) => id).slice(0, 5);
+  const svg = `<svg viewBox="0 0 ${W} ${h}" preserveAspectRatio="none" style="height:${h}px">${paths}</svg>`;
+  return [card('Linhagens no tempo', 'fatia da população por nó', svg, lg(top.map(([id, n]) => [col(id), `${code(id)} · ${fmt(n / Math.max(1, last.population) * 100, 0)}%`]).concat([['var(--s4)', 'outros']])))];
 }
 function lineChart(ticks, series, { h = 96, step, bands }) {
   const w = 320, pad = 4, all = series.flatMap(s => s.d).concat(step || []).filter(Number.isFinite);
@@ -1862,6 +1889,7 @@ async function pollTelemetry() {
     else if (b.start === TEL.samples.length) TEL.samples.push(...b.samples);
     else TEL.samples = TEL.samples.slice(0, b.start).concat(b.samples);
     if (b.total < TEL.samples.length) { TEL = { epoch: 0, samples: [] }; }
+    LEGEND = Object.fromEntries((b.legend || []).map(e => [e.id, e]));
   } catch (err) { console.error(err); TEL.error = String(err); }
 }
 async function pollGenetics(force) {
