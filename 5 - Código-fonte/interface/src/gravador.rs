@@ -212,6 +212,16 @@ impl Gravacao {
         ));
     }
 
+    /// V9.4.0: dá lugar no mapa a uma flag já marcada.
+    pub fn marca_local(&mut self, tick: u64, numero: usize, x: f32, y: f32) {
+        let linha = self.linha(tick, "marca_local", json!({ "numero": numero, "x": x, "y": y }));
+        if writeln!(self.marcas, "{linha}").and_then(|_| self.marcas.flush()).is_err() {
+            self.falhas += 1;
+        }
+        let t = self.segundos();
+        self.anotar(format!("tick {tick} · +{t:.1} s · 📍 **flag {numero}** em ({x:.0}, {y:.0})"));
+    }
+
     pub fn amostra<T: Serialize>(&mut self, amostra: &T) {
         match serde_json::to_string(amostra) {
             Ok(linha) => {

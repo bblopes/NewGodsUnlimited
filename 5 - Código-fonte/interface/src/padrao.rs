@@ -33,10 +33,27 @@ fn preset_marcado() -> Option<crate::arquivos::PresetDeParametros> {
 }
 
 fn abertura() -> Option<Value> {
-    if let Some(preset) = preset_marcado() {
-        return Some(serde_json::json!({ "env": preset.env, "init": preset.init }));
+    let mut base: Value = match preset_marcado() {
+        Some(preset) => serde_json::json!({ "env": preset.env, "init": preset.init }),
+        None => serde_json::from_str(ABERTURA).ok()?,
+    };
+    // V9.4.0: o "Padrão de abertura" de cada seção vence o global.
+    if let Some(pasta) = PASTA_DADOS.get() {
+        for secao in crate::arquivos::SECOES_DE_PRESET {
+            let Some(arquivo) = crate::arquivos::preset_de_abertura_da_secao(pasta, secao) else { continue };
+            let Ok(preset) = crate::arquivos::ler_preset_de_parametros(pasta, secao, &arquivo) else { continue };
+            let Some(origem) = preset.env.as_object() else { continue };
+            if !base.get("env").map_or(false, Value::is_object) {
+                base["env"] = serde_json::json!({});
+            }
+            if let Some(destino) = base.get_mut("env").and_then(Value::as_object_mut) {
+                for (chave, valor) in origem {
+                    destino.insert(chave.clone(), valor.clone());
+                }
+            }
+        }
     }
-    serde_json::from_str(ABERTURA).ok()
+    Some(base)
 }
 
 /// Sobrepõe os campos de `parcial` aos do padrão do código.
