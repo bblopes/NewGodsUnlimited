@@ -745,6 +745,10 @@ pub enum UiCommand {
     Restart { init: InitSettings, env: EnvSettings },
     Insert { x: f32, y: f32, neural: String },
     Select { id: Option<u64> },
+    /// V10.0.1: destacar na arena as células de um nó da árvore.
+    LineageHighlight { node: Option<u32> },
+    /// V10.0.1: quantas ligações diferentes abrem um nó novo (1 a 3).
+    LineageSensitivity { value: u32 },
     /// V9.5.0: painel da colônia (aba aberta e colônia escolhida).
     ColonyPanel {
         open: bool,
@@ -942,6 +946,8 @@ pub struct Frame {
     pub energies: Vec<f32>,
     pub ranges: Vec<f32>,
     pub crowded: Vec<u8>,
+    /// V10.0.1: com um nó destacado, 1 para as células dele (vazio sem destaque).
+    pub lineage_mask: Vec<u8>,
     /// x0, y0, x1, y1, ...
     pub food: Vec<f32>,
     /// V6.0.1: um por fito. Bits 0–23 = cor pelo genoma (verde = estoque,
@@ -1205,6 +1211,52 @@ pub struct Genetics {
     pub groups: Vec<GroupInfo>,
     pub connections: Vec<ConnectionInfo>,
     pub slots: Vec<SlotInfo>,
+    /// V10.0.1: árvore de linhagens.
+    pub lineages: Vec<LineageInfo>,
+    pub lineage_sensitivity: u32,
+    pub lineage_pruned: u64,
+}
+
+/// V10.0.1: um nó da árvore (uma amarração).
+#[derive(Clone, Default, Serialize)]
+pub struct LineageInfo {
+    pub id: u32,
+    pub parent: Option<u32>,
+    pub code: String,
+    pub lineage: u32,
+    pub generations: u32,
+    pub opened_generation: u32,
+    pub max_generation: u32,
+    pub alive: u32,
+    /// Vivas no nó e em todos os nós abaixo dele.
+    pub alive_below: u32,
+    pub peak: u32,
+    pub births: u64,
+    pub opened_tick: u64,
+    pub extinct_tick: Option<u64>,
+    pub color: String,
+    pub founder_id: u64,
+    pub wires: usize,
+    /// Ligações [origem, destino, sinal] ganhas e perdidas em relação ao nó-pai.
+    pub gained: Vec<[i32; 3]>,
+    pub lost: Vec<[i32; 3]>,
+    pub children: u32,
+    pub pruned_children: u32,
+    pub drift: Vec<DriftInfo>,
+    /// Uma célula viva do nó (para "seguir uma célula").
+    pub sample_id: Option<u64>,
+}
+
+/// V10.0.1: quanto algo andou dentro do nó (fundador do nó → média das vivas).
+/// kind: "w" peso (a = origem, b = destino); "L", "k", "b" gene do neurônio
+/// (a = slot); "vida" longevidade.
+#[derive(Clone, Default, Serialize)]
+pub struct DriftInfo {
+    pub kind: String,
+    pub a: usize,
+    pub b: usize,
+    pub from: f32,
+    pub to: f32,
 }
 
 /// Uma opção de configuração neural: geradores fixos ou indivíduos salvos.
@@ -1706,6 +1758,7 @@ struct WorkerState {
     headless: bool,
     speed: usize,
     selected: Option<u64>,
+    lineage_highlight: Option<u32>,
     /// V9.5.0: aba da colônia aberta e colônia escolhida.
     colony_panel: bool,
     colony_selected: Option<u32>,
@@ -1974,6 +2027,8 @@ impl WorkerState {
                 }
             }
             UiCommand::Select { id } => self.selected = id,
+            UiCommand::LineageHighlight { node } => self.lineage_highlight = node,
+            UiCommand::LineageSensitivity { value } => self.world.genealogy.set_sensitivity(value),
             UiCommand::ColonyPanel { open, id } => {
                 self.colony_panel = open;
                 self.colony_selected = id;
@@ -2658,6 +2713,13 @@ impl WorkerState {
             frame.ranges.push(organism.food_sensor_range());
             frame.crowded.push(organism.crowding_violation as u8);
         }
+        if let Some(node) = self.lineage_highlight {
+            frame.lineage_mask = world
+                .organisms
+                .iter()
+                .map(|organism| (organism.lineage_node == node) as u8)
+                .collect();
+        }
         frame.food.reserve(world.food.len() * 2);
         frame.food_style.reserve(world.food.len());
         let stock_limit = world.phytoplankton_stock_limit;
@@ -2832,6 +2894,7 @@ fn worker(
         headless: false,
         speed: 0,
         selected: None,
+        lineage_highlight: None,
         colony_panel: false,
         colony_selected: None,
         chem: None,
@@ -3639,5 +3702,144 @@ fn genetics_report(world: &World) -> Genetics {
         groups: group_infos.into_iter().take(30).collect(),
         connections,
         slots,
+        lineages: lineage_report(world),
+        lineage_sensitivity: world.genealogy.sensitivity,
+        lineage_pruned: world.genealogy.pruned_total,
     }
+}
+
+/// V10.0.1: a árvore para a aba Linhagens. Nós ficam em ordem de id (o pai
+/// sempre antes do filho). A deriva é calculada só nos nós com vivas.
+fn lineage_report(world: &World) -> Vec<LineageInfo> {
+    let genealogy = &world.genealogy;
+    let mut members: HashMap<u32, Vec<usize>> = HashMap::new();
+    for (index, organism) in world.organisms.iter().enumerate() {
+        members.entry(organism.lineage_node).or_default().push(index);
+    }
+    let mut alive_below: HashMap<u32, u32> = HashMap::new();
+    for node in genealogy.nodes.values().rev() {
+        let own = members.get(&node.id).map_or(0, |list| list.len() as u32);
+        let total = own + alive_below.get(&node.id).copied().unwrap_or(0);
+        alive_below.insert(node.id, total);
+        if let Some(parent) = node.parent {
+            *alive_below.entry(parent).or_insert(0) += total;
+        }
+    }
+    let to_i = |wire: &(u8, u8, i8)| [wire.0 as i32, wire.1 as i32, wire.2 as i32];
+    genealogy
+        .nodes
+        .values()
+        .map(|node| {
+            let parent_wiring = node
+                .parent
+                .and_then(|parent| genealogy.nodes.get(&parent))
+                .map(|parent| parent.wiring.clone())
+                .unwrap_or_default();
+            let gained = node
+                .wiring
+                .iter()
+                .filter(|wire| node.parent.is_some() && !parent_wiring.contains(wire))
+                .map(to_i)
+                .collect();
+            let lost = parent_wiring
+                .iter()
+                .filter(|wire| !node.wiring.contains(wire))
+                .map(to_i)
+                .collect();
+            let alive = members.get(&node.id).map_or(0, |list| list.len() as u32);
+            LineageInfo {
+                id: node.id,
+                parent: node.parent,
+                code: node.code(),
+                lineage: node.lineage,
+                generations: node.generations(),
+                opened_generation: node.opened_generation,
+                max_generation: node.max_generation,
+                alive,
+                alive_below: alive_below.get(&node.id).copied().unwrap_or(0),
+                peak: node.peak.max(alive),
+                births: node.births,
+                opened_tick: node.opened_tick,
+                extinct_tick: if alive > 0 { None } else { node.extinct_tick },
+                color: node.founder_genome.genetic_hex(),
+                founder_id: node.founder_id,
+                wires: node.wiring.len(),
+                gained,
+                lost,
+                children: node.children,
+                pruned_children: node.pruned_children,
+                drift: members
+                    .get(&node.id)
+                    .map(|list| lineage_drift(world, &node.founder_genome, list))
+                    .unwrap_or_default(),
+                sample_id: members
+                    .get(&node.id)
+                    .and_then(|list| list.iter().map(|&index| world.organisms[index].id).min()),
+            }
+        })
+        .collect()
+}
+
+/// Pesos das ligações, genes dos neurônios e longevidade: fundador do nó ×
+/// média das vivas. Devolve só o que mais andou.
+fn lineage_drift(world: &World, founder: &Genome, list: &[usize]) -> Vec<DriftInfo> {
+    let mut founder_weights: HashMap<(usize, usize), f32> = HashMap::new();
+    for connection in founder.decode_connections() {
+        *founder_weights.entry((connection.source, connection.destination)).or_insert(0.0) += connection.weight;
+    }
+    let sample: Vec<usize> = list.iter().copied().take(400).collect();
+    let n = sample.len().max(1) as f32;
+    let mut mean_weights: HashMap<(usize, usize), f32> = HashMap::new();
+    let mut live = [false; NEURAL_NODE_COUNT];
+    for &index in &sample {
+        for connection in world.organisms[index].brain.connections() {
+            *mean_weights.entry((connection.source, connection.destination)).or_insert(0.0) +=
+                connection.weight / n;
+            if connection.destination >= INTERNAL_START {
+                live[(connection.destination - INTERNAL_START).min(NEURAL_NODE_COUNT - 1)] = true;
+            }
+        }
+    }
+    let mut drift: Vec<(f32, DriftInfo)> = Vec::new();
+    for (&(source, destination), &from) in &founder_weights {
+        let to = mean_weights.get(&(source, destination)).copied().unwrap_or(0.0);
+        if (to - from).abs() >= 0.05 {
+            drift.push(((to - from).abs() / 4.0, DriftInfo { kind: "w".into(), a: source, b: destination, from, to }));
+        }
+    }
+    let founder_params = founder.neuron_params();
+    for node in 0..NEURAL_NODE_COUNT {
+        if !live[node] {
+            continue;
+        }
+        let (mut threshold, mut slope, mut bias) = (0.0f32, 0.0f32, 0.0f32);
+        for &index in &sample {
+            let params = world.organisms[index].brain.neuron_params()[node];
+            threshold += params.threshold / n;
+            slope += params.slope / n;
+            bias += params.bias / n;
+        }
+        let base = founder_params[node];
+        for (kind, from, to, scale) in [
+            ("L", base.threshold, threshold, 0.95),
+            ("k", base.slope, slope, 3.75),
+            ("b", base.bias, bias, 8.0),
+        ] {
+            if (to - from).abs() / scale >= 0.02 {
+                drift.push(((to - from).abs() / scale, DriftInfo { kind: kind.into(), a: INTERNAL_START + node, b: 0, from, to }));
+            }
+        }
+    }
+    let founder_life = new_gods_unlimited::simulation::world::LongevityGene::from_allele(founder.longevity_allele())
+        .maximum_age_ticks() as f32;
+    let life = sample
+        .iter()
+        .map(|&index| world.organisms[index].maximum_age_ticks() as f32)
+        .sum::<f32>()
+        / n;
+    if founder_life > 0.0 && ((life - founder_life) / founder_life).abs() >= 0.03 {
+        drift.push((((life - founder_life) / founder_life).abs(), DriftInfo { kind: "vida".into(), a: 0, b: 0, from: founder_life, to: life }));
+    }
+    drift.sort_by(|left, right| right.0.total_cmp(&left.0));
+    drift.into_iter().take(5).map(|(_, info)| info).collect()
 }
