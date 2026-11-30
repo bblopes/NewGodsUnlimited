@@ -518,6 +518,9 @@ enum CheckpointFormat {
     /// V26 (V7.1.0–V8.1.1): genoma de 157 bytes, antes dos mutadores (A1)
     /// e da região própria dos canais químicos (A4).
     PreMutators,
+    /// V27 (V9.0.0): genoma de 207 bytes, antes dos genes dos neurônios (A2)
+    /// e da longevidade no genoma (A3).
+    PreNeuronGenes,
     Current,
 }
 
@@ -1011,21 +1014,6 @@ impl LongevityGene {
         Self::from_age_ticks((DEFAULT_LIFESPAN_TICKS as f32 * variation).round() as u64)
     }
 
-    fn mutated_from(parent: Self, chance: f32, bit_choice: f32, multiplier: f32) -> Self {
-        // A probabilidade é propositalmente separada da mutação dos 1.216
-        // bits neurais: um único bit de longevidade muda em média a cada 64
-        // nascimentos, e não muda os indicadores do genoma neural.
-        // V9.0.0 (A1): mutadores geral e da região "longevidade" multiplicam.
-        if chance < (multiplier / 64.0).min(1.0) {
-            let bit = (bit_choice.clamp(0.0, 0.999_9) * 16.0) as u32;
-            Self {
-                allele: parent.allele ^ (1u16 << bit),
-            }
-        } else {
-            parent
-        }
-    }
-
     pub fn maximum_age_ticks(self) -> u64 {
         let range = MAX_LIFESPAN_TICKS - MIN_LIFESPAN_TICKS;
         MIN_LIFESPAN_TICKS + (range * self.allele as u64) / u16::MAX as u64
@@ -1045,11 +1033,12 @@ impl LongevityGene {
         Self::from_age_ticks(age_ticks.saturating_add(DEFAULT_LIFESPAN_TICKS))
     }
 
-    fn allele(self) -> u16 {
+    pub fn allele(self) -> u16 {
         self.allele
     }
 
-    fn from_allele(allele: u16) -> Self {
+    /// V9.1.0 (A3): alelo lido do genoma.
+    pub fn from_allele(allele: u16) -> Self {
         Self { allele }
     }
 }
@@ -1164,7 +1153,8 @@ pub struct DecisionCosts {
 pub const DEFAULT_IDLE_CHARGE: f32 = 1.0;
 pub const DEFAULT_DECISION_PHAGOCYTOSIS_COST: f32 = 0.40;
 pub const DEFAULT_FATIGUE_GAIN: f32 = 4.0;
-pub const DEFAULT_ACTION_THRESHOLD: f32 = 0.5;
+/// V9.1.0 (A2): o limiar fixo saiu; cada neurônio tem o seu no genoma.
+pub const DEFAULT_ACTION_THRESHOLD: f32 = 0.0;
 pub const DEFAULT_DIVISION_LOSS: f32 = 0.05;
 pub const DEFAULT_DONATION_OPEN_COST: f32 = 0.05;
 pub const DEFAULT_SIGNAL_COST_MULTIPLIER: f32 = 20.0;
@@ -2237,6 +2227,11 @@ impl World {
         Self::read_checkpoint_with_format(reader, CheckpointFormat::PreBiomass)
     }
 
+    /// V27 (V9.0.0): genoma de 207 bytes, sem genes de neurônio.
+    pub fn read_checkpoint_pre_neuron_genes(reader: &mut impl Read) -> io::Result<Self> {
+        Self::read_checkpoint_with_format(reader, CheckpointFormat::PreNeuronGenes)
+    }
+
     /// V26 (V7.1.0–V8.1.1): genoma de 157 bytes, sem mutadores.
     pub fn read_checkpoint_pre_mutators(reader: &mut impl Read) -> io::Result<Self> {
         Self::read_checkpoint_with_format(reader, CheckpointFormat::PreMutators)
@@ -2358,7 +2353,7 @@ impl World {
             | CheckpointFormat::PrePhytoColony
             | CheckpointFormat::PrePhytoMembrane
             | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-            | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators => (
+            | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators => (
                 read_u64(reader)?,
                 read_u64(reader)?,
                 read_u64(reader)?,
@@ -2393,7 +2388,7 @@ impl World {
                 | CheckpointFormat::PrePhytoColony
                 | CheckpointFormat::PrePhytoMembrane
                 | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators
+                | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators
         ) {
             read_f32(reader)?
         } else {
@@ -2412,7 +2407,7 @@ impl World {
                 | CheckpointFormat::PrePhytoColony
                 | CheckpointFormat::PrePhytoMembrane
                 | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators
+                | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators
         ) {
             MapDefinition::read_from(reader)?
         } else if matches!(
@@ -2450,7 +2445,7 @@ impl World {
                             | CheckpointFormat::PrePhytoColony
                             | CheckpointFormat::PrePhytoMembrane
                             | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                            | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators
+                            | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators
                     ) {
                         1.0
                     } else {
@@ -2459,17 +2454,17 @@ impl World {
                 age_ticks: read_u32(reader)?,
                 ..Phytoplankton::new(Vec2::ZERO, 0)
             });
-            if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony) {
+            if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony) {
                 let particle = food.last_mut().expect("acabou de entrar");
                 particle.stock = read_f32(reader)?;
                 particle.genome = read_u32(reader)?;
             }
-            if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass) {
+            if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass) {
                 let particle = food.last_mut().expect("acabou de entrar");
                 particle.membrane_share = read_f32(reader)?;
                 particle.membrane = read_f32(reader)?;
             }
-            if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane) {
+            if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane) {
                 let particle = food.last_mut().expect("acabou de entrar");
                 particle.id = read_u32(reader)?;
                 particle.colony = read_u32(reader)?;
@@ -2483,7 +2478,7 @@ impl World {
             }
         }
         let mut biomass = Vec::new();
-        if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators) {
+        if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators) {
             let count = read_count(reader, 2_000_000)?;
             biomass.reserve(count);
             for _ in 0..count {
@@ -2512,7 +2507,7 @@ impl World {
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
                         | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                        | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators
+                        | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators
                 ) {
                     1.0
                 } else {
@@ -2532,7 +2527,7 @@ impl World {
                     | CheckpointFormat::PrePhytoColony
                     | CheckpointFormat::PrePhytoMembrane
                     | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                    | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators
+                    | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators
             ) {
                 LongevityGene::from_allele(read_u16(reader)?)
             } else {
@@ -2558,7 +2553,7 @@ impl World {
                     | CheckpointFormat::PrePhytoColony
                     | CheckpointFormat::PrePhytoMembrane
                     | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                    | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators
+                    | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators
             ) {
                 vec2(read_f32(reader)?, read_f32(reader)?)
             } else {
@@ -2587,7 +2582,7 @@ impl World {
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
                         | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                        | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators
+                        | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators
                 ) {
                     read_f32(reader)?
                 } else {
@@ -2608,7 +2603,7 @@ impl World {
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
                         | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                        | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators
+                        | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators
                 ) {
                     read_f32(reader)?
                 } else {
@@ -2629,7 +2624,7 @@ impl World {
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
                         | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                        | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators
+                        | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators
                 ) {
                     read_f32(reader)?
                 } else {
@@ -2650,7 +2645,7 @@ impl World {
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
                         | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                        | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators
+                        | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators
                 ) {
                     read_f32(reader)?
                 } else {
@@ -2671,7 +2666,7 @@ impl World {
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
                         | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                        | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators
+                        | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators
                 ) {
                     read_f32(reader)?
                 } else {
@@ -2690,13 +2685,13 @@ impl World {
                         | CheckpointFormat::PrePhytoColony
                         | CheckpointFormat::PrePhytoMembrane
                         | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass
-                        | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators
+                        | CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators
                 ) {
                     read_f32(reader)?
                 } else {
                     0.0
                 },
-                burn: if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators | CheckpointFormat::PreBiomass) {
+                burn: if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators | CheckpointFormat::PreBiomass) {
                     read_f32(reader)?
                 } else {
                     0.0
@@ -2711,6 +2706,11 @@ impl World {
                 let mut bits = [0u8; crate::simulation::genome::GENOME_BYTES];
                 reader.read_exact(&mut bits)?;
                 Genome::from_bytes(bits)
+            } else if checkpoint_format == CheckpointFormat::PreNeuronGenes {
+                // V9.0.0: 207 bytes, sem genes de neurônio nem longevidade.
+                let mut bits = [0u8; crate::simulation::genome::PRE_NEURON_GENOME_BYTES];
+                reader.read_exact(&mut bits)?;
+                Genome::from_pre_neuron_bytes(bits)
             } else if matches!(
                 checkpoint_format,
                 CheckpointFormat::PreFatigue | CheckpointFormat::PreMutators | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy | CheckpointFormat::PreAgeSensor
@@ -2747,14 +2747,14 @@ impl World {
             };
             // Todo formato anterior à V5.0.0 usa a topologia de 56 slots: o
             // sensor de idade abre o slot 26 e desloca internos e motores.
-            let genome = if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy) {
+            let genome = if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy) {
                 genome
             } else {
                 genome.with_age_sensor_slot()
             };
             // V6.0.4: todo formato anterior abre o slot do contato com membrana
             // e o motor Queimar (internos e motores andam +1).
-            let genome = if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators | CheckpointFormat::PreBiomass) {
+            let genome = if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators | CheckpointFormat::PreBiomass) {
                 genome
             } else {
                 genome.with_membrane_slots()
@@ -2763,12 +2763,15 @@ impl World {
             // antigo de atividade matava (o comportamento salvo não muda).
             let mut genome = genome;
             genome.fold_legacy_activity();
+            // V9.1.0 (A3): a longevidade salva vai para dentro do genoma.
+            genome.set_longevity_allele(longevity_gene.allele());
             let mut internal_state = [0.0; crate::simulation::brain::INTERNAL_COUNT];
             for value in &mut internal_state {
                 *value = read_f32(reader)?;
             }
             let mut brain = Brain::default();
             brain.configure_network(genome.decode_connections(), genome.neural_node_activity());
+            brain.set_neuron_params(genome.neuron_params());
             brain.restore_internal_state(internal_state);
             organisms.push(Organism {
                 id,
@@ -2790,7 +2793,7 @@ impl World {
                 genome,
             });
         }
-        if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreMutators) {
+        if matches!(checkpoint_format, CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators) {
             for organism in &mut organisms {
                 organism.burn_fatigue = read_f32(reader)?.clamp(0.0, 1.0);
                 organism.phagocytosis_fatigue = read_f32(reader)?.clamp(0.0, 1.0);
@@ -3692,15 +3695,12 @@ impl World {
             } else {
                 births_by_neural_decision += 1;
             }
-            // A1: mutadores do pai também regulam a longevidade.
-            let longevity_multiplier = parent_genome.longevity_mutation_multiplier();
+            // V9.1.0 (A3): a longevidade mora no genoma e muta com ele
+            // (16 bits × 1/1.024 = 1/64 por nascimento, como antes, agora
+            // regulada pelos mutadores).
+            let _ = parent_longevity_gene;
             let genome = Genome::mutated_from(&parent_genome, &mut self.random_state);
-            let longevity_gene = LongevityGene::mutated_from(
-                parent_longevity_gene,
-                self.next_random_unit(),
-                self.next_random_unit(),
-                longevity_multiplier,
-            );
+            let longevity_gene = LongevityGene::from_allele(genome.longevity_allele());
             let angle = self.next_random_unit() * std::f32::consts::TAU;
             let child_radius = physical_radius_for_energy(child_energy);
             let offset = vec2(angle.cos(), angle.sin()) * child_radius * 2.2;
@@ -4774,8 +4774,12 @@ impl World {
         generation: u32,
         energy: f32,
     ) -> Organism {
+        // V9.1.0 (A3): o genoma carrega a longevidade do corpo.
+        let mut genome = genome;
+        genome.set_longevity_allele(longevity_gene.allele());
         let mut brain = Brain::default();
         brain.configure_network(genome.decode_connections(), genome.neural_node_activity());
+        brain.set_neuron_params(genome.neuron_params());
         let organism = Organism {
             id: self.next_organism_id,
             position,
@@ -4825,7 +4829,7 @@ fn read_sensors(
 ) -> io::Result<SensorInput> {
     if matches!(
         checkpoint_format,
-        CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy | CheckpointFormat::PreAgeSensor
+        CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy | CheckpointFormat::PreAgeSensor
     ) {
         return Ok(SensorInput {
             vision_left: read_f32(reader)?,
@@ -4854,12 +4858,12 @@ fn read_sensors(
             food_pheromone_intensity: read_f32(reader)?,
             food_pheromone_gradient_x: read_f32(reader)?,
             food_pheromone_gradient_y: read_f32(reader)?,
-            age: if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy) {
+            age: if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony | CheckpointFormat::PrePhytoEnergy) {
                 read_f32(reader)?
             } else {
                 0.0
             },
-            membrane_contact: if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreMutators | CheckpointFormat::PreBiomass) {
+            membrane_contact: if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators | CheckpointFormat::PreBiomass) {
                 read_f32(reader)?
             } else {
                 0.0
@@ -6024,7 +6028,11 @@ mod tests {
         assert!(world.organisms.iter().all(|organism| {
             founders
                 .iter()
-                .any(|founder| founder.bytes() == organism.genome.bytes())
+                // V9.1.0 (A3): a longevidade do corpo é escrita no genoma.
+                .any(|founder| {
+                    let cut = crate::simulation::genome::LONGEVITY_OFFSET / 8;
+                    founder.bytes()[..cut] == organism.genome.bytes()[..cut]
+                })
         }));
     }
 
@@ -6692,12 +6700,14 @@ mod tests {
     }
 
     #[test]
-    fn burn_below_threshold_pays_and_does_nothing() {
+    fn burn_threshold_now_lives_in_the_neuron() {
+        // V9.1.0 (A2): sem limiar fixo no mundo; o motor já chega aqui
+        // filtrado pelo limiar do próprio neurônio. Ativação 0,3 queima.
         let mut world = cell_against_membrane(0.3);
         let before = world.organisms[0].energy;
         world.apply_membrane_contacts();
-        assert!(world.organisms[0].energy < before, "abaixo do limiar a célula paga");
-        assert_eq!(world.food[0].membrane, 200.0, "e não queima");
+        assert!(world.organisms[0].energy < before, "queimar custa");
+        assert!(world.food[0].membrane < 200.0, "e queima");
         let mut legacy = cell_against_membrane(0.3);
         legacy.set_decision_costs(DecisionCosts::legacy());
         legacy.apply_membrane_contacts();

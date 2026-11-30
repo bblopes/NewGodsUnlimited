@@ -23,6 +23,58 @@ pub const BURN_MOTOR_SLOT: usize = MOTOR_START + 11;
 /// externos são sensores físicos fixos e continuam disponíveis a toda célula.
 pub const NEURAL_NODE_COUNT: usize = INTERNAL_COUNT + MOTOR_SLOT_COUNT;
 
+/// V9.1.0 (A2): genes de cada neurônio (interno ou motor). Neutro (viés 0,
+/// inclinação 1, limiar 0) reproduz o neurônio antigo.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NeuronParams {
+    /// Desloca a curva: quanto estímulo o neurônio precisa (−4 a +4).
+    pub bias: f32,
+    /// Quão brusca é a subida (0,25 a 4).
+    pub slope: f32,
+    /// Abaixo dele não sai nada (nem ação, nem custo de ação); 0 a 0,95.
+    pub threshold: f32,
+}
+
+impl NeuronParams {
+    pub const NEUTRAL: Self = Self { bias: 0.0, slope: 1.0, threshold: 0.0 };
+
+    #[inline]
+    fn raw(&self, sum: f32) -> f32 {
+        centered_sigmoid(self.slope * sum + self.bias)
+    }
+
+    /// Interno: mantém o sinal (inibição); abaixo do limiar, 0; acima, o
+    /// que passa é reescalado para 0–1.
+    #[inline]
+    pub fn internal(&self, sum: f32) -> f32 {
+        let value = self.raw(sum);
+        let magnitude = value.abs();
+        if magnitude < self.threshold {
+            0.0
+        } else {
+            value.signum() * (magnitude - self.threshold) / (1.0 - self.threshold).max(0.05)
+        }
+    }
+
+    /// Motor: abaixo do limiar, 0 (sem efeito e sem custo de ação); acima, a
+    /// intensidade vai de 0 a 1.
+    #[inline]
+    pub fn motor(&self, sum: f32) -> f32 {
+        let value = self.raw(sum);
+        if value <= 0.0 || value < self.threshold {
+            0.0
+        } else {
+            (value - self.threshold) / (1.0 - self.threshold).max(0.05)
+        }
+    }
+}
+
+impl Default for NeuronParams {
+    fn default() -> Self {
+        Self::NEUTRAL
+    }
+}
+
 /// Entradas dos slots 0–26 do cérebro.
 #[derive(Clone, Copy)]
 pub struct SensorInput {
@@ -209,11 +261,14 @@ pub struct Brain {
     /// Sensores que nenhuma ligação lê não influenciam o cérebro, então o
     /// mundo pode deixar de calculá-los.
     external_reads: u32,
+    /// V9.1.0 (A2): viés, inclinação e limiar de cada nó.
+    params: [NeuronParams; NEURAL_NODE_COUNT],
 }
 
 impl Default for Brain {
     fn default() -> Self {
         Self {
+            params: [NeuronParams::NEUTRAL; NEURAL_NODE_COUNT],
             internal_state: [0.0; INTERNAL_COUNT],
             active_nodes: [false; NEURAL_NODE_COUNT],
             connections: Vec::new(),
@@ -251,7 +306,7 @@ impl Brain {
             if !self.active_nodes[index] {
                 continue;
             }
-            let activated = centered_sigmoid(internal_sums[index]);
+            let activated = self.params[index].internal(internal_sums[index]);
             next_internal_state[index] = if index < TIMER_INTERNAL_START {
                 activated
             } else {
@@ -263,7 +318,7 @@ impl Brain {
 
         let motor = |index: usize| {
             self.active_nodes[INTERNAL_COUNT + index]
-                .then(|| centered_sigmoid(motor_sums[index]).max(0.0))
+                .then(|| self.params[INTERNAL_COUNT + index].motor(motor_sums[index]))
                 .unwrap_or(0.0)
         };
         let motors = MotorOutput {
@@ -311,6 +366,15 @@ impl Brain {
         self.connections = connections;
         self.active_nodes = active_nodes;
         self.connection_signals = vec![0.0; self.connections.len()];
+    }
+
+    /// V9.1.0 (A2): genes dos neurônios, vindos do genoma.
+    pub fn set_neuron_params(&mut self, params: [NeuronParams; NEURAL_NODE_COUNT]) {
+        self.params = params;
+    }
+
+    pub fn neuron_params(&self) -> &[NeuronParams; NEURAL_NODE_COUNT] {
+        &self.params
     }
 
     /// Máscara dos sensores externos lidos por alguma ligação efetiva.

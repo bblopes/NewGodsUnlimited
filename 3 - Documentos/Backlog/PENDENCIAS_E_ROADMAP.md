@@ -6,7 +6,8 @@ conferido contra o código. Agrupado por tema, na ordem de dependência sugerida
 ## V9 — Simbiose e genoma (30/11/2026)
 
 - ✅ V9.0.0: nó funciona só num caminho de sensor até motor (fim dos bits de ligado); fito vermelho (Doomsday Protocol); biomassa presa só com membrana; membrana de pé só abre com Queimar; A1 (24 genes mutadores móveis, camadas que multiplicam, 0 a 8×) e A4 (canais P1–P3 em região própria). Genoma de 207 bytes.
-- Próximo nesta V9: **A2** neurônio genético (viés, inclinação, limiar), **A3** longevidade dentro do genoma, **presets** (proposta antiga da V9), **Genome Disclose** (PDF de referência viva do genoma).
+- ✅ V9.1.0: A2 neurônio genético (viés, inclinação e limiar por nó; sai o limiar fixo), A3 longevidade dentro do genoma, presets por seção + global + abrir com este. Genoma de 302 bytes.
+- Próximo: **Genome Disclose** (PDF de referência viva do genoma); medidas do neurônio na Demografia.
 - Backlog do segmento genoma: ao observar uma célula que morre, pular para a mais parecida (hoje a aba some); descendência pai → filho que faça sentido (estudo, liga com genealogia).
 - Fito vermelho: evoluir para simbiose (quem recebe, reserva); medir quanto ele prolonga a vida das colônias nos ciclos de sol.
 
