@@ -62,6 +62,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 | `V10 - Linhagens e heranças/V10.0.0/` | 🧰 Genealogia no motor: mãe, nó da árvore por amarração, tabela de nós com pico e extinção, bloco próprio no save; simulação e hash iguais | 30/11/2026 |
 | `V10 - Linhagens e heranças/V10.0.1/` | 🖥️ Aba Linhagens no lugar de Grupos: árvore por amarração com correntes recolhidas, aviso de varredura, detalhe do nó (inventou, deriva, herança), destacar na arena, sensibilidade 1–3 | 30/11/2026 |
 | `V10 - Linhagens e heranças/V10.0.2/` | 🖥️ Indivíduo › Família e herança: mãe, avó, filhos vivos, nó e linhagem; o que mudou em relação à mãe (ligações, pesos, L/k/b, longevidade) | 30/11/2026 |
+| `V10 - Linhagens e heranças/V10.0.3/` | 🖥️ Demografia › Linhagens no tempo: gráfico de rio com a fatia de cada nó; telemetria guarda os 8 maiores nós por amostra | 30/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.4/` | Sensor de contato com membrana (Mb) e motor Queimar (Qm); Baseline já perfura; membrana segura a comida; empuxo × coesão, adesão e fagocitose pela colônia | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.7/` | Pré-aquecimento: a run abre só com fito e as células entram com 3000 fitos; abre e já roda | 29/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.6/` | Membrana só em colônia com 8+ fitos, fina (<6) não bloqueia, teto de 40; a Baseline volta a comer | 29/11/2026 |

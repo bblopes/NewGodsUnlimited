@@ -1059,6 +1059,10 @@ pub struct SpotterEnded {
 pub struct Sample {
     pub tick: u64,
     pub population: usize,
+    /// V10.0.3: os 8 nós da árvore com mais vivas (0 = vazio) e quantas
+    /// vivas cada um tem (para o gráfico de rio).
+    pub lin_ids: [u32; 8],
+    pub lin_alive: [u32; 8],
     pub births_total: u64,
     pub deaths_total: u64,
     pub births_neural: u64,
@@ -1190,6 +1194,15 @@ pub struct TelemetryBatch {
     pub total: usize,
     pub start: usize,
     pub samples: Vec<Sample>,
+    /// V10.0.3: código e cor dos nós que já apareceram no rio.
+    pub legend: Vec<LegendEntry>,
+}
+
+#[derive(Clone, Default, Serialize)]
+pub struct LegendEntry {
+    pub id: u32,
+    pub code: String,
+    pub color: String,
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -1364,6 +1377,7 @@ pub struct Topology {
 struct Shared {
     frame: Mutex<Arc<Frame>>,
     telemetry: Mutex<(u64, Vec<Sample>)>,
+    lineage_legend: Mutex<HashMap<u32, LegendEntry>>,
     map: Mutex<(u64, Arc<MapDefinition>, bool)>,
     flow: Mutex<(u64, EnvSettings)>,
     genetics: Mutex<Option<Arc<Genetics>>>,
@@ -1391,6 +1405,7 @@ impl Engine {
         let shared = Arc::new(Shared {
             frame: Mutex::new(Arc::new(Frame::default())),
             telemetry: Mutex::new((0, Vec::new())),
+            lineage_legend: Mutex::new(HashMap::new()),
             map: Mutex::new((1, Arc::new(map.clone()), false)),
             flow: Mutex::new((init.seed(), env.clone())),
             genetics: Mutex::new(None),
@@ -1440,11 +1455,18 @@ impl Engine {
             return TelemetryBatch::default();
         };
         let start = if epoch == log.0 { from.min(log.1.len()) } else { 0 };
+        let legend = self
+            .shared
+            .lineage_legend
+            .lock()
+            .map(|legend| legend.values().cloned().collect())
+            .unwrap_or_default();
         TelemetryBatch {
             epoch: log.0,
             total: log.1.len(),
             start,
             samples: log.1[start..].to_vec(),
+            legend,
         }
     }
 
@@ -1917,6 +1939,10 @@ impl WorkerState {
             log.0 = self.epoch;
             log.1.clear();
             log.1.push(capture_sample(&self.world));
+        }
+        if let Ok(mut legend) = shared.lineage_legend.lock() {
+            legend.clear();
+            remember_legend(&mut legend, &self.world, &log_first_ids(&self.world));
         }
         self.last_telemetry_tick = self.world.tick;
     }
@@ -3070,6 +3096,9 @@ fn worker(
                         let kept: Vec<Sample> = log.1.iter().copied().step_by(2).collect();
                         log.1 = kept;
                     }
+                    if let Ok(mut legend) = shared.lineage_legend.lock() {
+                        remember_legend(&mut legend, &state.world, &sample.lin_ids);
+                    }
                     log.1.push(sample);
                 }
                 state.last_telemetry_tick = state.world.tick;
@@ -3601,8 +3630,39 @@ fn average_phyto_stock(world: &World) -> f32 {
     world.food.iter().map(|particle| particle.stock).sum::<f32>() / world.food.len() as f32
 }
 
+/// V10.0.3: guarda código e cor dos nós do rio (continua valendo depois que
+/// o nó some da árvore).
+fn remember_legend(legend: &mut HashMap<u32, LegendEntry>, world: &World, ids: &[u32]) {
+    for id in ids.iter().copied().filter(|id| *id != 0) {
+        if legend.contains_key(&id) {
+            continue;
+        }
+        if let Some(node) = world.genealogy.nodes.get(&id) {
+            legend.insert(id, LegendEntry { id, code: node.code(), color: node.founder_genome.genetic_hex() });
+        }
+    }
+}
+
+fn log_first_ids(world: &World) -> [u32; 8] {
+    capture_sample(world).lin_ids
+}
+
 fn capture_sample(world: &World) -> Sample {
     let population = world.organisms.len();
+    let (lin_ids, lin_alive) = {
+        let mut counts: HashMap<u32, u32> = HashMap::new();
+        for organism in &world.organisms {
+            *counts.entry(organism.lineage_node).or_insert(0) += 1;
+        }
+        let mut ranked: Vec<(u32, u32)> = counts.into_iter().filter(|(id, _)| *id != u32::MAX).collect();
+        ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        let (mut ids, mut alive) = ([0u32; 8], [0u32; 8]);
+        for (slot, (id, count)) in ranked.into_iter().take(8).enumerate() {
+            ids[slot] = id;
+            alive[slot] = count;
+        }
+        (ids, alive)
+    };
     let ledger = world.ledger;
     let energy_total: f64 = world.organisms.iter().map(|organism| organism.energy as f64).sum();
     let colonies = world.phytoplankton_colony_stats();
@@ -3639,6 +3699,8 @@ fn capture_sample(world: &World) -> Sample {
     Sample {
         tick: world.tick,
         population,
+        lin_ids,
+        lin_alive,
         births_total: world.births_total,
         deaths_total: world.deaths_total,
         births_neural: world.births_by_neural_decision_total,
