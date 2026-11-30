@@ -1835,6 +1835,9 @@ struct WorkerState {
     threads_requested: usize,
     /// Gravação em andamento, se houver.
     gravacao: Option<Gravacao>,
+    /// V10.0.4: nó dominante e varredura em curso (para o gravador).
+    lin_dominant: u32,
+    lin_sweep: bool,
     /// Sobe quando o motor troca env/init sem a interface pedir.
     env_version: u64,
     /// Behavior Spotter.
@@ -2626,7 +2629,8 @@ impl WorkerState {
             "mortes_total": self.world.deaths_total,
             "env": &self.env,
         });
-        match gravacao.encerrar(tick, estado_final) {
+        let arvore = lineage_tree_md(&self.world);
+        match gravacao.encerrar(tick, estado_final, arvore) {
             Ok(pasta) => self.say(format!("Gravação salva em {}", pasta.display()), true),
             Err(erro) => self.say(format!("Gravação encerrada com erro: {erro}"), false),
         }
@@ -2970,6 +2974,8 @@ fn worker(
         pool: Arc::new(build_pool(default_threads()).expect("pool de threads do motor")),
         threads_requested: default_threads(),
         gravacao: None,
+        lin_dominant: 0,
+        lin_sweep: false,
         env_version: 1,
         spotter_pause: false,
         paused_by_spotter: false,
@@ -3090,6 +3096,33 @@ fn worker(
                     sample.food_energy = average_phyto_stock(&state.world);
                     if let Some(gravacao) = state.gravacao.as_mut() {
                         gravacao.amostra(&sample);
+                        // V10.0.4: troca de nó dominante e varreduras.
+                        let top = sample.lin_ids[0];
+                        let share = sample.lin_alive[0] as f32 / sample.population.max(1) as f32;
+                        let code = |id: u32| state.world.genealogy.nodes.get(&id).map(|node| node.code()).unwrap_or_else(|| format!("?{id}"));
+                        if top != 0 && top != state.lin_dominant && share >= 0.25 {
+                            gravacao.eco(
+                                state.world.tick,
+                                "linhagem_dominante",
+                                serde_json::json!({ "resumo": format!("nó #{} passa a ser o maior ({:.0}% da população)", code(top), share * 100.0), "no": top, "fatia": share }),
+                            );
+                            state.lin_dominant = top;
+                        }
+                        if share >= 0.9 && !state.lin_sweep {
+                            gravacao.eco(
+                                state.world.tick,
+                                "varredura",
+                                serde_json::json!({ "resumo": format!("nó #{} com {:.0}% da população: risco de clone", code(top), share * 100.0), "no": top, "fatia": share }),
+                            );
+                            state.lin_sweep = true;
+                        } else if share < 0.8 && state.lin_sweep {
+                            gravacao.eco(
+                                state.world.tick,
+                                "varredura_fim",
+                                serde_json::json!({ "resumo": format!("o maior nó caiu para {:.0}%", share * 100.0), "fatia": share }),
+                            );
+                            state.lin_sweep = false;
+                        }
                     }
                     if log.1.len() >= MAX_TELEMETRY_SAMPLES {
                         // Mantém a série inteira com metade da resolução.
@@ -3333,6 +3366,91 @@ const SLOT_LABELS: [&str; SLOT_COUNT] = [
     "I4", "I5", "I6", "I7", "I8", "I9", "I10", "I11", "I12", "I13", "I14", "I15", "T1", "T2", "T3",
     "←", "→", "↑", "↓", "Rep", "Fag", "EG", "E1", "E2", "E3", "Doar", "Qm",
 ];
+
+/// V10.0.4: a árvore em texto para o RESUMO.md: nós com vivas e os
+/// ancestrais deles, recuados por profundidade.
+fn lineage_tree_md(world: &World) -> String {
+    let genealogy = &world.genealogy;
+    let population = world.organisms.len().max(1) as f32;
+    let mut alive: HashMap<u32, u32> = HashMap::new();
+    for organism in &world.organisms {
+        *alive.entry(organism.lineage_node).or_insert(0) += 1;
+    }
+    let mut keep: HashSet<u32> = HashSet::new();
+    for (&id, _) in alive.iter().filter(|(id, _)| genealogy.nodes.contains_key(id)) {
+        let mut current = Some(id);
+        while let Some(node_id) = current {
+            if !keep.insert(node_id) {
+                break;
+            }
+            current = genealogy.nodes.get(&node_id).and_then(|node| node.parent);
+        }
+    }
+    let mut children: HashMap<Option<u32>, Vec<u32>> = HashMap::new();
+    for node in genealogy.nodes.values().filter(|node| keep.contains(&node.id)) {
+        let parent = node.parent.filter(|parent| keep.contains(parent));
+        children.entry(parent).or_default().push(node.id);
+    }
+    let mut md = String::from("\n\n## Árvore de linhagens (fim da gravação)\n\n");
+    if keep.is_empty() {
+        md.push_str("Sem células vivas.\n");
+        return md;
+    }
+    md.push_str(&format!(
+        "Nó = trecho com a mesma amarração (ligações que funcionam). {} nós na árvore, {} nós pequenos extintos podados. Sensibilidade: {} ligação(ões).\n\n",
+        genealogy.nodes.len(),
+        genealogy.pruned_total,
+        genealogy.sensitivity
+    ));
+    let mut stack: Vec<(u32, usize)> = children
+        .get(&None)
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .rev()
+        .map(|id| (id, 0))
+        .collect();
+    let mut lines = 0;
+    while let Some((id, depth)) = stack.pop() {
+        let Some(node) = genealogy.nodes.get(&id) else { continue };
+        let parent_wiring = node.parent.and_then(|parent| genealogy.nodes.get(&parent)).map(|parent| parent.wiring.clone()).unwrap_or_default();
+        let mut invented: Vec<String> = node
+            .wiring
+            .iter()
+            .filter(|wire| node.parent.is_some() && !parent_wiring.contains(wire))
+            .map(|wire| format!("+{}→{}{}", slot_label(wire.0 as usize), slot_label(wire.1 as usize), if wire.2 < 0 { " (−)" } else { "" }))
+            .collect();
+        invented.extend(
+            parent_wiring
+                .iter()
+                .filter(|wire| !node.wiring.contains(wire))
+                .map(|wire| format!("−{}→{}", slot_label(wire.0 as usize), slot_label(wire.1 as usize))),
+        );
+        let name = if node.parent.is_none() { "fundador".to_owned() } else if invented.is_empty() { "mesma fiação".to_owned() } else { invented.join(" · ") };
+        let count = alive.get(&id).copied().unwrap_or(0);
+        let state = if count > 0 { format!("{} vivas ({:.0}%)", count, count as f32 / population * 100.0) } else { "sem vivas".to_owned() };
+        md.push_str(&format!(
+            "{}- **#{}** · {} · {} gerações nessa amarração · {} · aberto no tick {}\n",
+            "  ".repeat(depth.min(12)),
+            node.code(),
+            name,
+            node.generations(),
+            state,
+            node.opened_tick
+        ));
+        lines += 1;
+        if lines >= 120 {
+            md.push_str("- … (árvore cortada em 120 linhas)\n");
+            break;
+        }
+        let mut kids = children.get(&Some(id)).cloned().unwrap_or_default();
+        kids.sort_by_key(|kid| std::cmp::Reverse(alive.get(kid).copied().unwrap_or(0)));
+        for kid in kids.into_iter().rev() {
+            stack.push((kid, depth + 1));
+        }
+    }
+    md
+}
 
 fn slot_label(slot: usize) -> String {
     SLOT_LABELS

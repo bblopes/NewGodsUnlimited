@@ -286,7 +286,7 @@ impl Gravacao {
     }
 
     /// Fecha a gravação: evento final, manifesto completo e RESUMO.md.
-    pub fn encerrar(mut self, tick: u64, estado_final: Value) -> io::Result<PathBuf> {
+    pub fn encerrar(mut self, tick: u64, estado_final: Value, arvore_md: String) -> io::Result<PathBuf> {
         self.eco(
             tick,
             "gravacao_encerrada",
@@ -307,7 +307,13 @@ impl Gravacao {
             "estado_final": estado_final,
         });
         self.escrever_manifesto(Some(fim))?;
-        fs::write(self.pasta.join("RESUMO.md"), self.resumo_md(tick, duracao))?;
+        let mut resumo = self.resumo_md(tick, duracao);
+        // V10.0.4: a árvore de linhagens antes da tabela de arquivos.
+        match resumo.find("\n## Arquivos") {
+            Some(posicao) => resumo.insert_str(posicao, &arvore_md),
+            None => resumo.push_str(&arvore_md),
+        }
+        fs::write(self.pasta.join("RESUMO.md"), resumo)?;
         Ok(self.pasta.clone())
     }
 
