@@ -345,25 +345,80 @@ impl MapDefinition {
         if !self.overlaps_wall(previous, radius) {
             return previous;
         }
-        // Edição pode criar uma parede sobre uma célula existente. Nesse caso,
-        // deslocamos para a primeira direção livre, em vez de prendê-la.
-        let step = self.cell_size().x.min(self.cell_size().y) * 0.55;
-        for direction in [
-            vec2(1.0, 0.0),
-            vec2(-1.0, 0.0),
-            vec2(0.0, 1.0),
-            vec2(0.0, -1.0),
-            vec2(0.7, 0.7),
-            vec2(-0.7, 0.7),
-            vec2(0.7, -0.7),
-            vec2(-0.7, -0.7),
-        ] {
-            let candidate = position + direction * step;
-            if !self.overlaps_wall(candidate, radius) {
-                return candidate;
+        // V9.5.0: já estava encostando (parede pintada em cima, membrana que
+        // engrossou, reserva que cresceu): empurra para fora pela normal.
+        self.resolve_wall_overlap(position, radius)
+    }
+
+    /// V9.5.0: tira o disco de dentro das paredes e da borda do mundo,
+    /// empurrando pela normal da parede (até 4 passos de no máximo uma casa).
+    pub fn resolve_wall_overlap(&self, mut position: Vec2, radius: f32) -> Vec2 {
+        for _ in 0..4 {
+            if !self.overlaps_wall(position, radius) {
+                break;
+            }
+            position += self.wall_push(position, radius);
+        }
+        position
+    }
+
+    /// Soma das penetrações (direção × profundidade) das casas de parede e da
+    /// borda do mundo dentro do disco, limitada a uma casa por passo.
+    fn wall_push(&self, position: Vec2, radius: f32) -> Vec2 {
+        let cell_size = self.cell_size();
+        let mut push = Vec2::ZERO;
+        let r = radius.min(WORLD_HEIGHT * 0.5);
+        if position.x < r {
+            push.x += r - position.x;
+        }
+        if position.x > WORLD_WIDTH - r {
+            push.x -= position.x - (WORLD_WIDTH - r);
+        }
+        if position.y < r {
+            push.y += r - position.y;
+        }
+        if position.y > WORLD_HEIGHT - r {
+            push.y -= position.y - (WORLD_HEIGHT - r);
+        }
+        let min_x = ((position.x - radius) / cell_size.x).floor().max(0.0) as usize;
+        let max_x = ((position.x + radius) / cell_size.x).ceil().clamp(0.0, MAP_GRID_WIDTH as f32 - 1.0) as usize;
+        let min_y = ((position.y - radius) / cell_size.y).floor().max(0.0) as usize;
+        let max_y = ((position.y + radius) / cell_size.y).ceil().clamp(0.0, MAP_GRID_HEIGHT as f32 - 1.0) as usize;
+        let mut deepest = 0.0f32;
+        let mut wall_sum = Vec2::ZERO;
+        for y in min_y..=max_y {
+            for x in min_x..=max_x {
+                if self.walls[self.index(x, y)] == 0 {
+                    continue;
+                }
+                let left = x as f32 * cell_size.x;
+                let top = y as f32 * cell_size.y;
+                let nearest = vec2(position.x.clamp(left, left + cell_size.x), position.y.clamp(top, top + cell_size.y));
+                let offset = position - nearest;
+                let distance = offset.length();
+                let (direction, depth) = if distance > 1e-4 {
+                    (offset / distance, radius - distance)
+                } else {
+                    // Centro dentro da parede: sai pelo lado do centro da casa.
+                    let away = position - vec2(left + cell_size.x * 0.5, top + cell_size.y * 0.5);
+                    (away.try_normalize().unwrap_or(vec2(1.0, 0.0)), radius + cell_size.x * 0.5)
+                };
+                if depth > 0.0 {
+                    wall_sum += direction * depth;
+                    deepest = deepest.max(depth);
+                }
             }
         }
-        previous
+        // Várias casas da mesma parede somariam a mesma penetração: usa a
+        // direção média e a maior profundidade.
+        if deepest > 0.0 {
+            push += wall_sum.try_normalize().unwrap_or(Vec2::ZERO) * (deepest + 0.25);
+        }
+        let limit = cell_size.x.min(cell_size.y);
+        if push.length() > limit {
+            push = push.normalize() * limit;
+        }
+        push
     }
 
     /// Alternativa neutra para fundadores: evita concentrá-los no centro se
@@ -457,25 +512,14 @@ impl MapDefinition {
         )
     }
 
-    fn overlaps_wall(&self, position: Vec2, radius: f32) -> bool {
-        if self.is_wall(position) {
+    /// V9.5.0: teste exato do disco (antes eram 9 pontos, e paredes finas
+    /// passavam entre eles) e a borda do mundo conta como parede.
+    pub fn overlaps_wall(&self, position: Vec2, radius: f32) -> bool {
+        let r = radius.min(WORLD_HEIGHT * 0.5) - 1e-3;
+        if position.x < r || position.y < r || position.x > WORLD_WIDTH - r || position.y > WORLD_HEIGHT - r {
             return true;
         }
-        for direction in [
-            vec2(1.0, 0.0),
-            vec2(-1.0, 0.0),
-            vec2(0.0, 1.0),
-            vec2(0.0, -1.0),
-            vec2(0.7, 0.7),
-            vec2(-0.7, 0.7),
-            vec2(0.7, -0.7),
-            vec2(-0.7, -0.7),
-        ] {
-            if self.is_wall(position + direction * radius) {
-                return true;
-            }
-        }
-        false
+        self.has_wall_within_distance(position, radius)
     }
 
     fn cell_at(&self, position: Vec2) -> Option<(usize, usize)> {
@@ -594,6 +638,23 @@ fn point_in_polygon(point: Vec2, polygon: &[Vec2]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn v9_5_disc_overlapping_a_wall_is_pushed_out_along_the_normal() {
+        let mut map = MapDefinition::empty();
+        let wall = vec2(4_000.0, 3_000.0);
+        map.paint_wall(wall, true);
+        // Disco grande encostando na parede pela direita.
+        let start = vec2(4_070.0, 3_020.0);
+        assert!(map.overlaps_wall(start, 40.0));
+        let out = map.resolve_wall_overlap(start, 40.0);
+        assert!(!map.overlaps_wall(out, 40.0), "saiu da parede");
+        assert!(out.x > start.x, "saiu pelo lado de onde veio");
+        assert!((out.y - start.y).abs() < 1.0);
+        // A borda do mundo também conta.
+        let corner = map.resolve_wall_overlap(vec2(3.0, 3.0), 20.0);
+        assert!(corner.x >= 19.9 && corner.y >= 19.9);
+    }
 
     #[test]
     fn wall_clearance_never_overstates_the_distance_to_a_wall() {

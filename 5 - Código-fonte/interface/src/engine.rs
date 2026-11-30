@@ -745,6 +745,12 @@ pub enum UiCommand {
     Restart { init: InitSettings, env: EnvSettings },
     Insert { x: f32, y: f32, neural: String },
     Select { id: Option<u64> },
+    /// V9.5.0: painel da colônia (aba aberta e colônia escolhida).
+    ColonyPanel {
+        open: bool,
+        #[serde(default)]
+        id: Option<u32>,
+    },
     Chem { display: Option<String> },
     MapStroke { erase: bool, x: f32, y: f32, radius: u8 },
     MapSun { points: Vec<[f32; 2]> },
@@ -956,6 +962,9 @@ pub struct Frame {
     pub biomass_trapped: Vec<u8>,
     pub chem: Option<ChemLayer>,
     pub detail: Option<CellDetail>,
+    /// V9.5.0: painel da colônia (só com a aba aberta).
+    pub colonies: Vec<ColonyRow>,
+    pub colony: Option<ColonyView>,
     pub map_version: u64,
     pub map_dirty: bool,
     pub bank_version: u64,
@@ -1689,6 +1698,9 @@ struct WorkerState {
     headless: bool,
     speed: usize,
     selected: Option<u64>,
+    /// V9.5.0: aba da colônia aberta e colônia escolhida.
+    colony_panel: bool,
+    colony_selected: Option<u32>,
     chem: Option<PheromoneDisplay>,
     run_id: u64,
     epoch: u64,
@@ -1954,6 +1966,10 @@ impl WorkerState {
                 }
             }
             UiCommand::Select { id } => self.selected = id,
+            UiCommand::ColonyPanel { open, id } => {
+                self.colony_panel = open;
+                self.colony_selected = id;
+            }
             UiCommand::Chem { display } => {
                 self.chem = display.as_deref().and_then(chem_display_from);
             }
@@ -2687,9 +2703,95 @@ impl WorkerState {
         if let Some(id) = self.selected {
             frame.detail = cell_detail(world, id);
         }
+        if self.colony_panel {
+            frame.colonies = world
+                .colony_summaries(2)
+                .into_iter()
+                .take(400)
+                .map(|c| ColonyRow {
+                    id: c.id,
+                    size: c.size,
+                    reds: c.reds,
+                    membrane: c.membrane,
+                    age: c.born_tick.map(|born| world.tick.saturating_sub(born)),
+                    reserve: c.reserve,
+                    x: c.center.x,
+                    y: c.center.y,
+                })
+                .collect();
+            if let Some(id) = self.colony_selected {
+                frame.colony = world.colony_report(id).map(|r| ColonyView {
+                    id: r.id,
+                    age: r.born_tick.map(|born| world.tick.saturating_sub(born)),
+                    born_tick: r.born_tick,
+                    parent: r.parent,
+                    size: r.size,
+                    border: r.border,
+                    interior: r.interior,
+                    reds: r.reds,
+                    membrane: r.membrane,
+                    stock: r.stock,
+                    stock_limit: r.stock_limit,
+                    membrane_mean: r.membrane_mean,
+                    membrane_min: r.membrane_min,
+                    membrane_max: r.membrane_max,
+                    membrane_reserve: r.membrane_reserve,
+                    cohesion: r.cohesion,
+                    burning: r.burning,
+                    reserve: r.reserve,
+                    x: r.center.x,
+                    y: r.center.y,
+                    radius: r.radius,
+                    cells_inside: r.cells_inside,
+                    genes: r.genes,
+                });
+            }
+        }
         frame
     }
 
+}
+
+/// V9.5.0: uma linha da lista de colônias.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct ColonyRow {
+    pub id: u32,
+    pub size: u32,
+    pub reds: u32,
+    pub membrane: bool,
+    /// Ticks de vida (`None` = nasceu antes de o programa abrir este save).
+    pub age: Option<u64>,
+    pub reserve: f32,
+    pub x: f32,
+    pub y: f32,
+}
+
+/// V9.5.0: painel completo de uma colônia.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct ColonyView {
+    pub id: u32,
+    pub age: Option<u64>,
+    pub born_tick: Option<u64>,
+    pub parent: u32,
+    pub size: u32,
+    pub border: u32,
+    pub interior: u32,
+    pub reds: u32,
+    pub membrane: bool,
+    pub stock: f32,
+    pub stock_limit: f32,
+    pub membrane_mean: f32,
+    pub membrane_min: f32,
+    pub membrane_max: f32,
+    pub membrane_reserve: f32,
+    pub cohesion: f32,
+    pub burning: u32,
+    pub reserve: f32,
+    pub x: f32,
+    pub y: f32,
+    pub radius: f32,
+    pub cells_inside: u32,
+    pub genes: [f32; 4],
 }
 
 fn worker(
@@ -2718,6 +2820,8 @@ fn worker(
         headless: false,
         speed: 0,
         selected: None,
+        colony_panel: false,
+        colony_selected: None,
         chem: None,
         epoch: 0,
         notice: Notice::default(),
