@@ -296,6 +296,10 @@ pub struct TickProfile {
     pub sensor_chemical: Duration,
     pub brain: Duration,
     pub food_movement: Duration,
+    /// V9.2.0: partes do alimento medidas à parte (só para o perfil).
+    pub food_colony: Duration,
+    pub food_division: Duration,
+    pub phyto_colonies: Duration,
     /// V6.1.0: movimento, fusão e mordidas da biomassa.
     pub biomass: Duration,
     pub organism_movement: Duration,
@@ -318,6 +322,9 @@ impl TickProfile {
         self.sensor_chemical += other.sensor_chemical;
         self.brain += other.brain;
         self.food_movement += other.food_movement;
+        self.food_colony += other.food_colony;
+        self.food_division += other.food_division;
+        self.phyto_colonies += other.phyto_colonies;
         self.biomass += other.biomass;
         self.organism_movement += other.organism_movement;
         self.interactions += other.interactions;
@@ -338,6 +345,9 @@ impl TickProfile {
             + self.sensor_chemical
             + self.brain
             + self.food_movement
+            + self.food_colony
+            + self.food_division
+            + self.phyto_colonies
             + self.biomass
             + self.organism_movement
             + self.interactions
@@ -348,7 +358,7 @@ impl TickProfile {
             + self.reproduction
     }
 
-    pub fn phases(&self) -> [(&'static str, Duration); 17] {
+    pub fn phases(&self) -> [(&'static str, Duration); 20] {
         [
             ("tempo", self.clock),
             ("emissão de alimento", self.food_emission),
@@ -358,7 +368,10 @@ impl TickProfile {
             ("sensores · visão", self.sensor_vision),
             ("sensores · químicos", self.sensor_chemical),
             ("cérebro", self.brain),
+            ("colônias · rótulos e membrana", self.phyto_colonies),
+            ("alimento · molas das colônias", self.food_colony),
             ("movimento do alimento", self.food_movement),
+            ("alimento · divisão e vermelhos", self.food_division),
             ("biomassa", self.biomass),
             ("movimento das células", self.organism_movement),
             ("interações", self.interactions),
@@ -382,6 +395,9 @@ enum TickPhase {
     SensorChemical,
     Brain,
     FoodMovement,
+    FoodColony,
+    FoodDivision,
+    PhytoColonies,
     Biomass,
     OrganismMovement,
     Interactions,
@@ -443,6 +459,9 @@ impl TickObserver for ProfileTickObserver {
             TickPhase::SensorChemical => self.profile.sensor_chemical += elapsed,
             TickPhase::Brain => self.profile.brain += elapsed,
             TickPhase::FoodMovement => self.profile.food_movement += elapsed,
+            TickPhase::FoodColony => self.profile.food_colony += elapsed,
+            TickPhase::FoodDivision => self.profile.food_division += elapsed,
+            TickPhase::PhytoColonies => self.profile.phyto_colonies += elapsed,
             TickPhase::Biomass => self.profile.biomass += elapsed,
             TickPhase::OrganismMovement => self.profile.organism_movement += elapsed,
             TickPhase::Interactions => self.profile.interactions += elapsed,
@@ -748,20 +767,38 @@ struct FlatGrid {
     rows: i32,
     head: Vec<u32>,
     next: Vec<u32>,
+    /// V9.2.0: casas ocupadas no último `build`. O mundo tem dezenas de
+    /// milhares de casas e quase todas ficam vazias: em vez de limpar a grade
+    /// inteira a cada tick, limpa só as que foram usadas. A grade resultante
+    /// é a mesma (mesma ordem de visita).
+    touched: Vec<u32>,
 }
 
 impl FlatGrid {
     fn build(&mut self, positions: impl Iterator<Item = Vec2>, cell: f32) {
-        self.cell = cell;
-        self.cols = (WORLD_WIDTH / cell).ceil() as i32 + 1;
-        self.rows = (WORLD_HEIGHT / cell).ceil() as i32 + 1;
-        let cells = (self.cols * self.rows) as usize;
-        self.head.clear();
-        self.head.resize(cells, u32::MAX);
+        let cols = (WORLD_WIDTH / cell).ceil() as i32 + 1;
+        let rows = (WORLD_HEIGHT / cell).ceil() as i32 + 1;
+        let cells = (cols * rows) as usize;
+        if self.cell != cell || self.head.len() != cells {
+            self.cell = cell;
+            self.cols = cols;
+            self.rows = rows;
+            self.head.clear();
+            self.head.resize(cells, u32::MAX);
+        } else {
+            for &cell in &self.touched {
+                self.head[cell as usize] = u32::MAX;
+            }
+        }
+        self.touched.clear();
         self.next.clear();
         for (index, position) in positions.enumerate() {
             let cell = self.cell_index(position);
-            self.next.push(self.head[cell]);
+            let previous = self.head[cell];
+            if previous == u32::MAX {
+                self.touched.push(cell as u32);
+            }
+            self.next.push(previous);
             self.head[cell] = index as u32;
         }
     }
@@ -814,6 +851,85 @@ impl FlatGrid {
     }
 }
 
+/// V9.2.0: grade compacta para as molas das colônias. Guarda, casa por casa
+/// e em memória contínua, uma cópia leve de cada fito e o seu índice. Dentro
+/// da casa a ordem é decrescente de índice e as casas seguem linha a linha,
+/// exatamente a ordem de visita da `FlatGrid` (lista encadeada): as somas de
+/// força saem iguais bit a bit, mas a varredura dos vizinhos lê memória em
+/// sequência em vez de saltar pela lista.
+#[derive(Clone, Default)]
+struct PackedGrid {
+    cell: f32,
+    cols: i32,
+    rows: i32,
+    starts: Vec<u32>,
+    fill: Vec<u32>,
+    index: Vec<u32>,
+    items: Vec<PhytoLite>,
+}
+
+impl PackedGrid {
+    fn build(&mut self, lite: &[PhytoLite], cell: f32) {
+        self.cell = cell;
+        self.cols = (WORLD_WIDTH / cell).ceil() as i32 + 1;
+        self.rows = (WORLD_HEIGHT / cell).ceil() as i32 + 1;
+        let cells = (self.cols * self.rows) as usize;
+        self.starts.clear();
+        self.starts.resize(cells + 1, 0);
+        for item in lite {
+            let cell = self.cell_index(item.position);
+            self.starts[cell + 1] += 1;
+        }
+        for cell in 0..cells {
+            self.starts[cell + 1] += self.starts[cell];
+        }
+        self.fill.clear();
+        self.fill.extend_from_slice(&self.starts[..cells]);
+        self.index.clear();
+        self.index.resize(lite.len(), 0);
+        self.items.clear();
+        self.items.resize(lite.len(), PhytoLite::default());
+        // De trás para frente: dentro de cada casa, índices decrescentes.
+        for (position, item) in lite.iter().enumerate().rev() {
+            let cell = self.cell_index(item.position);
+            let slot = self.fill[cell] as usize;
+            self.fill[cell] += 1;
+            self.index[slot] = position as u32;
+            self.items[slot] = *item;
+        }
+    }
+
+    #[inline]
+    fn cell_xy(&self, position: Vec2) -> (i32, i32) {
+        (
+            ((position.x / self.cell).floor() as i32).clamp(0, self.cols - 1),
+            ((position.y / self.cell).floor() as i32).clamp(0, self.rows - 1),
+        )
+    }
+
+    #[inline]
+    fn cell_index(&self, position: Vec2) -> usize {
+        let (x, y) = self.cell_xy(position);
+        (y * self.cols + x) as usize
+    }
+
+    /// As 3×3 casas em volta, na ordem da `FlatGrid`: cada linha de 3 casas
+    /// é um trecho contínuo.
+    #[inline]
+    fn for_each_near(&self, position: Vec2, mut visit: impl FnMut(usize, &PhytoLite)) {
+        let (cx, cy) = self.cell_xy(position);
+        let x0 = (cx - 1).max(0);
+        let x1 = (cx + 1).min(self.cols - 1);
+        for y in (cy - 1).max(0)..=(cy + 1).min(self.rows - 1) {
+            let from = self.starts[(y * self.cols + x0) as usize] as usize;
+            let to = self.starts[(y * self.cols + x1) as usize + 1] as usize;
+            for slot in from..to {
+                visit(self.index[slot] as usize, &self.items[slot]);
+            }
+        }
+    }
+}
+
 /// Resultado das forças de um fito (sem alocar): força somada, rupturas e
 /// ligações novas vistas pelo lado de menor id.
 #[derive(Clone, Copy, Default)]
@@ -858,12 +974,15 @@ struct PhytoLite {
 
 #[derive(Clone, Default)]
 struct PhytoScratch {
-    grid: FlatGrid,
+    grid: PackedGrid,
     lite: Vec<PhytoLite>,
     ids: Vec<u32>,
     /// V6.0.5: fitos por casa de densidade (grade plana no lugar da tabela).
     density: Vec<u8>,
     spots: FlatGrid,
+    /// V9.2.0: grade própria dos nascimentos (casa de 36), separada da grade
+    /// de contato com a membrana (casa de 72), para cada uma manter o tamanho.
+    birth_spots: FlatGrid,
     force: Vec<Vec2>,
     neighbours: Vec<u8>,
     broken: Vec<(usize, usize)>,
@@ -1670,8 +1789,10 @@ impl World {
         self.pheromones.clear();
         self.pheromones.deposit_organisms(&self.organisms, &self.map);
         observer.end(TickPhase::Pheromones);
-        observer.begin(TickPhase::PheromonesFood);
+        observer.begin(TickPhase::PhytoColonies);
         let mut colony_sources = self.phytoplankton_colony_sources();
+        observer.end(TickPhase::PhytoColonies);
+        observer.begin(TickPhase::PheromonesFood);
         // V6.1.0: a biomassa cheira pouco (fração do PF de um fito por 50 de energia).
         let smell = self.biomass_settings.smell;
         if smell > 0.0 {
@@ -1713,7 +1834,11 @@ impl World {
             self.phytoplankton_reproduction_rate,
         );
         // V6.0.2: molas e encostos entre fitos antes da corrente.
+        observer.end(TickPhase::FoodMovement);
+        observer.begin(TickPhase::FoodColony);
         self.apply_phytoplankton_colony_forces();
+        observer.end(TickPhase::FoodColony);
+        observer.begin(TickPhase::FoodMovement);
         let map = &self.map;
         let light_table = &self.light_table;
         let clearance = self.pheromones.wall_clearance();
@@ -1743,6 +1868,8 @@ impl World {
             particle.age_ticks = particle.age_ticks.saturating_add(1);
             light_table.expired(map, particle)
         });
+        observer.end(TickPhase::FoodMovement);
+        observer.begin(TickPhase::FoodDivision);
         self.reproduce_sunlit_phytoplankton();
         // Os nascidos agora entram no fim da lista; anotamos os deles também.
         let map = &self.map;
@@ -1761,6 +1888,8 @@ impl World {
                 *expired = true;
             }
         }
+        observer.end(TickPhase::FoodDivision);
+        observer.begin(TickPhase::FoodMovement);
         observer.end(TickPhase::FoodMovement);
         // ── Etapa 6b (V6.1.0): biomassa (gravidade, corrente, colônia, fusão)
         observer.begin(TickPhase::Biomass);
@@ -3817,7 +3946,7 @@ impl World {
         }));
         scratch.ids.clear();
         scratch.ids.extend(scratch.lite.iter().map(|particle| particle.id));
-        scratch.grid.build(scratch.lite.iter().map(|particle| particle.position), reach);
+        scratch.grid.build(&scratch.lite, reach);
         // Cada fito soma as próprias forças (o par é visto dos dois lados), em
         // paralelo e sem escrever em nada compartilhado: o resultado não
         // depende do número de threads. Rupturas e ligações novas são
@@ -3855,11 +3984,10 @@ impl World {
             let reach_squared = reach * reach;
             let mut local_sum = Vec2::ZERO;
             let mut local_count = 0.0f32;
-            grid.for_each_near(a.position, |j| {
+            grid.for_each_near(a.position, |j, b| {
                 if j == i {
                     return;
                 }
-                let b = &lite[j];
                 let delta = b.position - a.position;
                 let distance_squared = delta.length_squared();
                 if distance_squared >= reach_squared || distance_squared < 1e-8 {
@@ -4054,13 +4182,6 @@ impl World {
         sources
     }
 
-    /// V6.0.3: grossura de cada colônia e manutenção de cada trecho.
-    ///
-    /// `T = joelho × ln(1 + escala × reserva / borda / joelho)`: engrossar
-    /// custa mais quanto maior a borda e, depois do joelho, cada ponto a mais
-    /// rende cada vez menos (sem teto bruto). A borda é o número de nós ×
-    /// espaçamento. Cada nó volta para `T` à taxa de regeneração, pagando com
-    /// a própria parte da reserva; acima de `T` ele é cortado para `T`.
     /// V9.0.0: fitos vermelhos (Doomsday Protocol). Cada um digere, por
     /// tick, uma quantidade fixa da biomassa presa da própria colônia (só em
     /// colônia com membrana), fica com 10% (é o que o mantém vivo: ele paga
@@ -4128,6 +4249,13 @@ impl World {
         self.food.iter().filter(|particle| particle.red).count()
     }
 
+    /// V6.0.3: grossura de cada colônia e manutenção de cada trecho.
+    ///
+    /// `T = joelho × ln(1 + escala × reserva / borda / joelho)`: engrossar
+    /// custa mais quanto maior a borda e, depois do joelho, cada ponto a mais
+    /// rende cada vez menos (sem teto bruto). A borda é o número de nós ×
+    /// espaçamento. Cada nó volta para `T` à taxa de regeneração, pagando com
+    /// a própria parte da reserva; acima de `T` ele é cortado para `T`.
     fn update_phytoplankton_membranes(&mut self) {
         let slots = self.colony_slots as usize;
         let mut scratch = std::mem::take(&mut self.phyto_scratch);
@@ -4169,8 +4297,10 @@ impl World {
         let regen = self.membrane_regen;
         let energy_per_point = PHYTOPLANKTON_SPACING / MEMBRANE_SCALE;
         let block = self.membrane_block.max(0.01);
-        for particle in &mut self.food {
-            let target = scratch.slot_thickness.get(particle.slot as usize).copied().unwrap_or(0.0);
+        // V9.2.0: cada fito só mexe em si mesmo: paralelo, mesmo resultado.
+        let thickness = &scratch.slot_thickness;
+        for_each_mut(&mut self.food, 2_048, 1_024, |particle| {
+            let target = thickness.get(particle.slot as usize).copied().unwrap_or(0.0);
             particle.colony_membrane = target;
             if particle.breached && (particle.membrane >= block || target < block || !particle.node) {
                 particle.breached = false;
@@ -4178,17 +4308,17 @@ impl World {
             if !particle.node || particle.membrane > target {
                 particle.membrane = target;
                 particle.burning = false;
-                continue;
+                return;
             }
             if particle.burning {
                 particle.burning = false;
-                continue;
+                return;
             }
             let affordable = (particle.membrane_share.max(0.0) / energy_per_point).max(0.0);
             let add = regen.min(target - particle.membrane).min(affordable);
             particle.membrane += add;
             particle.membrane_share -= add * energy_per_point;
-        }
+        });
         self.phyto_scratch = scratch;
     }
 
@@ -4522,38 +4652,47 @@ impl World {
         // V6.0.2: posições ocupadas, para o filho só nascer num lugar livre.
         // V6.0.5: a grade só é montada quando o primeiro fito tenta se
         // dividir (as posições não mudam dentro deste laço).
-        let mut spots = std::mem::take(&mut self.phyto_scratch.spots);
+        let mut spots = std::mem::take(&mut self.phyto_scratch.birth_spots);
         let mut spots_ready = false;
         let next_id = &mut self.next_phyto_id;
         let bit_flip = self.phytoplankton_bit_flip;
         let membrane_decay = self.membrane_decay;
         let red_chance = self.biomass_settings.red_chance;
-        for index in 0..initial_count {
+        // V9.2.0: a parte sem sorteio (desgaste e ganho pela luz) roda em
+        // paralelo, fito a fito, com as mesmas contas. Só quem encheu segue
+        // para a parte sequencial (sorteios e filhos), na mesma ordem de
+        // antes: o resultado é idêntico.
+        let filled: Vec<Option<(f32, bool)>> =
+            map_mut(&mut self.food[..initial_count], 2_048, 1_024, |parent| {
+                // V6.0.1: a tabela guarda `geração × luz` (negativo onde a luz
+                // não deixa). O fito guarda a parte do Estoque; ao chegar no
+                // limite, tenta se dividir.
+                let generation = light_table.chance(map, parent.position);
+                // V6.0.2: a coesão acumulada se desgasta devagar.
+                parent.cohesion -= parent.cohesion * PHYTOPLANKTON_COHESION_DECAY;
+                // V6.0.3: a parte deste fito na reserva da membrana se desgasta
+                // (sustentação) e recebe o canal Membrana.
+                parent.membrane_share -= parent.membrane_share * membrane_decay;
+                // V9.0.0: o vermelho não faz fotossíntese nem se divide.
+                if parent.red || generation <= 0.0 {
+                    return None;
+                }
+                let [stock_share, membrane_channel, cohesion_share] = parent.channel_fractions();
+                parent.cohesion += cohesion_share * generation;
+                parent.membrane_share += membrane_channel * generation;
+                let gain = stock_share * generation;
+                let was_full = parent.stock >= stock_limit;
+                parent.stock += gain;
+                if parent.stock < stock_limit {
+                    return None;
+                }
+                parent.stock = stock_limit;
+                Some((gain, was_full))
+            });
+        for (index, outcome) in filled.into_iter().enumerate() {
+            let Some((gain, was_full)) = outcome else { continue };
             let parent_position = self.food[index].position;
-            // V6.0.1: a tabela guarda `geração × luz` (negativo onde a luz não
-            // deixa). O fito guarda a parte do Estoque; ao chegar no limite,
-            // tenta se dividir. Membrana e coesão ainda não têm efeito.
-            let generation = light_table.chance(map, parent_position);
             let parent = &mut self.food[index];
-            // V6.0.2: a coesão acumulada se desgasta devagar.
-            parent.cohesion -= parent.cohesion * PHYTOPLANKTON_COHESION_DECAY;
-            // V6.0.3: a parte deste fito na reserva da membrana se desgasta
-            // (sustentação) e recebe o canal Membrana.
-            parent.membrane_share -= parent.membrane_share * membrane_decay;
-            // V9.0.0: o vermelho não faz fotossíntese nem se divide.
-            if parent.red || generation <= 0.0 {
-                continue;
-            }
-            let [stock_share, membrane_channel, cohesion_share] = parent.channel_fractions();
-            parent.cohesion += cohesion_share * generation;
-            parent.membrane_share += membrane_channel * generation;
-            let gain = stock_share * generation;
-            let was_full = parent.stock >= stock_limit;
-            parent.stock += gain;
-            if parent.stock < stock_limit {
-                continue;
-            }
-            parent.stock = stock_limit;
             // Cheio e sem espaço da última vez: tenta de novo no ritmo em que
             // encheria (chance `ganho / limite` por tick), e não a cada tick.
             // Assim a ocupação do espaço segue o ritmo de antes.
@@ -4629,7 +4768,7 @@ impl World {
             births.push(child);
         }
         self.food.extend(births);
-        self.phyto_scratch.spots = spots;
+        self.phyto_scratch.birth_spots = spots;
         self.phyto_scratch.density = density;
     }
 

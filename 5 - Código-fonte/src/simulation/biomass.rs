@@ -143,6 +143,8 @@ pub struct BiomassGrid {
     next: Vec<u32>,
     /// Maior raio entre as partículas da grade.
     max_radius: f32,
+    /// V9.2.0: casas usadas no último `build` (limpa só elas; mesma grade).
+    touched: Vec<u32>,
 }
 
 impl BiomassGrid {
@@ -154,8 +156,15 @@ impl BiomassGrid {
         self.cols = (WORLD_WIDTH / GRID_CELL).ceil() as i32 + 1;
         self.rows = (WORLD_HEIGHT / GRID_CELL).ceil() as i32 + 1;
         let cells = (self.cols * self.rows) as usize;
-        self.head.clear();
-        self.head.resize(cells, u32::MAX);
+        if self.head.len() != cells {
+            self.head.clear();
+            self.head.resize(cells, u32::MAX);
+        } else {
+            for &cell in &self.touched {
+                self.head[cell as usize] = u32::MAX;
+            }
+        }
+        self.touched.clear();
         self.next.clear();
         self.next.resize(items.len(), u32::MAX);
         self.max_radius = 0.0;
@@ -164,6 +173,9 @@ impl BiomassGrid {
                 continue;
             }
             let cell = self.cell_index(item.position);
+            if self.head[cell] == u32::MAX {
+                self.touched.push(cell as u32);
+            }
             self.next[index] = self.head[cell];
             self.head[cell] = index as u32;
             self.max_radius = self.max_radius.max(item.radius());
@@ -336,6 +348,10 @@ pub fn merge_touching(items: &mut Vec<Biomass>, grid: &mut BiomassGrid) -> usize
     let mut alive = vec![true; items.len()];
     let mut merges = 0;
     let mut absorbed: Vec<usize> = Vec::new();
+    // V9.2.0: raios calculados uma vez (cada raio custa uma raiz). Só a
+    // partícula que absorve muda de energia, e o raio dela é refeito logo
+    // depois: os valores são os mesmos de antes.
+    let mut radii: Vec<f32> = items.iter().map(|item| item.radius()).collect();
     for i in 0..items.len() {
         if !alive[i] {
             continue;
@@ -345,7 +361,7 @@ pub fn merge_touching(items: &mut Vec<Biomass>, grid: &mut BiomassGrid) -> usize
         // Cada par é visto pelo lado maior (empate: menor índice), que
         // procura só até 2× o próprio raio: uma bolota gigante não obriga
         // todo mundo a procurar longe.
-        let my_radius = me.radius();
+        let my_radius = radii[i];
         let reach = 2.0 * my_radius + MERGE_SLACK;
         grid.for_each_within(me.position, reach, |j| {
             if j == i || !alive[j] {
@@ -355,11 +371,11 @@ pub fn merge_touching(items: &mut Vec<Biomass>, grid: &mut BiomassGrid) -> usize
             if other.colony != me.colony {
                 return;
             }
-            let other_radius = other.radius();
+            let other_radius = radii[j];
             if other_radius > my_radius || (other_radius == my_radius && j < i) {
                 return;
             }
-            let touch = me.radius() + other.radius() + MERGE_SLACK;
+            let touch = my_radius + other_radius + MERGE_SLACK;
             if me.position.distance_squared(other.position) <= touch * touch {
                 absorbed.push(j);
             }
@@ -380,6 +396,7 @@ pub fn merge_touching(items: &mut Vec<Biomass>, grid: &mut BiomassGrid) -> usize
             items[i].position = weighted / energy;
         }
         items[i].energy = energy;
+        radii[i] = items[i].radius();
     }
     if merges > 0 {
         let mut keep = alive.into_iter();
