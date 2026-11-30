@@ -766,6 +766,18 @@ pub enum UiCommand {
     UiInput { events: Vec<serde_json::Value> },
     /// Cria no banco uma cópia do indivíduo com a reprodução de última hora.
     AddLastHourReproduction { key: String },
+    /// V9.1.0: presets de parâmetros por seção e o global ("simulacao").
+    EnvPresetSave {
+        secao: String,
+        name: String,
+        valores: serde_json::Value,
+        #[serde(default)]
+        init: Option<serde_json::Value>,
+    },
+    EnvPresetLoad { secao: String, file: String },
+    EnvPresetDelete { secao: String, file: String },
+    /// V9.1.0: "abrir com este" (preset global); `None` volta ao padrão.
+    OpeningPreset { file: Option<String> },
 }
 
 enum Command {
@@ -1233,6 +1245,9 @@ pub struct Engine {
 
 impl Engine {
     pub fn start(caminho_do_banco: Option<PathBuf>, pasta_gravacoes: PathBuf) -> Self {
+        if let Some(base) = pasta_gravacoes.parent() {
+            crate::padrao::definir_pasta_de_dados(base.to_path_buf());
+        }
         let env = crate::padrao::env();
         let init = crate::padrao::init();
         let map = crate::padrao::mapa();
@@ -2166,6 +2181,76 @@ impl WorkerState {
                 match arquivos::apagar_preset(&pasta_dados(shared), &file) {
                     Ok(()) => self.say(format!("Mapa apagado: {file}"), true),
                     Err(erro) => self.say(format!("Não foi possível apagar: {erro}"), false),
+                }
+            }
+            UiCommand::EnvPresetSave { secao, name, valores, init } => {
+                let global = secao == arquivos::SECAO_GLOBAL;
+                let mapa = if global {
+                    PresetDeMapa::novo(&name, &self.applied_map, &self.env).ok()
+                } else {
+                    None
+                };
+                let preset = arquivos::PresetDeParametros {
+                    formato: 1,
+                    secao: secao.clone(),
+                    nome: name.clone(),
+                    env: valores,
+                    init: if global { init } else { None },
+                    mapa,
+                };
+                match arquivos::salvar_preset_de_parametros(&pasta_dados(shared), &preset) {
+                    Ok(arquivo) => self.say(format!("Preset salvo: {arquivo}"), true),
+                    Err(erro) => self.say(format!("Não foi possível salvar o preset: {erro}"), false),
+                }
+            }
+            UiCommand::EnvPresetLoad { secao, file } => {
+                match arquivos::ler_preset_de_parametros(&pasta_dados(shared), &secao, &file) {
+                    Ok(preset) => {
+                        let env = crate::padrao::mesclar(self.env.clone(), Some(&preset.env));
+                        if let Some(init) = preset.init.as_ref() {
+                            self.init = crate::padrao::mesclar(self.init.clone(), Some(init));
+                        }
+                        if let Some(mapa) = preset.mapa.as_ref().and_then(|mapa| mapa.mapa().ok()) {
+                            if let Some(gravacao) = self.gravacao.as_mut() {
+                                let tick = self.world.tick;
+                                gravacao.mapa(tick, &mapa, "preset global");
+                            }
+                            self.applied_map = mapa;
+                            self.edited_map = self.applied_map.clone();
+                            self.world.map = self.applied_map.clone();
+                            self.map_history.clear();
+                            self.publish_map(shared);
+                        }
+                        self.handle(UiCommand::Apply { env }, shared);
+                        self.env_version += 1;
+                        self.say(
+                            if preset.init.is_some() {
+                                format!("Preset “{}” aplicado (condições iniciais valem ao reiniciar)", preset.nome)
+                            } else {
+                                format!("Preset “{}” aplicado", preset.nome)
+                            },
+                            true,
+                        );
+                    }
+                    Err(erro) => self.say(format!("Não foi possível carregar o preset: {erro}"), false),
+                }
+            }
+            UiCommand::EnvPresetDelete { secao, file } => {
+                match arquivos::apagar_preset_de_parametros(&pasta_dados(shared), &secao, &file) {
+                    Ok(()) => self.say(format!("Preset apagado: {file}"), true),
+                    Err(erro) => self.say(format!("Não foi possível apagar: {erro}"), false),
+                }
+            }
+            UiCommand::OpeningPreset { file } => {
+                match arquivos::marcar_abertura(&pasta_dados(shared), file.as_deref()) {
+                    Ok(()) => self.say(
+                        match file {
+                            Some(file) => format!("O programa vai abrir com o preset {file}"),
+                            None => "O programa volta a abrir com o padrão".to_owned(),
+                        },
+                        true,
+                    ),
+                    Err(erro) => self.say(format!("Não foi possível marcar a abertura: {erro}"), false),
                 }
             }
             UiCommand::SunPresetSave { name } => {

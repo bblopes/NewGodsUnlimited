@@ -17,12 +17,30 @@ use crate::engine::{EnvSettings, InitSettings};
 const ABERTURA: &str = include_str!("padrao/abertura.json");
 const MAPA: &str = include_str!("padrao/mapa.ngumapa");
 
+/// V9.1.0: pasta de dados (para achar o preset "abrir com este").
+static PASTA_DADOS: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+pub fn definir_pasta_de_dados(base: std::path::PathBuf) {
+    let _ = PASTA_DADOS.set(base);
+}
+
+/// V9.1.0: o preset global marcado como "abrir com este", se houver e se
+/// puder ser lido.
+fn preset_marcado() -> Option<crate::arquivos::PresetDeParametros> {
+    let base = PASTA_DADOS.get()?;
+    let arquivo = crate::arquivos::preset_de_abertura(base)?;
+    crate::arquivos::ler_preset_de_parametros(base, crate::arquivos::SECAO_GLOBAL, &arquivo).ok()
+}
+
 fn abertura() -> Option<Value> {
+    if let Some(preset) = preset_marcado() {
+        return Some(serde_json::json!({ "env": preset.env, "init": preset.init }));
+    }
     serde_json::from_str(ABERTURA).ok()
 }
 
 /// Sobrepõe os campos de `parcial` aos do padrão do código.
-fn mesclar<T: serde::Serialize + serde::de::DeserializeOwned>(base: T, parcial: Option<&Value>) -> T {
+pub fn mesclar<T: serde::Serialize + serde::de::DeserializeOwned>(base: T, parcial: Option<&Value>) -> T {
     let Some(Value::Object(campos)) = parcial else {
         return base;
     };
@@ -46,6 +64,9 @@ pub fn init() -> InitSettings {
 }
 
 pub fn mapa() -> MapDefinition {
+    if let Some(mapa) = preset_marcado().and_then(|preset| preset.mapa).and_then(|mapa| mapa.mapa().ok()) {
+        return mapa;
+    }
     serde_json::from_str::<PresetDeMapa>(MAPA)
         .ok()
         .and_then(|preset| preset.mapa().ok())

@@ -97,6 +97,32 @@ const bioPending = () => envPending().filter(k => BIO_KEYS.includes(k));
 const physPending = () => envPending().filter(k => !BIO_KEYS.includes(k));
 const initPending = () => Object.keys(S.init).filter(k => S.init[k] !== S.initApplied[k]);
 
+// V9.1.0: presets de parâmetros por seção (e o global "simulacao").
+const PRESET_SECTIONS = {
+  celulas: k => ['min_repro', 'limit', 'food_energy'].includes(k),
+  decisoes: k => k === 'mental' || k.startsWith('dc_') || k.startsWith('burn_'),
+  peso: k => k.startsWith('move_'),
+  fito: k => ['emission', 'lifetime'].includes(k) || k.startsWith('phyto_') || k.startsWith('membrane_') || k.startsWith('red_'),
+  biomassa: k => k.startsWith('biomass_'),
+  corrente: k => k.startsWith('flow_'),
+  sol: k => k.startsWith('sun_'),
+  interacoes: k => k.startsWith('ac_'),
+  pressao: k => k.startsWith('pressure_') || k.startsWith('stab_'),
+};
+function presetBar(sec) {
+  const list = STORE.data?.presets?.[sec] || [];
+  S.presetSel = S.presetSel || {}; S.presetName = S.presetName || {};
+  const sel = S.presetSel[sec] && list.some(p => p.file === S.presetSel[sec]) ? S.presetSel[sec] : (list[0]?.file || '');
+  const opening = sec === 'simulacao' ? STORE.data?.opening_preset : null;
+  return `<div class="row" style="gap:6px;margin:2px 0 8px;flex-wrap:wrap">
+    <select class="txt" data-g="presetSel" data-sec="${sec}" style="flex:1;min-width:110px;height:28px">${list.length ? list.map(p => `<option value="${esc(p.file)}" ${sel === p.file ? 'selected' : ''}>${esc(p.name)}${opening === p.file ? ' · abre com este' : ''}</option>`).join('') : '<option value="">nenhum preset salvo</option>'}</select>
+    <button class="btn sm" data-act="presetLoad" data-v="${sec}" ${list.length ? '' : 'disabled'} title="Carrega e aplica">Carregar</button>
+    <button class="btn sm ghost" data-act="presetDelete" data-v="${sec}" ${list.length ? '' : 'disabled'} title="Apagar o preset selecionado">${S.delArm === 'preset:' + sec ? 'Confirmar' : ic('x')}</button>
+    <input class="txt" data-g="presetName" data-sec="${sec}" placeholder="nome do preset" value="${esc(S.presetName[sec] || '')}" style="flex:1;min-width:100px;height:28px">
+    <button class="btn sm" data-act="presetSave" data-v="${sec}">${ic('save')}Salvar</button>
+    ${sec === 'simulacao' ? `<button class="btn sm ${opening ? 'pri' : ''}" data-act="presetOpening" ${list.length ? '' : 'disabled'} title="O programa abre com o preset selecionado">${opening ? 'Abrir com este (marcado)' : 'Abrir com este'}</button>${opening ? `<button class="btn sm ghost" data-act="presetOpeningClear">Voltar ao padrão</button>` : ''}` : ''}
+  </div>`;
+}
 function section(key, title, body, meta = '', defOpen = true) {
   const open = S.sections[key] ?? defOpen;
   return `<div class="sec ${open ? '' : 'closed'}"><button class="sec-h" data-act="sec" data-v="${key}"><span class="chev">${ic('chev')}</span>${title}<span class="meta">${meta}</span></button><div class="sec-b">${body}</div></div>`;
@@ -232,6 +258,10 @@ function tabSessao() {
       <button class="choice" style="border:0;background:none;flex:1" data-act="neural" data-v="${esc(o.key)}" ${o.compatible ? '' : 'disabled'}><span class="rd"></span>${o.color ? `<span class="sw-c" style="background:${esc(o.color)};margin-top:1px"></span>` : ''}<span><b>${esc(o.name)}</b><small>${esc(o.description)}</small></span></button>
       <button class="btn icon ghost" style="height:auto;width:38px;border-radius:0 8px 8px 0" data-act="viewInd" data-v="${esc(o.key)}" title="Ver o indivíduo">${ic('eye')}</button></div>`;
   const body = `
+    ${section('s-sim', 'Simulação · preset global', `
+      <div class="hint">Junta tudo: biologia, física, pressão, condições iniciais e o mapa. Carregar aplica na hora (as condições iniciais valem ao reiniciar). "Abrir com este" faz o programa abrir com o preset.</div>
+      ${presetBar('simulacao')}
+    `)}
     ${section('s-exec', 'Execução', `
       <div class="readouts">${ro('Tick', fmt(F?.tick), '', 'tick')}${ro('Células vivas', fmt(F?.population), '', 'cells')}${ro('Ticks/s', fmt(F?.tps), '', 'tps')}${ro('Publicação', fmt(F?.publish_hz) + ' Hz', '', 'pub')}${ro('Teto de cálculo (sem limitador)', fmt(F?.capacity_tps) + ' ticks/s', 'wide', 'cap')}</div>
       <div class="hint">Ticks/s é a velocidade real da sessão (1× ≈ 10 ticks/s). O teto é quanto o motor conseguiria sem o limitador de velocidade.</div>
@@ -314,10 +344,12 @@ function tabBiologia() {
   const body = `
     ${section('b-cel', 'Células', `
       ${section('b-cel-rep', 'Reprodução', `
+      ${presetBar('celulas')}
       ${slider('env.min_repro', 'Mínimo reprodução', 1, 5000, 1, 'energia', '<span>acima disso o motor Reproduzir é aceito</span>')}
       ${slider('env.limit', 'Limite obrigatório', 100, 20000, 50, 'energia', '<span>divisão forçada neste teto</span>')}
       `)}
       ${section('b-dec', 'Decisões caras', `
+      ${presetBar('decisoes')}
       ${slider('env.mental', 'Custo mental', 0, 400, 1, 'por conexão/tick', '<span>100 = 0,0025</span>', MENTAL_SCALE, 0)}
       ${slider('env.burn_intensity', 'Queimar · intensidade', 0, 5, 0.05, 'pontos/tick', '<span>pontos de membrana por tick numa célula de raio R, com o motor no máximo; a grande queima mais</span>', 1, 2)}
       ${slider('env.burn_cost', 'Queimar · custo', 0, 10, 0.1, 'energia/ponto', '<span>energia por ponto numa célula de raio R; a grande paga menos por ponto</span>', 1, 1)}
@@ -330,9 +362,10 @@ function tabBiologia() {
       ${slider('env.dc_signal', 'Sinais químicos · custo', 0, 50, 1, '×', '<span>multiplica o custo de emitir PG (reforço) e P1–P3; 1 = antigo</span>', 1, 0)}
       ${slider('env.dc_sensor', 'Sensores · custo de órgão', 0, 0.01, 0.0005, 'energia/tick', '<span>por sensor lido (químicos contam em dobro; a visão já paga pelo gene)</span>', 1, 4)}
       `)}
-      ${section('b-peso', 'Peso da energia no movimento', pesoBlock())}
+      ${section('b-peso', 'Peso da energia no movimento', presetBar('peso') + pesoBlock())}
     `)}
     ${section('b-fito', 'Fitoplâncton', `
+      ${presetBar('fito')}
       <div class="readouts">${ro('No mapa', fmt(F?.food_count), '', 'food')}${ro('Vermelhos', fmt(F?.red_count ?? 0), '', 'red')}${ro('Vida sob sol', fmt(Math.round(S.env.lifetime * 1.5)) + ' ticks', '', 'lifeSun')}</div>
       ${slider('env.emission', 'Nascimento por abiogênese', 0, 1, 0.01, 'fito/tick')}
       ${slider('env.lifetime', 'Vida-base sem sol', 10, 6000, 10, 'ticks', '<span>sob sol recebe 1,5×</span>')}
@@ -352,6 +385,7 @@ function tabBiologia() {
       <div class="hint">Cor do fito: verde = estoque (faz filhos), marrom = membrana, amarelo = coesão, vermelho = Doomsday Protocol (digere a biomassa presa e repassa). Coesão (amarelo) deixa as ligações mais fortes e a borda mais rígida; membrana (marrom) engrossa a membrana da colônia toda.</div>
     `)}
     ${section('b-bio', 'Biomassa', `
+      ${presetBar('biomassa')}
       <div class="readouts">${ro('Bolotas', fmt(F?.biomass ? F.biomass.length / 3 : 0), '', 'bioCount')}</div>
       ${slider('env.biomass_yield', 'Rendimento na morte', 0, 100, 1, '%', '<span>parte da energia de quem morre de velhice (fito ou célula) que vira biomassa; fome não deixa nada</span>', 100, 0)}
       ${slider('env.biomass_gravity', 'Gravidade', 0, 100, 1, '', '<span>atração entre as partículas (0 = desligada); quem encosta se funde</span>')}
@@ -368,12 +402,14 @@ function tabAmbiente() {
   const dirty = !!F?.map_dirty;
   const body = `
     ${section('a-corr', 'Física do mapa · Corrente', `
+      ${presetBar('corrente')}
       ${toggle('env.flow_on', 'Corrente ligada')}
       ${slider('env.flow_intensity', 'Intensidade', 0, 100, 1, '%', '', 100, 0)}
       <div class="field"><div class="field-top"><label>Modelo</label></div>${segF('env.flow_preset', ['Clássico', 'Oásis', 'Esquerda', 'Redemoinho', 'Circular'])}</div>
       <div class="hint">Clássico: recirculante com giros locais. Esquerda: vento contínuo. Oásis: giro em torno do oásis. Redemoinho: espiral que abre do centro e vira anel na borda. Circular: anéis girando em torno do centro. Vetores: aba Camadas.</div>
     `)}
     ${section('a-sol', 'Física do mapa · Sol', `
+      ${presetBar('sol')}
       ${slider('env.sun_intensity', 'Intensidade do sol', 0, 100, 1, '%', '<span>escala toda a luz pintada</span>', 100, 0)}
       ${slider('env.sun_basal', 'Luz basal', 0, 10, 0.1, '%', '<span>luz no mapa inteiro, até na sombra</span>', 100, 1)}
       ${slider('env.sun_threshold', 'Luz mínima para reproduzir', 0, 100, 1, '%', '<span>abaixo disso o fitoplâncton não se multiplica</span>', 100, 0)}
@@ -389,6 +425,7 @@ function tabAmbiente() {
     `)}
     ${section('p-sun-presets', 'Presets de sol', presetList('sun'))}
     ${section('a-dens', 'Interações', `
+      ${presetBar('interacoes')}
       ${toggle('env.ac_on', 'Anti-cramming', 'Separa células sobrepostas')}
       ${slider('env.ac_force', 'Força', 0, 1, 0.05)}
       ${slider('env.ac_distance', 'Espaço mínimo', 1, +(INFO.max_exclusion / INFO.min_exclusion).toFixed(2), 0.05, '× contato', '', 1 / INFO.min_exclusion, 2)}
@@ -797,7 +834,7 @@ function tabPressao() {
       <div class="field"><div class="field-top"><label>Modelo</label></div><select class="txt psel"><option>Ciclos controlados de estabilidade</option></select></div>
       ${slider('env.pressure_survive', 'Fitos que sobrevivem para religar o sol', 0, 95, 1, '%', '<span>em relação aos fitos no momento do desligamento</span>', 100, 0)}
     </div>
-    ${section('pr-regras', 'Regras de estabilidade', `<div id="pressRules">${pressRulesHtml()}</div>
+    ${section('pr-regras', 'Regras de estabilidade', `${presetBar('pressao')}<div id="pressRules">${pressRulesHtml()}</div>
       ${slider('env.stab_window', 'Janela de medição', 5000, 1000000, 5000, 'ticks')}
       ${slider('env.stab_windows', 'Janelas seguidas', 2, 12, 1)}
       ${slider('env.stab_tolerance', 'Variação máxima da mediana', 1, 100, 1, '%', '', 100, 0)}
@@ -1063,6 +1100,18 @@ function renderAll() { renderTop(); renderRail(); renderPanel(); renderStage(); 
 
 /* ------------------------------ Ações ------------------------------ */
 const ACT = {
+  presetSave(sec) {
+    const name = ((S.presetName || {})[sec] || '').trim(); if (!name) { say('Dê um nome ao preset', false); return; }
+    const pick = PRESET_SECTIONS[sec];
+    const valores = sec === 'simulacao' ? { ...S.env } : Object.fromEntries(Object.entries(S.env).filter(([k]) => pick(k)));
+    send({ type: 'env_preset_save', secao: sec, name, valores, init: sec === 'simulacao' ? { ...S.init } : null });
+    setTimeout(refreshStorage, 500);
+  },
+  presetPicked(sec) { const list = STORE.data?.presets?.[sec] || []; const want = (S.presetSel || {})[sec]; return list.some(p => p.file === want) ? want : list[0]?.file; },
+  presetLoad(sec) { const file = ACT.presetPicked(sec); if (file) send({ type: 'env_preset_load', secao: sec, file }); },
+  presetDelete(sec) { const file = ACT.presetPicked(sec); if (!file) return; if (S.delArm !== 'preset:' + sec) { S.delArm = 'preset:' + sec; renderPanel(); return; } S.delArm = null; send({ type: 'env_preset_delete', secao: sec, file }); setTimeout(refreshStorage, 500); },
+  presetOpening() { const file = ACT.presetPicked('simulacao'); if (file) { send({ type: 'opening_preset', file }); setTimeout(refreshStorage, 500); } },
+  presetOpeningClear() { send({ type: 'opening_preset', file: null }); setTimeout(refreshStorage, 500); },
   mode(v) { S.mode = v; S.speedMenu = false; S.demoFull = false; S.pressFull = false; renderAll(); },
   tab(v) { if (S.tab === v && !S.collapsed) S.collapsed = true; else { S.tab = v; S.collapsed = false; } S.mapTool = 'none'; renderRail(); renderPanel(); renderStage(); },
   collapse() { S.collapsed = !S.collapsed; renderRail(); if (!S.collapsed) renderPanel(); },
@@ -1193,6 +1242,7 @@ document.addEventListener('input', e => {
   if (t.dataset.g === 'runName') { S.runName = t.value; return; }
   if (t.dataset.g === 'mapName') { S.mapName = t.value; return; }
   if (['sunPresetName', 'buildPresetName', 'mixSun', 'mixBuild'].includes(t.dataset.g)) { S[t.dataset.g] = t.value; return; }
+  if (t.dataset.g === 'presetSel' || t.dataset.g === 'presetName') { S[t.dataset.g] = S[t.dataset.g] || {}; S[t.dataset.g][t.dataset.sec] = t.value; return; }
   if (t.dataset.g === 'brush') { S.brush = clamp(+t.value || 0, 0, 12); document.querySelectorAll('[data-g="brush"]').forEach(o => { if (o !== t) o.value = t.value; }); renderStage(); return; }
 });
 document.addEventListener('keydown', e => {

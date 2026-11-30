@@ -93,6 +93,89 @@ pub struct Armazenamento {
     pub runs: Vec<ArquivoListado>,
     pub sun_presets: Vec<ArquivoListado>,
     pub build_presets: Vec<ArquivoListado>,
+    /// V9.1.0: presets de parâmetros por seção (e o global "simulacao").
+    pub presets: std::collections::BTreeMap<String, Vec<ArquivoListado>>,
+    /// V9.1.0: preset global com que o programa abre (arquivo), se houver.
+    pub opening_preset: Option<String>,
+}
+
+/// V9.1.0: seções que têm presets de parâmetros.
+pub const SECOES_DE_PRESET: [&str; 9] = [
+    "celulas", "decisoes", "peso", "fito", "biomassa", "corrente", "sol", "interacoes", "pressao",
+];
+pub const SECAO_GLOBAL: &str = "simulacao";
+pub const EXTENSAO_PRESET: &str = "ngupreset";
+
+/// V9.1.0: preset de parâmetros. `env` traz só as chaves da seção; o global
+/// traz todas, mais as condições iniciais e o mapa.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct PresetDeParametros {
+    pub formato: u32,
+    pub secao: String,
+    pub nome: String,
+    pub env: serde_json::Value,
+    #[serde(default)]
+    pub init: Option<serde_json::Value>,
+    #[serde(default)]
+    pub mapa: Option<PresetDeMapa>,
+}
+
+pub fn pasta_presets(base: &Path) -> PathBuf {
+    base.join("Presets")
+}
+
+fn secao_valida(secao: &str) -> io::Result<()> {
+    if secao == SECAO_GLOBAL || SECOES_DE_PRESET.contains(&secao) {
+        Ok(())
+    } else {
+        Err(io::Error::new(io::ErrorKind::InvalidInput, "seção de preset desconhecida"))
+    }
+}
+
+pub fn salvar_preset_de_parametros(base: &Path, preset: &PresetDeParametros) -> io::Result<String> {
+    secao_valida(&preset.secao)?;
+    let pasta = pasta_presets(base).join(&preset.secao);
+    fs::create_dir_all(&pasta)?;
+    let arquivo = format!("{}.{EXTENSAO_PRESET}", nome_de_arquivo(&preset.nome));
+    let texto = serde_json::to_string_pretty(preset).map_err(io::Error::other)?;
+    fs::write(caminho_seguro(&pasta, &arquivo)?, texto)?;
+    Ok(arquivo)
+}
+
+pub fn ler_preset_de_parametros(base: &Path, secao: &str, arquivo: &str) -> io::Result<PresetDeParametros> {
+    secao_valida(secao)?;
+    let texto = fs::read_to_string(caminho_seguro(&pasta_presets(base).join(secao), arquivo)?)?;
+    serde_json::from_str(&texto).map_err(io::Error::other)
+}
+
+pub fn apagar_preset_de_parametros(base: &Path, secao: &str, arquivo: &str) -> io::Result<()> {
+    secao_valida(secao)?;
+    fs::remove_file(caminho_seguro(&pasta_presets(base).join(secao), arquivo)?)
+}
+
+fn arquivo_de_abertura(base: &Path) -> PathBuf {
+    pasta_presets(base).join("abertura.txt")
+}
+
+/// V9.1.0: preset global marcado como "abrir com este".
+pub fn preset_de_abertura(base: &Path) -> Option<String> {
+    let texto = fs::read_to_string(arquivo_de_abertura(base)).ok()?;
+    let nome = texto.trim().to_owned();
+    (!nome.is_empty()).then_some(nome)
+}
+
+pub fn marcar_abertura(base: &Path, arquivo: Option<&str>) -> io::Result<()> {
+    fs::create_dir_all(pasta_presets(base))?;
+    match arquivo {
+        Some(arquivo) => {
+            caminho_seguro(&pasta_presets(base), arquivo)?;
+            fs::write(arquivo_de_abertura(base), arquivo)
+        }
+        None => match fs::remove_file(arquivo_de_abertura(base)) {
+            Err(erro) if erro.kind() != io::ErrorKind::NotFound => Err(erro),
+            _ => Ok(()),
+        },
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -139,6 +222,17 @@ pub fn listar(base: &Path) -> Armazenamento {
             &crate::embutidos::pasta_construcao(base),
             crate::embutidos::EXTENSAO_CONSTRUCAO,
         ),
+        presets: SECOES_DE_PRESET
+            .iter()
+            .chain(std::iter::once(&SECAO_GLOBAL))
+            .map(|secao| {
+                (
+                    (*secao).to_owned(),
+                    listar_pasta(&pasta_presets(base).join(secao), EXTENSAO_PRESET),
+                )
+            })
+            .collect(),
+        opening_preset: preset_de_abertura(base),
     }
 }
 
