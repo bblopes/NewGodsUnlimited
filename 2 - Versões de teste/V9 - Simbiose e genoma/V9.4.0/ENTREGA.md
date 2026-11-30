@@ -33,7 +33,31 @@
   - Em lugares totalmente escuros, um fito de abiogênese que nunca ganha energia morre de fome em ~100 ticks. Com a luz basal da sua run (0,1), isso não acontece. O slider de metabolismo em 0 desliga a regra.
 
 ## Medição
-MEDICAO_PLACEHOLDER
+Os 133 testes do motor passam no CI, entre eles 4 novos:
+- cortar o sol não mata o fito velho de uma vez;
+- fito de fome morre e não deixa biomassa;
+- biomassa solta degrada e a presa não;
+- biomassa solta que encosta na membrana é absorvida.
+
+A interface compila. Benchmark main (V9.3.0) × branch, 1 rodada, mesma máquina:
+
+| Caso | main (ticks/s) | V9.4.0 (ticks/s) | Ganho | Estado igual | Comportamento igual |
+|---|---:|---:|---:|---|---|
+| realista-100 | 5.408 | 4.779 | 0,88× | não (regra nova) | não |
+| estresse-300 | 738 | 963 | 1,31× | não (regra nova) | não |
+| sessao-100 | 841 | 6,4 | — | não | não: a população de células explodiu (10.452 no fim, contra 0 na main) |
+
+**Resultado honesto:**
+- O hash muda em tudo de propósito, porque a entrega muda regras.
+- No estresse, a colônia-geleia deixou o tick 31% mais rápido.
+- No realista, a reserva e a absorção pela membrana custam 12%.
+- O **sessao** não serve como medida de velocidade nesta versão. Rodei um diagnóstico de 15 mil ticks, com metabolismo 0,02 × 0:
+  - com o metabolismo, os fitos crescem bem mais rápido no começo (7.558 × 1.826 no tick 5 mil). O fito de abiogênese que fica no escuro morre de fome e libera espaço para os fitos no sol;
+  - com isso aparecem muito mais colônias com membrana (~300 × ~20) e mais vermelhos (~100 × ~2);
+  - a biomassa de fito velho ficou parecida nos dois (14 milhões × 12,5 milhões de energia);
+  - com o metabolismo, as poucas células que sobraram acharam essa biomassa e explodiram para 15 mil. Sem o metabolismo, as células se extinguiram por acaso antes de chegar nela, como na main.
+- Ou seja, a explosão vem de "célula viva + muita biomassa", e não de energia criada do nada. Mesmo assim é um risco real de desempenho numa run longa. Vale olhar na sua próxima gravação.
+- O benchmark agora aceita `NGU_DIAG=N`, que imprime o estado a cada N ticks, e `NGU_METAB`.
 
 ## Como testar
 1. Abra a run com o sol que você usa e deixe as colônias crescerem. Depois corte o sol (intensidade 0): os fitos devem ir morrendo aos poucos, não de uma vez.
