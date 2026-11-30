@@ -767,20 +767,38 @@ struct FlatGrid {
     rows: i32,
     head: Vec<u32>,
     next: Vec<u32>,
+    /// V9.2.0: casas ocupadas no último `build`. O mundo tem dezenas de
+    /// milhares de casas e quase todas ficam vazias: em vez de limpar a grade
+    /// inteira a cada tick, limpa só as que foram usadas. A grade resultante
+    /// é a mesma (mesma ordem de visita).
+    touched: Vec<u32>,
 }
 
 impl FlatGrid {
     fn build(&mut self, positions: impl Iterator<Item = Vec2>, cell: f32) {
-        self.cell = cell;
-        self.cols = (WORLD_WIDTH / cell).ceil() as i32 + 1;
-        self.rows = (WORLD_HEIGHT / cell).ceil() as i32 + 1;
-        let cells = (self.cols * self.rows) as usize;
-        self.head.clear();
-        self.head.resize(cells, u32::MAX);
+        let cols = (WORLD_WIDTH / cell).ceil() as i32 + 1;
+        let rows = (WORLD_HEIGHT / cell).ceil() as i32 + 1;
+        let cells = (cols * rows) as usize;
+        if self.cell != cell || self.head.len() != cells {
+            self.cell = cell;
+            self.cols = cols;
+            self.rows = rows;
+            self.head.clear();
+            self.head.resize(cells, u32::MAX);
+        } else {
+            for &cell in &self.touched {
+                self.head[cell as usize] = u32::MAX;
+            }
+        }
+        self.touched.clear();
         self.next.clear();
         for (index, position) in positions.enumerate() {
             let cell = self.cell_index(position);
-            self.next.push(self.head[cell]);
+            let previous = self.head[cell];
+            if previous == u32::MAX {
+                self.touched.push(cell as u32);
+            }
+            self.next.push(previous);
             self.head[cell] = index as u32;
         }
     }
@@ -962,6 +980,9 @@ struct PhytoScratch {
     /// V6.0.5: fitos por casa de densidade (grade plana no lugar da tabela).
     density: Vec<u8>,
     spots: FlatGrid,
+    /// V9.2.0: grade própria dos nascimentos (casa de 36), separada da grade
+    /// de contato com a membrana (casa de 72), para cada uma manter o tamanho.
+    birth_spots: FlatGrid,
     force: Vec<Vec2>,
     neighbours: Vec<u8>,
     broken: Vec<(usize, usize)>,
@@ -4631,7 +4652,7 @@ impl World {
         // V6.0.2: posições ocupadas, para o filho só nascer num lugar livre.
         // V6.0.5: a grade só é montada quando o primeiro fito tenta se
         // dividir (as posições não mudam dentro deste laço).
-        let mut spots = std::mem::take(&mut self.phyto_scratch.spots);
+        let mut spots = std::mem::take(&mut self.phyto_scratch.birth_spots);
         let mut spots_ready = false;
         let next_id = &mut self.next_phyto_id;
         let bit_flip = self.phytoplankton_bit_flip;
@@ -4747,7 +4768,7 @@ impl World {
             births.push(child);
         }
         self.food.extend(births);
-        self.phyto_scratch.spots = spots;
+        self.phyto_scratch.birth_spots = spots;
         self.phyto_scratch.density = density;
     }
 

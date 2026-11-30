@@ -143,6 +143,8 @@ pub struct BiomassGrid {
     next: Vec<u32>,
     /// Maior raio entre as partículas da grade.
     max_radius: f32,
+    /// V9.2.0: casas usadas no último `build` (limpa só elas; mesma grade).
+    touched: Vec<u32>,
 }
 
 impl BiomassGrid {
@@ -154,8 +156,15 @@ impl BiomassGrid {
         self.cols = (WORLD_WIDTH / GRID_CELL).ceil() as i32 + 1;
         self.rows = (WORLD_HEIGHT / GRID_CELL).ceil() as i32 + 1;
         let cells = (self.cols * self.rows) as usize;
-        self.head.clear();
-        self.head.resize(cells, u32::MAX);
+        if self.head.len() != cells {
+            self.head.clear();
+            self.head.resize(cells, u32::MAX);
+        } else {
+            for &cell in &self.touched {
+                self.head[cell as usize] = u32::MAX;
+            }
+        }
+        self.touched.clear();
         self.next.clear();
         self.next.resize(items.len(), u32::MAX);
         self.max_radius = 0.0;
@@ -164,6 +173,9 @@ impl BiomassGrid {
                 continue;
             }
             let cell = self.cell_index(item.position);
+            if self.head[cell] == u32::MAX {
+                self.touched.push(cell as u32);
+            }
             self.next[index] = self.head[cell];
             self.head[cell] = index as u32;
             self.max_radius = self.max_radius.max(item.radius());
