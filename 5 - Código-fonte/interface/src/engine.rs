@@ -31,7 +31,8 @@ use new_gods_unlimited::simulation::genome::{
 };
 use new_gods_unlimited::simulation::biomass::{
     BiomassSettings, DEFAULT_BIOMASS_BITE, DEFAULT_BIOMASS_GRAVITY, DEFAULT_BIOMASS_RANGE,
-    DEFAULT_BIOMASS_SMELL, DEFAULT_BIOMASS_YIELD, DEFAULT_RED_PHYTO_CHANCE, DEFAULT_RED_PHYTO_CONSUMPTION,
+    DEFAULT_BIOMASS_DECAY, DEFAULT_BIOMASS_SMELL, DEFAULT_BIOMASS_YIELD, DEFAULT_RED_PHYTO_CHANCE,
+    DEFAULT_RED_PHYTO_CONSUMPTION,
 };
 use new_gods_unlimited::simulation::pheromone::{PheromoneDisplay, FIELD_HEIGHT, FIELD_WIDTH};
 use new_gods_unlimited::simulation::world::{
@@ -187,6 +188,11 @@ pub struct EnvSettings {
     pub red_chance: f32,
     #[serde(default = "default_red_consumption")]
     pub red_consumption: f32,
+    /// V9.4.0: degradação da biomassa solta e metabolismo do fito.
+    #[serde(default = "default_biomass_decay")]
+    pub biomass_decay: f32,
+    #[serde(default = "default_phyto_metab")]
+    pub phyto_metab: f32,
     /// V6.0.6: colônia menor que isto não tem membrana.
     #[serde(default = "default_membrane_min_colony")]
     pub membrane_min_colony: f32,
@@ -272,6 +278,14 @@ fn default_red_chance() -> f32 {
 
 fn default_red_consumption() -> f32 {
     DEFAULT_RED_PHYTO_CONSUMPTION
+}
+
+fn default_biomass_decay() -> f32 {
+    DEFAULT_BIOMASS_DECAY
+}
+
+fn default_phyto_metab() -> f32 {
+    new_gods_unlimited::simulation::world::DEFAULT_PHYTOPLANKTON_METABOLISM
 }
 
 fn default_membrane_min_colony() -> f32 {
@@ -432,6 +446,8 @@ impl Default for EnvSettings {
             biomass_smell: DEFAULT_BIOMASS_SMELL,
             red_chance: DEFAULT_RED_PHYTO_CHANCE,
             red_consumption: DEFAULT_RED_PHYTO_CONSUMPTION,
+            biomass_decay: DEFAULT_BIOMASS_DECAY,
+            phyto_metab: default_phyto_metab(),
             membrane_min_colony: DEFAULT_MEMBRANE_MIN_COLONY,
             membrane_block: DEFAULT_MEMBRANE_BLOCK,
             membrane_max: DEFAULT_MEMBRANE_MAX,
@@ -457,6 +473,7 @@ impl EnvSettings {
             smell: self.biomass_smell,
             red_chance: self.red_chance,
             red_consumption: self.red_consumption,
+            decay: self.biomass_decay,
         }
     }
 
@@ -529,6 +546,8 @@ impl EnvSettings {
         self.biomass_smell = self.biomass_smell.clamp(0.0, 2.0);
         self.red_chance = self.red_chance.clamp(0.0, 1.0);
         self.red_consumption = self.red_consumption.clamp(0.0, 20.0);
+        self.biomass_decay = self.biomass_decay.clamp(0.0, 0.01);
+        self.phyto_metab = self.phyto_metab.clamp(0.0, 1.0);
         self.membrane_min_colony = self.membrane_min_colony.clamp(1.0, 500.0).round();
         self.membrane_block = self.membrane_block.clamp(0.0, 500.0);
         self.membrane_max = self.membrane_max.clamp(1.0, 5_000.0);
@@ -748,7 +767,16 @@ pub enum UiCommand {
     RecordStart { mode: ModoGravacao },
     RecordStop,
     /// Marca o momento atual da gravação ("aqui deu ruim").
-    RecordMark { text: String },
+    RecordMark {
+        text: String,
+        /// V9.4.0: flag com lugar no mapa (número da marca e posição).
+        #[serde(default)]
+        numero: Option<usize>,
+        #[serde(default)]
+        x: Option<f32>,
+        #[serde(default)]
+        y: Option<f32>,
+    },
     /// Behavior Spotter: pausar no primeiro tick com fagocitose em curso.
     SpotterPause { on: bool },
     /// Runs salvas e presets de mapa (pastas em `4 - Dados`).
@@ -778,8 +806,13 @@ pub enum UiCommand {
     },
     EnvPresetLoad { secao: String, file: String },
     EnvPresetDelete { secao: String, file: String },
-    /// V9.1.0: "abrir com este" (preset global); `None` volta ao padrão.
-    OpeningPreset { file: Option<String> },
+    /// V9.1.0: "abrir com este"; V9.4.0: por seção ("Padrão de abertura").
+    /// `None` volta ao padrão.
+    OpeningPreset {
+        #[serde(default)]
+        secao: Option<String>,
+        file: Option<String>,
+    },
 }
 
 enum Command {
@@ -916,6 +949,8 @@ pub struct Frame {
     /// V6.0.3: grossura da membrana no trecho de cada fito (pontos); negativa
     /// quando o fito não é borda.
     pub food_membrane: Vec<f32>,
+    /// V9.4.0: índices (em `food`) dos trechos sendo queimados agora.
+    pub food_burning: Vec<u32>,
     /// V6.1.0: biomassa (x, y, raio, x, y, raio, …) e se está presa (1) ou solta (0).
     pub biomass: Vec<f32>,
     pub biomass_trapped: Vec<u8>,
@@ -1618,6 +1653,7 @@ fn make_world(
     }
     world.set_phytoplankton_reproduction_rate(env.phyto_gen);
     world.set_phytoplankton_genetics(env.phyto_limit, env.phyto_flip);
+    world.set_phytoplankton_metabolism(env.phyto_metab);
     world.set_membrane_settings(env.membrane_knee, env.membrane_decay, env.membrane_regen, env.membrane_tension);
     world.set_burn_settings(env.burn_intensity, env.burn_cost, env.membrane_adhesion);
     world.set_movement_weight(env.movement_weight());
@@ -1814,6 +1850,7 @@ impl WorkerState {
                 self.flow = self.env.flow_field(self.init.seed());
                 self.world.set_phytoplankton_reproduction_rate(self.env.phyto_gen);
                 self.world.set_phytoplankton_genetics(self.env.phyto_limit, self.env.phyto_flip);
+                self.world.set_phytoplankton_metabolism(self.env.phyto_metab);
                 self.world.set_membrane_settings(self.env.membrane_knee, self.env.membrane_decay, self.env.membrane_regen, self.env.membrane_tension);
                 self.world.set_burn_settings(self.env.burn_intensity, self.env.burn_cost, self.env.membrane_adhesion);
                 self.world.set_movement_weight(self.env.movement_weight());
@@ -2110,6 +2147,7 @@ impl WorkerState {
                     self.flow = self.env.flow_field(self.init.seed());
                     self.world.set_phytoplankton_reproduction_rate(self.env.phyto_gen);
                     self.world.set_phytoplankton_genetics(self.env.phyto_limit, self.env.phyto_flip);
+                    self.world.set_phytoplankton_metabolism(self.env.phyto_metab);
                     self.world.set_membrane_settings(self.env.membrane_knee, self.env.membrane_decay, self.env.membrane_regen, self.env.membrane_tension);
                     self.world.set_burn_settings(self.env.burn_intensity, self.env.burn_cost, self.env.membrane_adhesion);
                     self.world.set_movement_weight(self.env.movement_weight());
@@ -2261,8 +2299,9 @@ impl WorkerState {
                     Err(erro) => self.say(format!("Não foi possível apagar: {erro}"), false),
                 }
             }
-            UiCommand::OpeningPreset { file } => {
-                match arquivos::marcar_abertura(&pasta_dados(shared), file.as_deref()) {
+            UiCommand::OpeningPreset { secao, file } => {
+                let secao = secao.unwrap_or_else(|| arquivos::SECAO_GLOBAL.to_owned());
+                match arquivos::marcar_abertura(&pasta_dados(shared), &secao, file.as_deref()) {
                     Ok(()) => self.say(
                         match file {
                             Some(file) => format!("O programa vai abrir com o preset {file}"),
@@ -2372,15 +2411,19 @@ impl WorkerState {
                     set_windows_keep_awake(self.keep_awake);
                 }
             }
-            UiCommand::RecordMark { text } => {
+            UiCommand::RecordMark { text, numero, x, y } => {
                 let tick = self.world.tick;
-                match self.gravacao.as_mut() {
-                    Some(gravacao) => {
+                match (self.gravacao.as_mut(), numero, x, y) {
+                    (Some(gravacao), Some(numero), Some(x), Some(y)) => {
+                        gravacao.marca_local(tick, numero, x, y);
+                        self.say(format!("Flag {numero} posta em ({x:.0}, {y:.0})"), true);
+                    }
+                    (Some(gravacao), _, _, _) => {
                         gravacao.marca(tick, &text);
                         let numero = gravacao.marcas_feitas;
-                        self.say(format!("Marca {numero} no tick {tick}"), true);
+                        self.say(format!("Flag {numero} no tick {tick}: clique no mapa para dar o lugar (Esc cancela)"), true);
                     }
-                    None => self.say("Nada está sendo gravado", false),
+                    (None, _, _, _) => self.say("Nada está sendo gravado", false),
                 }
             }
             UiCommand::UiInput { events } => {
@@ -2605,6 +2648,9 @@ impl WorkerState {
             frame.food_style.push(phyto_style(particle, stock_limit));
             frame.food_colony.push(particle.colony);
             frame.food_membrane.push(if particle.node { particle.membrane } else { -1.0 });
+            if particle.node && particle.is_burning() {
+                frame.food_burning.push(index as u32);
+            }
             for link in particle.linked_ids() {
                 if *link > particle.id {
                     if let Some(other) = index_of(*link) {

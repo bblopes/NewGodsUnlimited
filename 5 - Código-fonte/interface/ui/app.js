@@ -60,7 +60,7 @@ let CATALOG = { version: 0, bank_path: '', bank_error: null, options: [
 // Topologia da rede: vem do motor (INFO.topology); estes são os valores da V5.0.0.
 let TOPO = { external: 28, internal_start: 28, timer_start: 44, motor_start: 47, slot_count: 59, age_slot: 26 };
 const neuralOption = key => CATALOG.options.find(o => o.key === key) || CATALOG.options[0];
-const ENV_LABELS = { move_on: 'Peso da energia', move_ref: 'Energia que dobra o peso', move_speed: 'Peso · impacto na velocidade', move_cost: 'Peso · impacto no custo do nado', min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', membrane_knee: 'Joelho da membrana', membrane_decay: 'Desgaste da membrana', membrane_regen: 'Regeneração do trecho', membrane_tension: 'Tensão da membrana', burn_intensity: 'Queimar · intensidade', dc_idle: 'Cobrança sem alvo', dc_phago: 'Fagocitar · custo', dc_fatigue: 'Fadiga', dc_threshold: 'Limiar de ação', dc_division: 'Perda na divisão', dc_donation: 'Doar · canal aberto', dc_signal: 'Sinais químicos · custo', dc_sensor: 'Sensores · custo de órgão', burn_cost: 'Queimar · custo', membrane_adhesion: 'Adesão da membrana', biomass_yield: 'Biomassa · rendimento', biomass_gravity: 'Biomassa · gravidade', biomass_range: 'Biomassa · alcance', biomass_bite: 'Biomassa · mordida', biomass_smell: 'Biomassa · cheiro', red_chance: 'Fito vermelho · chance', red_consumption: 'Fito vermelho · consumo', membrane_min_colony: 'Membrana · colônia mínima', membrane_block: 'Membrana · grossura que bloqueia', membrane_max: 'Membrana · grossura máxima', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir', pressure_on: 'Protocolo de pressão', pressure_survive: 'Fitos que sobrevivem (protocolo)', stab_window: 'Janela de estabilidade', stab_windows: 'Janelas seguidas', stab_tolerance: 'Variação máxima', stab_min_cells: 'População mínima', stab_quiet: 'Sem mudança manual', pressure_brake: 'Freio de extinção' };
+const ENV_LABELS = { move_on: 'Peso da energia', move_ref: 'Energia que dobra o peso', move_speed: 'Peso · impacto na velocidade', move_cost: 'Peso · impacto no custo do nado', min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', membrane_knee: 'Joelho da membrana', membrane_decay: 'Desgaste da membrana', membrane_regen: 'Regeneração do trecho', membrane_tension: 'Tensão da membrana', burn_intensity: 'Queimar · intensidade', dc_idle: 'Cobrança sem alvo', dc_phago: 'Fagocitar · custo', dc_fatigue: 'Fadiga', dc_threshold: 'Limiar de ação', dc_division: 'Perda na divisão', dc_donation: 'Doar · canal aberto', dc_signal: 'Sinais químicos · custo', dc_sensor: 'Sensores · custo de órgão', burn_cost: 'Queimar · custo', membrane_adhesion: 'Adesão da membrana', biomass_yield: 'Biomassa · rendimento', biomass_gravity: 'Biomassa · gravidade', biomass_range: 'Biomassa · alcance', biomass_bite: 'Biomassa · mordida', biomass_smell: 'Biomassa · cheiro', red_chance: 'Fito vermelho · chance', red_consumption: 'Fito vermelho · consumo', phyto_metab: 'Fito · metabolismo', biomass_decay: 'Biomassa solta · degradação', membrane_min_colony: 'Membrana · colônia mínima', membrane_block: 'Membrana · grossura que bloqueia', membrane_max: 'Membrana · grossura máxima', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir', pressure_on: 'Protocolo de pressão', pressure_survive: 'Fitos que sobrevivem (protocolo)', stab_window: 'Janela de estabilidade', stab_windows: 'Janelas seguidas', stab_tolerance: 'Variação máxima', stab_min_cells: 'População mínima', stab_quiet: 'Sem mudança manual', pressure_brake: 'Freio de extinção' };
 const SLOT_NAMES = ['V<', 'V>', 'V^', 'Vv', 'Cx', 'Cy', 'En', '+1', 'Ct', 'PG', 'PGx', 'PGy', 'P1', 'P1x', 'P1y', 'P2', 'P2x', 'P2y', 'P3', 'P3x', 'P3y', 'Fx', 'Fy', 'PF', 'PFx', 'PFy', 'Id', 'Mb',
   'I0', 'I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7', 'I8', 'I9', 'I10', 'I11', 'I12', 'I13', 'I14', 'I15', 'T1', 'T2', 'T3',
   '←', '→', '↑', '↓', 'Rep', 'Fag', 'EG', 'E1', 'E2', 'E3', 'Doar', 'Qm'];
@@ -93,7 +93,7 @@ const getF = path => { if (!path.includes('.')) return S[path]; const [g, k] = p
 const setF = (path, v) => { const [g, k] = path.split('.'); S[g][k] = v; };
 const isDirty = path => { const [g, k] = path.split('.'); if (g === 'env') return S.env[k] !== S.envApplied[k]; if (g === 'init') return S.init[k] !== S.initApplied[k]; return false; };
 const envPending = () => Object.keys(S.env).filter(k => S.env[k] !== S.envApplied[k]);
-const BIO_KEYS = ['move_on', 'move_ref', 'move_speed', 'move_cost', 'min_repro', 'limit', 'mental', 'emission', 'lifetime', 'phyto_gen', 'phyto_limit', 'phyto_flip', 'membrane_knee', 'membrane_decay', 'membrane_regen', 'membrane_tension', 'burn_intensity', 'burn_cost', 'membrane_adhesion', 'dc_idle', 'dc_phago', 'dc_fatigue', 'dc_division', 'dc_donation', 'dc_signal', 'dc_sensor', 'membrane_min_colony', 'membrane_block', 'membrane_max', 'biomass_yield', 'biomass_gravity', 'biomass_range', 'biomass_bite', 'biomass_smell', 'red_chance', 'red_consumption'];
+const BIO_KEYS = ['move_on', 'move_ref', 'move_speed', 'move_cost', 'min_repro', 'limit', 'mental', 'emission', 'lifetime', 'phyto_gen', 'phyto_limit', 'phyto_flip', 'membrane_knee', 'membrane_decay', 'membrane_regen', 'membrane_tension', 'burn_intensity', 'burn_cost', 'membrane_adhesion', 'dc_idle', 'dc_phago', 'dc_fatigue', 'dc_division', 'dc_donation', 'dc_signal', 'dc_sensor', 'membrane_min_colony', 'membrane_block', 'membrane_max', 'biomass_yield', 'biomass_gravity', 'biomass_range', 'biomass_bite', 'biomass_smell', 'red_chance', 'red_consumption', 'phyto_metab', 'biomass_decay'];
 const bioPending = () => envPending().filter(k => BIO_KEYS.includes(k));
 const physPending = () => envPending().filter(k => !BIO_KEYS.includes(k));
 const initPending = () => Object.keys(S.init).filter(k => S.init[k] !== S.initApplied[k]);
@@ -114,15 +114,28 @@ function presetBar(sec) {
   const list = STORE.data?.presets?.[sec] || [];
   S.presetSel = S.presetSel || {}; S.presetName = S.presetName || {};
   const sel = S.presetSel[sec] && list.some(p => p.file === S.presetSel[sec]) ? S.presetSel[sec] : (list[0]?.file || '');
-  const opening = sec === 'simulacao' ? STORE.data?.opening_preset : null;
+  const opening = sec === 'simulacao' ? STORE.data?.opening_preset : (STORE.data?.openings || {})[sec] || null;
+  const base = (S.presetBase || {})[sec];
+  const badge = `<span data-preset-dirty="${sec}" class="mono" style="font-size:11px;align-self:center;color:var(--wa)">${base && base.snap !== presetSnap(sec) ? 'Alterado' : ''}</span>`;
   return `<div class="row" style="gap:6px;margin:2px 0 8px;flex-wrap:wrap">
     <select class="txt" data-g="presetSel" data-sec="${sec}" style="flex:1;min-width:110px;height:28px">${list.length ? list.map(p => `<option value="${esc(p.file)}" ${sel === p.file ? 'selected' : ''}>${esc(p.name)}${opening === p.file ? ' · abre com este' : ''}</option>`).join('') : '<option value="">nenhum preset salvo</option>'}</select>
     <button class="btn sm" data-act="presetLoad" data-v="${sec}" ${list.length ? '' : 'disabled'} title="Carrega e aplica">Carregar</button>
     <button class="btn sm ghost" data-act="presetDelete" data-v="${sec}" ${list.length ? '' : 'disabled'} title="Apagar o preset selecionado">${S.delArm === 'preset:' + sec ? 'Confirmar' : ic('x')}</button>
     <input class="txt" data-g="presetName" data-sec="${sec}" placeholder="nome do preset" value="${esc(S.presetName[sec] || '')}" style="flex:1;min-width:100px;height:28px">
     <button class="btn sm" data-act="presetSave" data-v="${sec}">${ic('save')}Salvar</button>
-    ${sec === 'simulacao' ? `<button class="btn sm ${opening ? 'pri' : ''}" data-act="presetOpening" ${list.length ? '' : 'disabled'} title="O programa abre com o preset selecionado">${opening ? 'Abrir com este (marcado)' : 'Abrir com este'}</button>${opening ? `<button class="btn sm ghost" data-act="presetOpeningClear">Voltar ao padrão</button>` : ''}` : ''}
+    <button class="btn sm ${opening ? 'pri' : ''}" data-act="presetOpening" data-v="${sec}" ${list.length ? '' : 'disabled'} title="${sec === 'simulacao' ? 'O programa abre com o preset selecionado' : 'Esta seção abre com o preset selecionado (vence o padrão global)'}">📌 ${opening ? 'Padrão de abertura (marcado)' : 'Padrão de abertura'}</button>${opening ? `<button class="btn sm ghost" data-act="presetOpeningClear" data-v="${sec}" title="Voltar ao padrão do programa">Desmarcar</button>` : ''}
+    ${badge}
   </div>`;
+}
+// V9.4.0: retrato dos valores da seção, para o indicador "Alterado".
+function presetSnap(sec) {
+  const pick = PRESET_SECTIONS[sec];
+  const env = S.env || {};
+  const keys = Object.keys(env).filter(k => sec === 'simulacao' || (pick && pick(k))).sort();
+  return JSON.stringify(keys.map(k => [k, env[k]])) + (sec === 'simulacao' ? JSON.stringify(S.init || {}) : '');
+}
+function updatePresetBadges() {
+  document.querySelectorAll('[data-preset-dirty]').forEach(el => { const sec = el.dataset.presetDirty, base = (S.presetBase || {})[sec]; el.textContent = base && base.snap !== presetSnap(sec) ? 'Alterado' : ''; });
 }
 function section(key, title, body, meta = '', defOpen = true) {
   const open = S.sections[key] ?? defOpen;
@@ -376,7 +389,8 @@ function tabBiologia() {
       ${slider('env.membrane_min_colony', 'Membrana · colônia mínima', 1, 60, 1, 'fitos', '<span>colônia menor que isto não forma membrana (nem aparece)</span>')}
       ${slider('env.membrane_block', 'Membrana · grossura que bloqueia', 0, 100, 0.5, 'pontos', '<span>abaixo disto a membrana não segura células nem protege a comida; queimar até aqui abre passagem</span>', 1, 1)}
       ${slider('env.membrane_max', 'Membrana · grossura máxima', 5, 500, 1, 'pontos', '<span>teto da grossura de qualquer colônia</span>')}
-      ${slider('env.red_chance', 'Fito vermelho · chance', 0, 20, 0.1, '%', '<span>chance de um fito nascer vermelho numa colônia com membrana (2% = 1 em 50). Ele não faz fotossíntese nem se divide: digere a biomassa presa da colônia, fica com 10% e repassa 90% aos fitos ligados a ele</span>', 100, 1)}
+      ${slider('env.phyto_metab', 'Fito · metabolismo', 0, 0.2, 0.005, 'energia/tick', '<span>todo fito (vermelho também) gasta isto do estoque por tick. Estoque abaixo de zero = morte por fome, sem biomassa (100 ticks de carência ao nascer)</span>', 1, 3)}
+      ${slider('env.red_chance', 'Fito vermelho · chance', 0, 20, 0.1, '%', '<span>chance de um fito nascer vermelho numa colônia com membrana (2% = 1 em 50). Ele não faz fotossíntese nem se divide: digere a biomassa presa da colônia, fica com 10% e repassa 90% a toda a colônia</span>', 100, 1)}
       ${slider('env.red_consumption', 'Fito vermelho · consumo', 0, 5, 0.01, 'energia/tick', '<span>biomassa presa que cada vermelho digere por tick (padrão 0,31: ele repassa metade do que um fito gera em luz plena). Sem biomassa, ele definha e morre</span>', 1, 2)}
       ${slider('env.membrane_knee', 'Joelho da membrana', 10, 2000, 10, 'pontos', '<span>depois dele, engrossar rende cada vez menos</span>')}
       ${slider('env.membrane_decay', 'Desgaste da membrana', 0, 1, 0.01, '%/tick', '<span>sustentação: a reserva perde isso por tick</span>', 100, 2)}
@@ -388,6 +402,7 @@ function tabBiologia() {
     ${section('b-bio', 'Biomassa', `
       ${presetBar('biomassa')}
       <div class="readouts">${ro('Bolotas', fmt(F?.biomass ? F.biomass.length / 3 : 0), '', 'bioCount')}</div>
+      ${slider('env.biomass_decay', 'Biomassa solta · degradação', 0, 0.1, 0.001, '%/tick', '<span>parte da energia da biomassa solta que some por tick (0,01% = 1/10.000). A reserva presa numa colônia com membrana não degrada</span>', 100, 3)}
       ${slider('env.biomass_yield', 'Rendimento na morte', 0, 100, 1, '%', '<span>parte da energia de quem morre de velhice (fito ou célula) que vira biomassa; fome não deixa nada</span>', 100, 0)}
       ${slider('env.biomass_gravity', 'Gravidade', 0, 100, 1, '', '<span>atração entre as partículas (0 = desligada); quem encosta se funde</span>')}
       ${slider('env.biomass_range', 'Alcance da gravidade', 20, 300, 5, 'unid.', '<span>cresce um pouco com o tamanho da bolota, até 300</span>')}
@@ -477,7 +492,8 @@ function presetList(kind) {
 const STORE = { data: null };
 async function refreshStorage() {
   try { STORE.data = await invoke('storage'); } catch { return; }
-  if (S.tab === 'mapa' || S.tab === 'sessao' || S.tab === 'ambiente') renderPanel();
+  // V9.4.0: Biologia e Pressão também têm presets (antes não redesenhavam).
+  if (['mapa', 'sessao', 'ambiente', 'biologia', 'pressao'].includes(S.tab)) renderPanel();
   if (S.drawer === 'runs') renderLayer();
 }
 function runsBlock() {
@@ -743,6 +759,7 @@ function drawMembranes(cw, ch, d) {
   if (memCv.width !== pw || memCv.height !== ph) { memCv.width = pw; memCv.height = ph; }
   const m = memCv.getContext('2d'); m.setTransform(1, 0, 0, 1, 0, 0); m.clearRect(0, 0, pw, ph); m.setTransform(d, 0, 0, d, 0, 0);
   const groups = new Map(), col = F.food_colony, th = F.food_membrane || [];
+  const burning = new Set(F.food_burning || []);
   for (let i = 0; i < col.length; i++) { let g = groups.get(col[i]); if (!g) groups.set(col[i], g = []); g.push(i); }
   const rIn = 27 * view.s, light = document.documentElement.dataset.theme === 'light';
   const edge = light ? 'rgba(90,170,40,.9)' : 'rgba(184,239,122,.9)', inner = light ? 'rgba(120,190,90,.14)' : 'rgba(120,200,110,.12)';
@@ -753,12 +770,23 @@ function drawMembranes(cw, ch, d) {
     for (const i of idx) { const [x, y] = toScreen(F.food[i * 2], F.food[i * 2 + 1]); sx.push(x); sy.push(y); if (x > -60 && y > -60 && x < cw + 60 && y < ch + 60) visible = true; }
     if (!visible) continue;
     m.globalCompositeOperation = 'source-over'; m.fillStyle = edge; m.beginPath();
-    idx.forEach((i, k) => { const t = th[i]; const w = (t > 0.5 ? 0.6 + t / 5 : 0) * view.s; m.moveTo(sx[k] + rIn + w, sy[k]); m.arc(sx[k], sy[k], rIn + w, 0, 6.2832); });
+    // V9.4.0: o trecho queimado afina (metade da grossura) e fica amarelo.
+    idx.forEach((i, k) => { const t = th[i]; const w = (t > 0.5 ? 0.6 + t / 5 : 0) * view.s * (burning.has(i) ? 0.5 : 1); m.moveTo(sx[k] + rIn + w, sy[k]); m.arc(sx[k], sy[k], rIn + w, 0, 6.2832); });
     m.fill();
     m.globalCompositeOperation = 'destination-out'; m.beginPath();
     idx.forEach((i, k) => { m.moveTo(sx[k] + rIn, sy[k]); m.arc(sx[k], sy[k], rIn, 0, 6.2832); });
     m.fill();
-    m.globalCompositeOperation = 'source-over'; m.fillStyle = inner; m.fill();
+    if (burning.size) {
+      const hot = idx.map((i, k) => [i, k]).filter(([i]) => burning.has(i));
+      if (hot.length) {
+        m.globalCompositeOperation = 'source-atop'; m.fillStyle = 'rgba(240,200,60,.95)'; m.beginPath();
+        hot.forEach(([i, k]) => { const r = rIn + (0.6 + th[i] / 5) * view.s + 2; m.moveTo(sx[k] + r, sy[k]); m.arc(sx[k], sy[k], r, 0, 6.2832); });
+        m.fill();
+      }
+    }
+    m.globalCompositeOperation = 'source-over'; m.fillStyle = inner; m.beginPath();
+    idx.forEach((i, k) => { m.moveTo(sx[k] + rIn, sy[k]); m.arc(sx[k], sy[k], rIn, 0, 6.2832); });
+    m.fill();
   }
   ctx.drawImage(memCv, 0, 0, cw, ch);
 }
@@ -1106,13 +1134,14 @@ const ACT = {
     const pick = PRESET_SECTIONS[sec];
     const valores = sec === 'simulacao' ? { ...S.env } : Object.fromEntries(Object.entries(S.env).filter(([k]) => pick(k)));
     send({ type: 'env_preset_save', secao: sec, name, valores, init: sec === 'simulacao' ? { ...S.init } : null });
+    S.presetBase = S.presetBase || {}; S.presetBase[sec] = { snap: presetSnap(sec) };
     setTimeout(refreshStorage, 500);
   },
   presetPicked(sec) { const list = STORE.data?.presets?.[sec] || []; const want = (S.presetSel || {})[sec]; return list.some(p => p.file === want) ? want : list[0]?.file; },
-  presetLoad(sec) { const file = ACT.presetPicked(sec); if (file) send({ type: 'env_preset_load', secao: sec, file }); },
+  presetLoad(sec) { const file = ACT.presetPicked(sec); if (file) { S.presetPending = S.presetPending || {}; S.presetPending[sec] = file; send({ type: 'env_preset_load', secao: sec, file }); } },
   presetDelete(sec) { const file = ACT.presetPicked(sec); if (!file) return; if (S.delArm !== 'preset:' + sec) { S.delArm = 'preset:' + sec; renderPanel(); return; } S.delArm = null; send({ type: 'env_preset_delete', secao: sec, file }); setTimeout(refreshStorage, 500); },
-  presetOpening() { const file = ACT.presetPicked('simulacao'); if (file) { send({ type: 'opening_preset', file }); setTimeout(refreshStorage, 500); } },
-  presetOpeningClear() { send({ type: 'opening_preset', file: null }); setTimeout(refreshStorage, 500); },
+  presetOpening(sec) { sec = sec || 'simulacao'; const file = ACT.presetPicked(sec); if (file) { send({ type: 'opening_preset', secao: sec, file }); setTimeout(refreshStorage, 500); } },
+  presetOpeningClear(sec) { send({ type: 'opening_preset', secao: sec || 'simulacao', file: null }); setTimeout(refreshStorage, 500); },
   mode(v) { S.mode = v; S.speedMenu = false; S.demoFull = false; S.pressFull = false; renderAll(); },
   tab(v) { if (S.tab === v && !S.collapsed) S.collapsed = true; else { S.tab = v; S.collapsed = false; } S.mapTool = 'none'; renderRail(); renderPanel(); renderStage(); },
   collapse() { S.collapsed = !S.collapsed; renderRail(); if (!S.collapsed) renderPanel(); },
@@ -1121,7 +1150,8 @@ const ACT = {
   recMenu() { S.recMenu = !S.recMenu; renderTop(); },
   recStart(v) { S.recMenu = false; REC_IN.buf = []; send({ type: 'record_start', mode: v }); renderTop(); },
   recStop() { send({ type: 'record_stop' }); },
-  recMark() { if (F?.rec_mode) send({ type: 'record_mark', text: '' }); },
+  // V9.4.0: a flag marca o momento; o próximo clique no mapa dá o lugar (Esc cancela).
+  recMark() { if (!F?.rec_mode) return; const n = (F.rec_marks || 0) + 1; send({ type: 'record_mark', text: '' }); S.flagPlacing = n; renderStage(); },
   speed(v) { S.speedMenu = false; send({ type: 'speed', value: +v }); say('Velocidade ' + SPEEDS[+v]); renderTop(); },
   apply() {
     const ch = envPending(); if (!ch.length) return;
@@ -1225,6 +1255,7 @@ document.addEventListener('input', e => {
     setF(path, v);
     document.querySelectorAll(`[data-f="${path}"]`).forEach(o => { if (o !== t) { if (o.type === 'checkbox') o.checked = t.checked; else o.value = t.value; } });
     document.querySelectorAll(`[data-row="${path}"]`).forEach(r => r.classList.toggle('dirty', isDirty(path)));
+    updatePresetBadges();
     if (path === 'env.lifetime') { const el = document.querySelector('[data-live="lifeSun"]'); if (el) el.textContent = fmt(Math.round(v * 1.5)) + ' ticks'; }
     renderTop(); renderRail(); renderStatus();
     const pb = document.querySelector('[data-pending="bio"]'); if (pb) pb.innerHTML = pendingPill(bioPending());
@@ -1254,6 +1285,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (S.drawer || S.modal) { S.drawer = null; S.modal = null; renderLayer(); return; }
     if (F?.headless) { ACT.headlessOff(); return; }
+    if (S.flagPlacing) { say(`Flag ${S.flagPlacing} fica só com o momento (sem lugar)`, true); S.flagPlacing = null; renderStage(); return; }
     if (S.insert) { ACT.insert(); return; }
     if (S.mapTool !== 'none') { ACT.tool('none'); return; }
     if (S.pressFull) { ACT.pressFull(); return; }
@@ -1358,6 +1390,17 @@ function draw() {
   // V6.0.3: membrana. Camada própria: borda (círculos maiores nos nós),
   // miolo recortado e preenchido translúcido, colônia por colônia.
   if (F.food_colony && F.food_colony.length && S.layers.membrane !== false) drawMembranes(cw, ch, d);
+  // V9.4.0: reserva presa da colônia, atrás dos fitos, semitransparente.
+  if (F.biomass && F.biomass.length && S.layers.biomass !== false) {
+    const bio = F.biomass, trapped = F.biomass_trapped || [];
+    ctx.fillStyle = 'rgba(122,78,40,.45)';
+    for (let k = 0, n = 0; k < bio.length; k += 3, n++) {
+      if (!trapped[n]) continue;
+      const [sx, sy] = toScreen(bio[k], bio[k + 1]); const r = Math.max(1.4, bio[k + 2] * view.s);
+      if (sx < -r - 4 || sy < -r - 4 || sx > cw + r + 4 || sy > ch + r + 4) continue;
+      ctx.beginPath(); ctx.arc(sx, sy, r, 0, 6.283); ctx.fill();
+    }
+  }
   // V6.0.2: ligações entre fitos da mesma colônia
   const links = F.food_links;
   if (links && links.length) {
@@ -1384,10 +1427,9 @@ function draw() {
     const trapped = F.biomass_trapped || [];
     for (let k = 0, n = 0; k < bio.length; k += 3, n++) {
       const [sx, sy] = toScreen(bio[k], bio[k + 1]); const r = Math.max(1.4, bio[k + 2] * view.s);
-      if (sx < -r - 4 || sy < -r - 4 || sx > cw + r + 4 || sy > ch + r + 4) continue;
-      ctx.fillStyle = trapped[n] ? 'rgba(122,78,40,.9)' : 'rgba(166,112,60,.85)';
+      if (trapped[n] || sx < -r - 4 || sy < -r - 4 || sx > cw + r + 4 || sy > ch + r + 4) continue;
+      ctx.fillStyle = 'rgba(166,112,60,.85)';
       ctx.beginPath(); ctx.arc(sx, sy, r, 0, 6.283); ctx.fill();
-      if (trapped[n] && r > 2.5) { ctx.strokeStyle = 'rgba(70,40,18,.9)'; ctx.lineWidth = 1; ctx.stroke(); }
     }
   }
   // células
@@ -1409,7 +1451,18 @@ function draw() {
   }
   // hover
   const tip = $('#tip');
-  if (mouse.inside && !S.insert && !(editingMap())) {
+  // V9.4.0: flags com lugar
+  for (const f of (S.flags || [])) {
+    const [fx, fy] = toScreen(f.x, f.y); if (fx < -30 || fy < -30 || fx > cw + 30 || fy > ch + 30) continue;
+    ctx.strokeStyle = '#e3b341'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx, fy - 22); ctx.stroke();
+    ctx.fillStyle = '#e3b341'; ctx.beginPath(); ctx.moveTo(fx, fy - 22); ctx.lineTo(fx + 16, fy - 17); ctx.lineTo(fx, fy - 12); ctx.fill();
+    ctx.fillStyle = '#111'; ctx.font = 'bold 9px sans-serif'; ctx.fillText(String(f.n), fx + 2, fy - 14);
+  }
+  if (S.flagPlacing && mouse.inside) {
+    $('#tip').style.display = 'block'; $('#tip').style.left = (mouse.x + 14) + 'px'; $('#tip').style.top = (mouse.y + 12) + 'px';
+    $('#tip').innerHTML = `<b>🚩 colocando a flag nº ${S.flagPlacing}</b><br><span class="muted">clique no mapa · Esc cancela</span>`;
+    cv.style.cursor = 'crosshair';
+  } else if (mouse.inside && !S.insert && !(editingMap())) {
     const [wx, wy] = toWorld(mouse.x, mouse.y); const h = cellAt(wx, wy);
     if (h >= 0) {
       const [sx, sy] = toScreen(F.xs[h], F.ys[h]), r = Math.max(2, F.radii[h] * view.s);
@@ -1493,6 +1546,11 @@ cv.addEventListener('mouseup', e => {
   const click = mouse.down && !mouse.moved; mouse.down = false;
   if (!click || e.button !== 0) return;
   const [wx, wy] = toWorld(mouse.x, mouse.y);
+  if (S.flagPlacing) {
+    const numero = S.flagPlacing; S.flagPlacing = null;
+    S.flags = S.flags || []; S.flags.push({ n: numero, x: wx, y: wy });
+    send({ type: 'record_mark', text: '', numero, x: wx, y: wy }); renderStage(); return;
+  }
   if (S.insert) {
     if (!S.insertOk) { say('Posição inválida: parede, borda ou célula no lugar', false); return; }
     send({ type: 'insert', x: wx, y: wy, neural: S.init.neural }); S.insert = false; renderPanel(); renderStage(); renderStatus(); return;
@@ -1521,7 +1579,7 @@ async function pollFrame() {
     if (F.bank_version !== lastBankVersion) { lastBankVersion = F.bank_version; refreshCatalog(); }
     if (F.env && F.env_version !== lastEnvVersion) {
       const first = lastEnvVersion === null; lastEnvVersion = F.env_version;
-      if (!first) { S.env = { ...F.env }; S.envApplied = { ...F.env }; if (F.init) { S.init = { ...F.init }; S.initApplied = { ...F.init }; } FLOW.key = ''; if (MAP) buildMap(MAP); renderAll(); }
+      if (!first) { S.env = { ...F.env }; S.envApplied = { ...F.env }; if (F.init) { S.init = { ...F.init }; S.initApplied = { ...F.init }; } FLOW.key = ''; if (MAP) buildMap(MAP); if (S.presetPending) { S.presetBase = S.presetBase || {}; for (const sec of Object.keys(S.presetPending)) S.presetBase[sec] = { snap: presetSnap(sec) }; S.presetPending = null; } renderAll(); }
     }
     if (F.map_version !== lastMapVersion) { lastMapVersion = F.map_version; MAP = await invoke('map_data'); buildMap(MAP); }
     if (F.paused !== lastPaused || F.speed !== lastSpeed || (F.rec_mode || '') !== lastRec) { lastPaused = F.paused; lastSpeed = F.speed; lastRec = F.rec_mode || ''; renderTop(); }

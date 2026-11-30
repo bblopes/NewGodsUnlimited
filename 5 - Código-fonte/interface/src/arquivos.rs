@@ -97,6 +97,8 @@ pub struct Armazenamento {
     pub presets: std::collections::BTreeMap<String, Vec<ArquivoListado>>,
     /// V9.1.0: preset global com que o programa abre (arquivo), se houver.
     pub opening_preset: Option<String>,
+    /// V9.4.0: "Padrão de abertura" de cada seção.
+    pub openings: std::collections::BTreeMap<String, String>,
 }
 
 /// V9.1.0: seções que têm presets de parâmetros.
@@ -153,25 +155,38 @@ pub fn apagar_preset_de_parametros(base: &Path, secao: &str, arquivo: &str) -> i
     fs::remove_file(caminho_seguro(&pasta_presets(base).join(secao), arquivo)?)
 }
 
-fn arquivo_de_abertura(base: &Path) -> PathBuf {
-    pasta_presets(base).join("abertura.txt")
+/// O global fica em `Presets/abertura.txt` (V9.1.0); cada seção, em
+/// `Presets/<seção>/abertura.txt` (V9.4.0).
+fn arquivo_de_abertura(base: &Path, secao: &str) -> PathBuf {
+    if secao == SECAO_GLOBAL {
+        pasta_presets(base).join("abertura.txt")
+    } else {
+        pasta_presets(base).join(secao).join("abertura.txt")
+    }
 }
 
-/// V9.1.0: preset global marcado como "abrir com este".
-pub fn preset_de_abertura(base: &Path) -> Option<String> {
-    let texto = fs::read_to_string(arquivo_de_abertura(base)).ok()?;
+/// Preset marcado como "Padrão de abertura" na seção (ou no global).
+pub fn preset_de_abertura_da_secao(base: &Path, secao: &str) -> Option<String> {
+    let texto = fs::read_to_string(arquivo_de_abertura(base, secao)).ok()?;
     let nome = texto.trim().to_owned();
     (!nome.is_empty()).then_some(nome)
 }
 
-pub fn marcar_abertura(base: &Path, arquivo: Option<&str>) -> io::Result<()> {
-    fs::create_dir_all(pasta_presets(base))?;
+/// V9.1.0: preset global marcado como "abrir com este".
+pub fn preset_de_abertura(base: &Path) -> Option<String> {
+    preset_de_abertura_da_secao(base, SECAO_GLOBAL)
+}
+
+pub fn marcar_abertura(base: &Path, secao: &str, arquivo: Option<&str>) -> io::Result<()> {
+    secao_valida(secao)?;
+    let pasta = if secao == SECAO_GLOBAL { pasta_presets(base) } else { pasta_presets(base).join(secao) };
+    fs::create_dir_all(&pasta)?;
     match arquivo {
         Some(arquivo) => {
-            caminho_seguro(&pasta_presets(base), arquivo)?;
-            fs::write(arquivo_de_abertura(base), arquivo)
+            caminho_seguro(&pasta, arquivo)?;
+            fs::write(arquivo_de_abertura(base, secao), arquivo)
         }
-        None => match fs::remove_file(arquivo_de_abertura(base)) {
+        None => match fs::remove_file(arquivo_de_abertura(base, secao)) {
             Err(erro) if erro.kind() != io::ErrorKind::NotFound => Err(erro),
             _ => Ok(()),
         },
@@ -233,6 +248,10 @@ pub fn listar(base: &Path) -> Armazenamento {
             })
             .collect(),
         opening_preset: preset_de_abertura(base),
+        openings: SECOES_DE_PRESET
+            .iter()
+            .filter_map(|secao| preset_de_abertura_da_secao(base, secao).map(|arquivo| ((*secao).to_owned(), arquivo)))
+            .collect(),
     }
 }
 
