@@ -33,7 +33,16 @@
   - Colônias sem membrana não seguram mais biomassa.
 
 ## Medição
-MEDICAO_PENDENTE
+CI do GitHub, mesma máquina e mesma execução, main (V8.1.1) × V9.0.0. Os 122 testes do motor passam, 12 deles novos (regra do cérebro, migração, fito vermelho, membrana, mutadores).
+
+| Caso | V8.1.1 (ticks/s) | V9.0.0 (ticks/s) | Ganho | Estado igual | Comportamento igual | População final V8 → V9 |
+|---|---:|---:|---:|---|---|---|
+| realista-100 | 9.517 | 5.945 | 0,62× | não | não | 0 → 1 |
+| estresse-300 | 1.306 | 975 | 0,74× | não | não | 28 → 137 |
+| sessao-100 | 691 | 822 | 1,19× | não | não | 0 → 0 (biomassa 2.059 → 607) |
+| sessao-200 | 651 | 804 | 1,23× | não | não | 0 → 0 (biomassa 2.141 → 561) |
+
+**Resultado honesto:** o hash mudou de propósito, porque a regra mudou. Como o comportamento mudou, a velocidade não é comparável caso a caso. No estresse, o cérebro mais barato (nó sem caminho não paga) fez **5× mais células sobreviverem** (28 → 137), e mais células custam mais por tick. Nas sessões, que são o cenário mais perto do seu uso, a V9 ficou **~1,2× mais rápida**: com a biomassa solta das colônias sem membrana, sobra **~70% menos biomassa** no mapa. O nascimento ficou um pouco mais caro (genoma de 1.649 bits e mutadores), o que pesa mais no cenário realista, que é pequeno e rápido.
 
 ## Como testar
 1. Abra a V9.0.0 e rode com o seu setup (colônia mínima 40).
