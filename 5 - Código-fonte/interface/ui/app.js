@@ -73,7 +73,7 @@ const S = {
   mode: 'sessao', tab: 'sessao', collapsed: false, speedMenu: false, recMenu: false, keepAwake: true,
   insert: false, insertOk: false, selected: null, follow: false,
   cellsView: 'ind', genView: 'resumo', linSel: null, linOpen: {}, linExt: false, linHl: null, circView: 'con', demoWin: '30k', demoFull: false, pressFull: false, pressWin: 'ult',
-  cellGroups: { resumo: true, corpo: false, sensores: false, rede: true, genoma: false }, showRecords: false,
+  cellGroups: { resumo: true, familia: true, corpo: false, sensores: false, rede: true, genoma: false }, showRecords: false,
   layers: { flow: false, cones: false, conflicts: false, sun: true, chem: false, chemSel: 'PF', biomass: true },
   sections: {}, mapTool: 'none', brush: 3,
   drawer: null, modal: null,
@@ -606,6 +606,7 @@ function tabCelulas() {
         ${ro('Filhos produzidos', fmt(d.children), '', 'cKids')}${ro('Conexões / nós ativos', `${d.connections} / ${d.active_nodes}`, '', 'cConn')}
         ${ro('Mais parecida', d.similar_id != null ? `#${d.similar_id} · ${fmt(d.similar * 100, 1)}%` : 'sem outra célula', 'wide', 'cSim')}
       </div>`)}
+    ${sec('familia', 'Família e herança', familyUI(d.family))}
     ${sec('corpo', 'Corpo', `<div class="readouts">${ro('Raio físico', fmt(d.radius, 1) + ' u', '', 'cRad')}${ro('Tamanho', fmt(r, 2) + ' R', '', 'cSize')}${ro('Velocidade máx.', fmt(8 / Math.sqrt(Math.max(r, 0.01)), 2) + ' u/tick', 'wide', 'cSpeed')}</div>`)}
     ${sec('sensores', 'Sensores', `<div class="readouts">${ro('Alcance visual', fmt(d.sensor_range) + ' u', '', 'cRange')}${ro('Custo do sensor', fmt(d.sensor_cost, 4) + '/tick', '', 'cCost')}${ro('Alcance químico', '500 u')}${ro('Idade máxima (alelo)', fmt(d.max_age) + ' ticks')}</div><button class="btn sm" data-act="layerOn" data-v="cones">${ic('eye')}Mostrar cones na arena</button>`)}
     ${sec('rede', `Rede neural ao vivo`, `<div class="hint">P1, P2 e P3 deste indivíduo: <b class="mono">${d.genome_map ? d.genome_map.channels.map((c, k) => `P${k + 1}=C${c}`).join(' · ') : '—'}</b></div><div id="nnBox">${neuralNet({ ...d, channels: d.genome_map?.channels })}</div><div class="legend"><span><i style="background:var(--ok)"></i>sinal positivo</span><span><i style="background:var(--dg)"></i>negativo</span><span><i style="background:var(--s4)"></i>nó fora de um caminho até motor (não funciona, não custa)</span><span><i style="background:none;border:1px dashed var(--mu2)"></i>sensor não lido (não calculado)</span><span><i style="background:none;border-top:1px dashed var(--mu2);border-radius:0;height:0;margin-top:5px"></i>ligação inerte (não chega a um motor)</span></div>`)}
@@ -722,6 +723,36 @@ function driftTxt(d) {
   if (d.kind === 'vida') return ['longevidade', `${fmt(d.from)} → ${fmt(d.to)} ticks`];
   return [`${d.kind} de ${SLOT_NAMES[d.a]}`, `${fmt(d.from, 2)} → ${fmt(d.to, 2)}`];
 }
+// V10.0.2: família (mãe, avó, filhos, nó) e o que mudou em relação à mãe.
+function familyUI(f) {
+  if (!f) return '<div class="hint">Sem dados de família.</div>';
+  const who = (id, alive) => id == null ? '—' : alive ? `<button class="btn sm mono" data-act="openRep" data-v="${id}">#${id}</button>` : `<span class="mono">#${id}</span> <small class="muted">morta</small>`;
+  const node = f.node_id != null ? `<button class="btn sm mono" data-act="linGo" data-v="${f.node_id}">#${esc(f.node_code)}</button> <small class="muted">${f.node_name_gained.length ? esc(f.node_name_gained.slice(0, 2).map(w => '+' + wireTxt(w)).join(' · ')) : (f.node_code.includes('.') ? '' : 'fundador')}</small>` : '—';
+  const kids = f.children_alive.length ? f.children_alive.map(id => `<button class="btn sm mono" data-act="openRep" data-v="${id}">#${id}</button>`).join(' ') : '<span class="muted">nenhum vivo</span>';
+  let her = '';
+  if (f.heritage) {
+    const h = f.heritage;
+    const kind = { w: ['peso', 'ac'], L: ['gene', ''], k: ['gene', ''], b: ['gene', ''], vida: ['vida', 'wa'], '+': ['ganhou', 'ok'], '-': ['perdeu', 'dg'] };
+    const item = d => {
+      const [k, c] = kind[d.kind] || ['?', ''];
+      let what, val = '';
+      if (d.kind === '+' || d.kind === '-') what = wireTxt([d.a, d.b, d.from]);
+      else { const t = driftTxt(d); what = t[0]; val = t[1]; }
+      return `<div class="row" style="gap:8px;font-size:12px"><span class="pill ${c}">${k}</span><span style="flex:1">${esc(what)}</span><span class="mono muted">${val}</span></div>`;
+    };
+    her = `<div class="hint">Herança</div>
+      <div class="ro"><small>Igual à mãe</small><b class="mono">${fmt(h.same * 100, 2)}% · ${h.flips}${h.capped ? '+' : ''} bits mudaram</b></div>
+      ${h.items.length ? h.items.map(item).join('') : '<div class="hint">Nenhuma mudança no que funciona: é uma cópia da mãe no comportamento.</div>'}
+      ${h.silent ? `<div class="hint">${h.silent} bit${h.silent > 1 ? 's' : ''} sem efeito visível (ligação desligada, nó inativo, mutadores, canais).</div>` : ''}`;
+  } else {
+    her = `<div class="hint">${f.parent_id == null ? 'Fundadora: não tem mãe na simulação.' : 'Nasceu antes de esta run ser aberta: a herança da mãe não foi registrada.'}</div>`;
+  }
+  return `<div class="readouts">${ro('Mãe', who(f.parent_id, f.parent_alive))}${ro('Avó', who(f.grandparent_id, f.grandparent_alive))}
+    ${ro('Nó da árvore', node, 'wide')}${ro('Linhagem', f.lineage ? `${f.lineage} · desde o tick ${fmt(f.lineage_opened_tick)}` : '—', 'wide')}
+    ${ro('Nasceu no tick', fmt(f.birth_tick))}${ro('Nó com', `${fmt(f.node_generations)} gerações`)}</div>
+    <div class="hint">Filhos vivos</div><div class="row" style="flex-wrap:wrap;gap:4px">${kids}</div>${her}`;
+}
+
 function lineagesUI(G) {
   const L = G.lineages || [];
   if (G.tick !== LIN_PREV.tick) { LIN_PREV.last = LIN_PREV.alive; LIN_PREV.alive = Object.fromEntries(L.map(n => [n.id, n.alive])); LIN_PREV.tick = G.tick; }
@@ -1398,6 +1429,7 @@ const ACT = {
   fit() { cam.zoom = 1; cam.cx = INFO.world_width / 2; cam.cy = INFO.world_height / 2; S.follow = false; renderStage(); },
   openRep(v) { selectCell(+v); S.cellsView = 'ind'; renderPanel(); },
   linSel(v) { S.linSel = +v; if (S.linHl != null) { S.linHl = +v; send({ type: 'lineage_highlight', node: +v }); } renderPanel(); },
+  linGo(v) { S.cellsView = 'gen'; S.genView = 'lin'; S.linSel = +v; renderPanel(); pollGenetics(true); },
   linChain(v) { S.linOpen[v] = !S.linOpen[v]; renderPanel(); },
   linExt() { S.linExt = !S.linExt; renderPanel(); },
   linHl() { S.linHl = S.linHl == null ? S.linSel : null; send({ type: 'lineage_highlight', node: S.linHl }); renderPanel(); },

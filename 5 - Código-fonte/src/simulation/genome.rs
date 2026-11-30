@@ -1165,6 +1165,18 @@ impl Genome {
         }
     }
 
+    /// V10.0.2: o mesmo genoma com estes bits trocados (reconstrói a mãe a
+    /// partir da filha e dos bits que mudaram no nascimento).
+    pub fn with_flipped_bits(&self, bits: &[u16]) -> Genome {
+        let mut genome = self.clone();
+        for &bit in bits {
+            if (bit as usize) < GENOME_BIT_COUNT {
+                genome.flip_bit(bit as usize);
+            }
+        }
+        genome
+    }
+
     fn bit(&self, bit_index: usize) -> bool {
         let byte_index = bit_index / 8;
         let mask = 1 << (7 - bit_index % 8);

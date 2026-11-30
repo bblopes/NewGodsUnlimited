@@ -893,6 +893,37 @@ pub struct CellDetail {
     pub wires: Vec<[f32; 4]>,
     pub genome: String,
     pub genome_map: GenomeMap,
+    /// V10.0.2: família e herança.
+    pub family: Family,
+}
+
+#[derive(Clone, Default, Serialize)]
+pub struct Family {
+    pub parent_id: Option<u64>,
+    pub parent_alive: bool,
+    pub grandparent_id: Option<u64>,
+    pub grandparent_alive: bool,
+    pub birth_tick: u64,
+    pub node_id: Option<u32>,
+    pub node_code: String,
+    pub node_name_gained: Vec<[i32; 3]>,
+    pub node_generations: u32,
+    pub lineage: u32,
+    pub lineage_opened_tick: u64,
+    pub children_alive: Vec<u64>,
+    /// None: fundadora, ou nasceu antes de abrir a run (sem registro).
+    pub heritage: Option<Heritage>,
+}
+
+#[derive(Clone, Default, Serialize)]
+pub struct Heritage {
+    pub flips: usize,
+    pub capped: bool,
+    pub same: f32,
+    /// O que mudou de fato: "+"/"-" ligação ganha/perdida (a, b, sinal em
+    /// `from`), "w" peso, "L"/"k"/"b" gene do neurônio, "vida" longevidade.
+    pub items: Vec<DriftInfo>,
+    pub silent: usize,
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -3143,6 +3174,127 @@ fn cell_detail(world: &World, id: u64) -> Option<CellDetail> {
         wires,
         genome: organism.genome.binary_string(),
         genome_map: genome_map(&organism.genome, Some(organism.maximum_age_ticks())),
+        family: family_of(world, organism),
+    })
+}
+
+/// V10.0.2: mãe, avó, filhos vivos, nó da árvore e o que mudou em relação à mãe.
+fn family_of(world: &World, organism: &new_gods_unlimited::simulation::world::Organism) -> Family {
+    let alive = |id: u64| id != 0 && world.organisms.iter().any(|other| other.id == id);
+    let node = world.genealogy.nodes.get(&organism.lineage_node);
+    let root = node.and_then(|node| {
+        world
+            .genealogy
+            .nodes
+            .values()
+            .find(|candidate| candidate.lineage == node.lineage && candidate.sequence == 0)
+    });
+    let parent_wiring = node
+        .and_then(|node| node.parent)
+        .and_then(|parent| world.genealogy.nodes.get(&parent))
+        .map(|parent| parent.wiring.clone())
+        .unwrap_or_default();
+    let mut children_alive: Vec<u64> = world
+        .organisms
+        .iter()
+        .filter(|other| other.parent_id == organism.id)
+        .map(|other| other.id)
+        .collect();
+    children_alive.sort_unstable();
+    let heritage = organism.birth_recorded
+        .then(|| heritage_of(organism))
+        .flatten();
+    Family {
+        parent_id: (organism.parent_id != 0).then_some(organism.parent_id),
+        parent_alive: alive(organism.parent_id),
+        grandparent_id: (organism.grandparent_id != 0).then_some(organism.grandparent_id),
+        grandparent_alive: alive(organism.grandparent_id),
+        birth_tick: organism.birth_tick,
+        node_id: node.map(|node| node.id),
+        node_code: node.map(|node| node.code()).unwrap_or_default(),
+        node_name_gained: node
+            .map(|node| {
+                node.wiring
+                    .iter()
+                    .filter(|wire| node.parent.is_some() && !parent_wiring.contains(wire))
+                    .map(|wire| [wire.0 as i32, wire.1 as i32, wire.2 as i32])
+                    .collect()
+            })
+            .unwrap_or_default(),
+        node_generations: node.map(|node| node.generations()).unwrap_or(0),
+        lineage: node.map(|node| node.lineage).unwrap_or(0),
+        lineage_opened_tick: root.map(|root| root.opened_tick).unwrap_or(0),
+        children_alive: children_alive.into_iter().take(12).collect(),
+        heritage,
+    }
+}
+
+/// Reconstrói a mãe (filha com os bits do nascimento trocados de volta) e
+/// compara o que funciona: ligações, pesos, genes dos neurônios, longevidade.
+fn heritage_of(organism: &new_gods_unlimited::simulation::world::Organism) -> Option<Heritage> {
+    use new_gods_unlimited::simulation::genealogy::wiring_of;
+    let child = &organism.genome;
+    let flips = organism.birth_flips.len();
+    let mother = child.with_flipped_bits(&organism.birth_flips);
+    let mut items: Vec<DriftInfo> = Vec::new();
+    let mother_connections = mother.decode_connections();
+    let child_connections = child.decode_connections();
+    let mother_wiring = wiring_of(&mother_connections);
+    let child_wiring = wiring_of(&child_connections);
+    for wire in &child_wiring {
+        if !mother_wiring.contains(wire) {
+            items.push(DriftInfo { kind: "+".into(), a: wire.0 as usize, b: wire.1 as usize, from: wire.2 as f32, to: 0.0 });
+        }
+    }
+    for wire in &mother_wiring {
+        if !child_wiring.contains(wire) {
+            items.push(DriftInfo { kind: "-".into(), a: wire.0 as usize, b: wire.1 as usize, from: wire.2 as f32, to: 0.0 });
+        }
+    }
+    let sum = |connections: &[new_gods_unlimited::simulation::brain::DecodedConnection]| {
+        let mut map: HashMap<(usize, usize), f32> = HashMap::new();
+        for connection in connections {
+            *map.entry((connection.source, connection.destination)).or_insert(0.0) += connection.weight;
+        }
+        map
+    };
+    let (before, after) = (sum(&mother_connections), sum(&child_connections));
+    let mut weights: Vec<_> = after
+        .iter()
+        .filter_map(|(key, to)| before.get(key).map(|from| (*key, *from, *to)))
+        .filter(|(_, from, to)| (to - from).abs() > 1e-4 && from.signum() == to.signum())
+        .collect();
+    weights.sort_by_key(|(key, _, _)| *key);
+    for ((a, b), from, to) in weights {
+        items.push(DriftInfo { kind: "w".into(), a, b, from, to });
+    }
+    let live = child.neural_node_activity();
+    let (mother_params, child_params) = (mother.neuron_params(), child.neuron_params());
+    for node in 0..NEURAL_NODE_COUNT {
+        if !live[node] {
+            continue;
+        }
+        let (m, c) = (mother_params[node], child_params[node]);
+        for (kind, from, to) in [("L", m.threshold, c.threshold), ("k", m.slope, c.slope), ("b", m.bias, c.bias)] {
+            if (to - from).abs() > 1e-4 {
+                items.push(DriftInfo { kind: kind.into(), a: INTERNAL_START + node, b: 0, from, to });
+            }
+        }
+    }
+    if mother.longevity_allele() != child.longevity_allele() {
+        let life = |genome: &Genome| {
+            new_gods_unlimited::simulation::world::LongevityGene::from_allele(genome.longevity_allele())
+                .maximum_age_ticks() as f32
+        };
+        items.push(DriftInfo { kind: "vida".into(), a: 0, b: 0, from: life(&mother), to: life(child) });
+    }
+    let silent = flips.saturating_sub(items.len());
+    Some(Heritage {
+        flips,
+        capped: flips >= 64,
+        same: 1.0 - flips as f32 / GENOME_BIT_COUNT as f32,
+        items,
+        silent,
     })
 }
 

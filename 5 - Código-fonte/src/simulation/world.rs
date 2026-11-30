@@ -1123,6 +1123,12 @@ pub struct Organism {
     pub parent_id: u64,
     pub lineage_node: u32,
     pub birth_tick: u64,
+    /// V10.0.2: avó (mãe da mãe) e bits que mudaram em relação à mãe no
+    /// nascimento (até 64). Não vão no save.
+    pub grandparent_id: u64,
+    pub birth_flips: Vec<u16>,
+    /// Nasceu nesta sessão (tem `birth_flips` de verdade).
+    pub birth_recorded: bool,
     /// V7.1.0: neste tick o motor já foi cobrado com alvo (transitório).
     burn_had_target: bool,
     phagocytosis_had_target: bool,
@@ -3090,6 +3096,9 @@ impl World {
                 parent_id: 0,
                 lineage_node: NO_NODE,
                 birth_tick: tick.saturating_sub(age_ticks),
+                grandparent_id: 0,
+                birth_flips: Vec::new(),
+                birth_recorded: false,
                 burn_had_target: false,
                 phagocytosis_had_target: false,
                 motors,
@@ -4085,7 +4094,7 @@ impl World {
         self.assign_genealogy_founders();
         let division_loss = self.decision_costs.division_loss;
         let mut lost_total = 0.0f64;
-        let parents: Vec<(Vec2, Genome, LongevityGene, u32, f32, bool, u64, u32)> = self
+        let parents: Vec<(Vec2, Genome, LongevityGene, u32, f32, bool, u64, u32, u64)> = self
             .organisms
             .iter_mut()
             .filter_map(|organism| {
@@ -4113,6 +4122,7 @@ impl World {
                     caused_by_energy_limit,
                     organism.id,
                     organism.lineage_node,
+                    organism.parent_id,
                 ))
             })
             .collect();
@@ -4130,6 +4140,7 @@ impl World {
             caused_by_energy_limit,
             parent_id,
             parent_node,
+            grandparent_id,
         ) in parents
         {
             if caused_by_energy_limit {
@@ -4159,6 +4170,9 @@ impl World {
             );
             // V10.0.0: genealogia (sem sorteio; não mexe na simulação).
             child.parent_id = parent_id;
+            child.grandparent_id = grandparent_id;
+            child.birth_flips = genome_flips(&parent_genome, &child.genome);
+            child.birth_recorded = true;
             if parent_node != NO_NODE {
                 child.lineage_node = self.genealogy.register_birth(
                     parent_node,
@@ -5457,6 +5471,9 @@ impl World {
             parent_id: 0,
             lineage_node: NO_NODE,
             birth_tick: self.tick,
+            grandparent_id: 0,
+            birth_flips: Vec::new(),
+            birth_recorded: false,
             burn_had_target: false,
             phagocytosis_had_target: false,
             motors: MotorOutput::default(),
@@ -5471,6 +5488,22 @@ impl World {
     fn next_random_unit(&mut self) -> f32 {
         next_random_unit_from(&mut self.random_state)
     }
+}
+
+/// V10.0.2: bits diferentes entre mãe e filha (até 64).
+fn genome_flips(mother: &Genome, child: &Genome) -> Vec<u16> {
+    let mut flips: Vec<u16> = Vec::new();
+    for (index, (left, right)) in mother.bytes().iter().zip(child.bytes().iter()).enumerate() {
+        let mut diff = left ^ right;
+        while diff != 0 && flips.len() < 64 {
+            // Bit 0 do genoma é o mais alto do byte (como em `Genome::bit`).
+            let low = diff.trailing_zeros() as usize;
+            flips.push((index * 8 + (7 - low)) as u16);
+            diff &= diff - 1;
+        }
+    }
+    flips.sort_unstable();
+    flips
 }
 
 fn grid_cell_with_size(position: Vec2, cell_size: f32) -> (i32, i32) {
@@ -6066,6 +6099,13 @@ mod tests {
         }
         let total: u32 = world.genealogy.nodes.values().map(|node| node.alive).sum();
         assert_eq!(total, 2);
+        // V10.0.2: a mãe se reconstrói a partir da filha e dos bits trocados.
+        let child = &world.organisms[1];
+        assert!(child.birth_recorded);
+        if child.birth_flips.len() < 64 {
+            let rebuilt = child.genome.with_flipped_bits(&child.birth_flips);
+            assert_eq!(rebuilt.bytes(), world.organisms[0].genome.bytes());
+        }
     }
 
     #[test]
