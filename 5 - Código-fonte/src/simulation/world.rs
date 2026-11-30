@@ -6604,11 +6604,16 @@ mod tests {
         assert!(world.food[0].shielded(world.membrane_block), "membrana de pé segura o trecho fino");
         world.apply_membrane_contacts();
         assert!(world.organisms[0].sensors.membrane_contact > 0.0);
-        // Queimar abre a passagem.
-        world.organisms[0].motors.burn = 1.0;
-        world.apply_membrane_contacts();
-        assert!(world.food.iter().any(|p| p.breached), "o trecho queimado abre");
-        assert!(world.food.iter().any(|p| !p.shielded(world.membrane_block)));
+        // Queimar abre a passagem (mesma cena, agora com o motor ligado).
+        let mut burning = cell_against_membrane(1.0);
+        burning.set_membrane_rules(1.0, 6.0, 5_000.0);
+        for particle in &mut burning.food {
+            particle.membrane = 2.0;
+            particle.colony_membrane = 30.0;
+        }
+        burning.apply_membrane_contacts();
+        assert!(burning.food.iter().any(|p| p.breached), "o trecho queimado abre");
+        assert!(burning.food.iter().any(|p| !p.shielded(burning.membrane_block)));
     }
 
     #[test]
