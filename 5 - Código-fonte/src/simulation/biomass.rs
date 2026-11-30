@@ -336,6 +336,10 @@ pub fn merge_touching(items: &mut Vec<Biomass>, grid: &mut BiomassGrid) -> usize
     let mut alive = vec![true; items.len()];
     let mut merges = 0;
     let mut absorbed: Vec<usize> = Vec::new();
+    // V9.2.0: raios calculados uma vez (cada raio custa uma raiz). Só a
+    // partícula que absorve muda de energia, e o raio dela é refeito logo
+    // depois: os valores são os mesmos de antes.
+    let mut radii: Vec<f32> = items.iter().map(|item| item.radius()).collect();
     for i in 0..items.len() {
         if !alive[i] {
             continue;
@@ -345,7 +349,7 @@ pub fn merge_touching(items: &mut Vec<Biomass>, grid: &mut BiomassGrid) -> usize
         // Cada par é visto pelo lado maior (empate: menor índice), que
         // procura só até 2× o próprio raio: uma bolota gigante não obriga
         // todo mundo a procurar longe.
-        let my_radius = me.radius();
+        let my_radius = radii[i];
         let reach = 2.0 * my_radius + MERGE_SLACK;
         grid.for_each_within(me.position, reach, |j| {
             if j == i || !alive[j] {
@@ -355,11 +359,11 @@ pub fn merge_touching(items: &mut Vec<Biomass>, grid: &mut BiomassGrid) -> usize
             if other.colony != me.colony {
                 return;
             }
-            let other_radius = other.radius();
+            let other_radius = radii[j];
             if other_radius > my_radius || (other_radius == my_radius && j < i) {
                 return;
             }
-            let touch = me.radius() + other.radius() + MERGE_SLACK;
+            let touch = my_radius + other_radius + MERGE_SLACK;
             if me.position.distance_squared(other.position) <= touch * touch {
                 absorbed.push(j);
             }
@@ -380,6 +384,7 @@ pub fn merge_touching(items: &mut Vec<Biomass>, grid: &mut BiomassGrid) -> usize
             items[i].position = weighted / energy;
         }
         items[i].energy = energy;
+        radii[i] = items[i].radius();
     }
     if merges > 0 {
         let mut keep = alive.into_iter();
