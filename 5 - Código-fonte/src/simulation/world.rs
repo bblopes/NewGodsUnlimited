@@ -6497,7 +6497,8 @@ mod tests {
 
         assert_eq!(world.food.len(), 1);
         assert_eq!(world.food[0].position, vec2(1_000.0, 1_000.0));
-        assert_eq!(world.food[0].age_ticks, 1);
+        // V9.4.0: no sol o relógio anda 1/2 por tick (vida 1 → 2 no sol).
+        assert_eq!(world.food[0].age_ticks, 0);
 
         world.tick(
             &FlowField::new(79).with_intensity(0.0),
@@ -6968,6 +6969,8 @@ mod tests {
         settings.decay = 0.01;
         settings.gravity = 0.0;
         world.set_biomass_settings(settings);
+        // Fora do tick lento: a colônia 7 (sem fitos) ainda não solta a reserva.
+        world.tick = 1;
         let flow = FlowField::new(17).with_intensity(0.0);
         world.move_biomass(&flow);
         let loose = world.biomass.iter().find(|item| item.colony == 0).unwrap();
