@@ -9,7 +9,9 @@ conferido contra o código. Agrupado por tema, na ordem de dependência sugerida
 - ✅ V9.1.0: A2 neurônio genético (viés, inclinação e limiar por nó; sai o limiar fixo), A3 longevidade dentro do genoma, presets por seção + global + abrir com este. Genoma de 302 bytes.
 - ✅ V9.2.0/V9.3.0: otimização medida; mutador zerado vira neutro; Baseline automutação.
 - ✅ V9.4.0: fito com relógio (sol desacelera a idade, vida máxima = vida-base) e metabolismo 0,02 (fome não deixa biomassa); colônia-geleia (interior só com ligados; nascimento por vaga ou na borda); reserva de biomassa visível por colônia; biomassa solta degrada 1/10.000 e é absorvida pela membrana; vermelho reparte para a colônia inteira; célula bate na borda de fora da membrana; queima amarela; presets com Alterado e Padrão de abertura por seção; flag com lugar.
-- Depois da V9.4.0: C1 painel da colônia; C2 idade da colônia; O2 PF a cada 4 ticks; O4 corrente pré-calculada; limite da reserva ("cap depois"); conferir na gravação nova se cortar o sol ainda derruba os fitos (na V9.3.0: metade some em 5–9 mil ticks, 80% em ~10,7 mil).
+- ✅ V9.5.0: C1 painel da colônia e C2 idade da colônia; paredes mais rígidas (células, fito com membrana, biomassa, borda do mundo).
+- **V10 (pedido de 30/11):** árvore genealógica, com família, linhagem e heranças. As gerações quase sem mudança viram um nó só ("N gerações nessa amarração").
+- Depois da V9.5.0: idade da colônia no save; O2 PF a cada 4 ticks; O4 corrente pré-calculada; limite da reserva ("cap depois"); conferir na gravação nova se cortar o sol ainda derruba os fitos (na V9.3.0: metade some em 5–9 mil ticks, 80% em ~10,7 mil).
 - Próximo: **Genome Disclose** (PDF de referência viva do genoma); medidas do neurônio na Demografia.
 - Backlog do segmento genoma: ao observar uma célula que morre, pular para a mais parecida (hoje a aba some); descendência pai → filho que faça sentido (estudo, liga com genealogia).
 - Fito vermelho: evoluir para simbiose (quem recebe, reserva); medir quanto ele prolonga a vida das colônias nos ciclos de sol.

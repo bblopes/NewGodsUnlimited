@@ -193,6 +193,47 @@ pub const MAX_PHYTOPLANKTON_GENERATION: f32 =
     PHYTOPLANKTON_RATE_TO_GENERATION * MAX_PHYTOPLANKTON_REPRODUCTION_PER_TICK;
 /// Estoque em que o fito se divide (o dobro da área).
 pub const DEFAULT_PHYTOPLANKTON_STOCK_LIMIT: f32 = 92.0;
+/// V9.5.0: uma linha da lista de colônias.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ColonySummary {
+    pub id: u32,
+    pub size: u32,
+    pub reds: u32,
+    pub membrane: bool,
+    pub born_tick: Option<u64>,
+    pub reserve: f32,
+    pub center: Vec2,
+}
+
+/// V9.5.0: painel da colônia.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ColonyReport {
+    pub id: u32,
+    pub born_tick: Option<u64>,
+    /// Colônia de onde ela se partiu (0 = nasceu de um fito solto ou antes da abertura).
+    pub parent: u32,
+    pub size: u32,
+    pub border: u32,
+    pub interior: u32,
+    pub reds: u32,
+    pub membrane: bool,
+    pub stock: f32,
+    pub stock_limit: f32,
+    pub membrane_mean: f32,
+    pub membrane_min: f32,
+    pub membrane_max: f32,
+    /// Energia guardada para a membrana (soma das partes de cada fito).
+    pub membrane_reserve: f32,
+    pub cohesion: f32,
+    pub burning: u32,
+    pub reserve: f32,
+    pub center: Vec2,
+    pub radius: f32,
+    pub cells_inside: u32,
+    /// Médias: estoque, membrana, coesão, longevidade.
+    pub genes: [f32; 4],
+}
+
 /// V9.4.0: o fito gasta 0,02 por tick do estoque (um fito cheio aguenta
 /// ~4.600 ticks sem entrada). Estoque abaixo de zero = morte por fome, sem
 /// biomassa. Recém-nascido e semeado têm 100 ticks de carência.
@@ -233,6 +274,8 @@ const MEMBRANE_REACH: f32 = PHYTOPLANKTON_SPACING * 0.5;
 /// V9.4.0: borda de fora da membrana, como a tela desenha: raio interno de
 /// 27 + 0,6 + grossura ÷ 5 a partir do centro do fito da borda. A célula
 /// colide com esse lado de fora.
+/// V9.5.0: folga entre a célula e a parede.
+pub const CELL_WALL_GAP: f32 = 2.0;
 pub const MEMBRANE_DRAW_INNER: f32 = 27.0;
 pub const MEMBRANE_DRAW_BASE: f32 = 0.6;
 pub const MEMBRANE_DRAW_SCALE: f32 = 0.2;
@@ -1472,6 +1515,10 @@ pub struct World {
     pub phytoplankton_metabolism: f32,
     /// V9.4.0: fitos mortos de fome desde a abertura (diagnóstico; não vai no checkpoint).
     pub phytoplankton_starved: u64,
+    /// V9.5.0: nascimento de cada colônia viva: (tick, colônia de onde ela se
+    /// partiu, ou 0). Não vai no checkpoint: num save carregado, a idade conta
+    /// da abertura.
+    colony_born: std::collections::HashMap<u32, (u64, u32)>,
     /// V6.0.2: próximos ids de fito e de colônia (0 = recalcular pelo maior
     /// id existente; não vão no checkpoint).
     next_phyto_id: u32,
@@ -1593,6 +1640,7 @@ impl World {
             phytoplankton_bit_flip: DEFAULT_PHYTOPLANKTON_BIT_FLIP,
             phytoplankton_metabolism: DEFAULT_PHYTOPLANKTON_METABOLISM,
             phytoplankton_starved: 0,
+            colony_born: std::collections::HashMap::new(),
             next_phyto_id: 0,
             next_colony_id: 0,
             colony_dirty: true,
@@ -1883,18 +1931,19 @@ impl World {
             let coupling = FOOD_FLOW_COUPLING / (1.0 + 0.5 * particle.fullness(stock_limit));
             particle.position += flow.sample_with_map(particle.position, Some(map)) * coupling + particle.push;
             particle.push = Vec2::ZERO;
-            particle.position.x = particle
-                .position
-                .x
-                .clamp(FOOD_RADIUS, WORLD_WIDTH - FOOD_RADIUS);
-            particle.position.y = particle
-                .position
-                .y
-                .clamp(FOOD_RADIUS, WORLD_HEIGHT - FOOD_RADIUS);
+            // V9.5.0: fito de colônia com membrana bate na parede (e na borda
+            // do mundo) com a borda de fora da membrana, não com o miolo.
+            let body = if particle.colony_membrane > 0.0 {
+                membrane_outer(if particle.node { particle.membrane } else { 0.0 })
+            } else {
+                FOOD_RADIUS
+            };
+            particle.position.x = particle.position.x.clamp(body, WORLD_WIDTH - body);
+            particle.position.y = particle.position.y.clamp(body, WORLD_HEIGHT - body);
             particle.position = map.constrain_to_walls_fast(
                 particle.position,
                 previous_position,
-                FOOD_RADIUS,
+                body,
                 clearance,
             );
             // A luz prolonga a vida, mas não suspende o envelhecimento: todo
@@ -1962,7 +2011,7 @@ impl World {
             organism.position = self.map.constrain_to_walls_fast(
                 organism.position,
                 previous_position,
-                radius,
+                radius + CELL_WALL_GAP,
                 self.pheromones.wall_clearance(),
             );
         }
@@ -1977,6 +2026,7 @@ impl World {
         observer.begin(TickPhase::Interactions);
         let phagocytosis_pairs = self.apply_phagocytosis();
         self.apply_anti_cramming(&phagocytosis_pairs.protected_pairs);
+        self.settle_organisms_against_walls();
         self.consume_phagocytosed(&phagocytosis_pairs.capture_candidates, reproduction_limit);
         self.apply_donations(reproduction_limit);
         observer.end(TickPhase::Interactions);
@@ -2999,6 +3049,7 @@ impl World {
             phytoplankton_bit_flip: DEFAULT_PHYTOPLANKTON_BIT_FLIP,
             phytoplankton_metabolism: DEFAULT_PHYTOPLANKTON_METABOLISM,
             phytoplankton_starved: 0,
+            colony_born: std::collections::HashMap::new(),
             next_phyto_id: 0,
             next_colony_id: 0,
             colony_dirty: true,
@@ -3112,6 +3163,112 @@ impl World {
             red_consumption: settings.red_consumption.clamp(0.0, 20.0),
             decay: settings.decay.clamp(0.0, 0.01),
         };
+    }
+
+    /// V9.5.0: esquece o nascimento das colônias que não existem mais (no
+    /// máximo uma vez a cada 1.000 ticks).
+    fn prune_colony_births(&mut self) {
+        if self.colony_born.len() < 4 * self.food.len().max(64) && self.tick % 1_000 != 0 {
+            return;
+        }
+        let alive: std::collections::HashSet<u32> = self.food.iter().map(|p| p.colony).collect();
+        self.colony_born.retain(|colony, _| alive.contains(colony));
+    }
+
+    /// V9.5.0: tick de nascimento da colônia e de qual colônia ela se partiu
+    /// (0 = nasceu de um fito solto). `None` se ela nasceu antes da abertura.
+    pub fn colony_birth(&self, colony: u32) -> Option<(u64, u32)> {
+        self.colony_born.get(&colony).copied()
+    }
+
+    /// V9.5.0: resumo de todas as colônias com pelo menos `min_size` fitos.
+    pub fn colony_summaries(&self, min_size: usize) -> Vec<ColonySummary> {
+        let mut by: std::collections::HashMap<u32, ColonySummary> = std::collections::HashMap::new();
+        for particle in &self.food {
+            let entry = by.entry(particle.colony).or_insert_with(|| ColonySummary {
+                id: particle.colony,
+                born_tick: self.colony_birth(particle.colony).map(|b| b.0),
+                ..ColonySummary::default()
+            });
+            entry.size += 1;
+            entry.reds += particle.red as u32;
+            entry.membrane |= particle.in_membrane_colony();
+            entry.center += particle.position;
+        }
+        for item in &self.biomass {
+            if let Some(entry) = (item.colony != 0).then(|| by.get_mut(&item.colony)).flatten() {
+                entry.reserve += item.energy;
+            }
+        }
+        let mut list: Vec<ColonySummary> = by
+            .into_values()
+            .filter(|c| c.size as usize >= min_size.max(1))
+            .map(|mut c| {
+                c.center /= c.size as f32;
+                c
+            })
+            .collect();
+        list.sort_unstable_by(|a, b| b.size.cmp(&a.size).then(a.id.cmp(&b.id)));
+        list
+    }
+
+    /// V9.5.0: relatório completo de uma colônia (painel da colônia).
+    pub fn colony_report(&self, colony: u32) -> Option<ColonyReport> {
+        let members: Vec<&Phytoplankton> = self.food.iter().filter(|p| p.colony == colony).collect();
+        if members.is_empty() {
+            return None;
+        }
+        let n = members.len() as f32;
+        let center = members.iter().fold(Vec2::ZERO, |sum, p| sum + p.position) / n;
+        let mut report = ColonyReport {
+            id: colony,
+            born_tick: self.colony_birth(colony).map(|b| b.0),
+            parent: self.colony_birth(colony).map(|b| b.1).unwrap_or(0),
+            size: members.len() as u32,
+            center,
+            stock_limit: self.phytoplankton_stock_limit,
+            membrane_min: f32::MAX,
+            ..ColonyReport::default()
+        };
+        let mut radius = 0.0f32;
+        let mut membrane_sum = 0.0f32;
+        let mut genes = [0.0f32; 4];
+        for p in &members {
+            radius = radius.max(p.position.distance(center));
+            report.stock += p.stock.max(0.0);
+            report.reds += p.red as u32;
+            report.membrane |= p.in_membrane_colony();
+            report.membrane_reserve += p.membrane_share;
+            report.cohesion += p.cohesion;
+            if p.node {
+                report.border += 1;
+                membrane_sum += p.membrane;
+                report.membrane_min = report.membrane_min.min(p.membrane);
+                report.membrane_max = report.membrane_max.max(p.membrane);
+                report.burning += p.is_burning() as u32;
+            }
+            for (k, gene) in genes.iter_mut().enumerate().take(3) {
+                *gene += p.gene(k as u32);
+            }
+            genes[3] += p.lifespan_factor();
+        }
+        report.interior = report.size - report.border;
+        report.radius = radius;
+        if report.border > 0 {
+            report.membrane_mean = membrane_sum / report.border as f32;
+        } else {
+            report.membrane_min = 0.0;
+        }
+        report.genes = genes.map(|g| g / n);
+        report.reserve = self.biomass.iter().filter(|b| b.colony == colony).map(|b| b.energy).sum();
+        // Células dentro: centro a menos de 85% do raio da colônia.
+        let inside = (radius * 0.85).max(0.0);
+        report.cells_inside = self
+            .organisms
+            .iter()
+            .filter(|o| o.position.distance_squared(center) < inside * inside)
+            .count() as u32;
+        Some(report)
     }
 
     /// V9.4.0: metabolismo do fito; com o estoque abaixo de zero, ele morre de fome.
@@ -3906,6 +4063,21 @@ impl World {
         self.organisms.extend(births);
     }
 
+    /// V9.5.0: depois de todos os empurrões (membrana, anticramming,
+    /// sucção), nenhuma célula fica dentro da parede nem da folga dela.
+    fn settle_organisms_against_walls(&mut self) {
+        let clearance = self.pheromones.wall_clearance();
+        for organism in &mut self.organisms {
+            let reach = organism.physical_radius() + CELL_WALL_GAP;
+            if clearance.lower_bound(organism.position) > reach {
+                continue;
+            }
+            if self.map.overlaps_wall(organism.position, reach) {
+                organism.position = self.map.resolve_wall_overlap(organism.position, reach);
+            }
+        }
+    }
+
     fn clamp_organisms_to_physical_bounds(&mut self) {
         for organism in &mut self.organisms {
             let radius = organism.physical_radius();
@@ -3942,7 +4114,9 @@ impl World {
         self.next_phyto_id += 1;
         let colony = if new_colony {
             self.next_colony_id += 1;
-            self.next_colony_id - 1
+            let colony = self.next_colony_id - 1;
+            self.colony_born.insert(colony, (self.tick, 0));
+            colony
         } else {
             0
         };
@@ -4214,7 +4388,11 @@ impl World {
         // Números novos em ordem de raiz, para não depender da ordenação.
         fresh.sort_unstable();
         for root in fresh {
-            label_of_root[root as usize] = self.allocate_phytoplankton_ids(true).1;
+            let from = self.food[root as usize].colony;
+            let label = self.allocate_phytoplankton_ids(true).1;
+            // V9.5.0: pedaço que se partiu nasce agora, filho da colônia antiga.
+            self.colony_born.insert(label, (self.tick, from));
+            label_of_root[root as usize] = label;
         }
         for i in 0..count {
             let root = find(parent, i);
@@ -4223,6 +4401,7 @@ impl World {
         }
         self.colony_slots = slots;
         self.phyto_scratch = scratch;
+        self.prune_colony_births();
     }
 
     /// V6.0.2: uma fonte de PF por colônia, no centro dela, com a força de
@@ -4514,13 +4693,27 @@ impl World {
             for item in &mut self.biomass {
                 if item.colony != 0 {
                     if let Some(center) = center_of(item.colony) {
-                        item.position = center;
+                        // V9.5.0: a reserva não atravessa parede nem borda.
+                        item.position = self.map.resolve_wall_overlap(center, item.radius());
                     }
                 }
             }
         }
         self.absorb_biomass_touching_membranes();
         biomass::merge_touching(&mut self.biomass, &mut grid);
+        // V9.5.0: bolota que cresceu ao se juntar não fica em cima da parede.
+        let clearance = self.pheromones.wall_clearance();
+        for item in &mut self.biomass {
+            let radius = item.radius();
+            if clearance.lower_bound(item.position) <= radius
+                || item.position.x < radius
+                || item.position.y < radius
+                || item.position.x > WORLD_WIDTH - radius
+                || item.position.y > WORLD_HEIGHT - radius
+            {
+                item.position = self.map.resolve_wall_overlap(item.position, radius);
+            }
+        }
         self.biomass_grid = grid;
     }
 
@@ -4721,7 +4914,7 @@ impl World {
                 position.x = clamp_coordinate_to_world(position.x, radius, WORLD_WIDTH);
                 position.y = clamp_coordinate_to_world(position.y, radius, WORLD_HEIGHT);
                 organism.position =
-                    self.map.constrain_to_walls_fast(position, previous, radius, self.pheromones.wall_clearance());
+                    self.map.constrain_to_walls_fast(position, previous, radius + CELL_WALL_GAP, self.pheromones.wall_clearance());
                 organism.external_force += correction;
             }
             let activation = organism.motors.burn;
@@ -7005,6 +7198,41 @@ mod tests {
         world.absorb_biomass_touching_membranes();
         assert_eq!(world.biomass[0].colony, 5, "encostou: vai para a reserva");
         assert_eq!(world.biomass[1].colony, 0, "longe: continua solta");
+    }
+
+    #[test]
+    fn v9_5_colony_report_counts_members_and_reserve_and_split_keeps_parent() {
+        let mut world = World::new_with_map(97, 0, MapDefinition::empty());
+        world.food.clear();
+        world.biomass.clear();
+        world.tick = 500;
+        let mut a = Phytoplankton::new(vec2(1_000.0, 1_000.0), 10);
+        let mut b = Phytoplankton::new(vec2(1_036.0, 1_000.0), 10);
+        a.id = 1;
+        b.id = 2;
+        a.colony = 7;
+        b.colony = 7;
+        a.add_link(2);
+        b.add_link(1);
+        a.red = true;
+        world.food = vec![a, b];
+        world.next_phyto_id = 3;
+        world.next_colony_id = 8;
+        world.biomass.push(Biomass { position: vec2(1_018.0, 1_000.0), energy: 40.0, colony: 7 });
+        let report = world.colony_report(7).expect("colônia existe");
+        assert_eq!(report.size, 2);
+        assert_eq!(report.reds, 1);
+        assert_eq!(report.reserve, 40.0);
+        assert!((report.center.x - 1_018.0).abs() < 1e-3);
+        assert_eq!(world.colony_summaries(1)[0].id, 7);
+        // Rompe a ligação: o pedaço novo nasce agora, filho da 7.
+        world.food[0].remove_link(2);
+        world.food[1].remove_link(1);
+        world.colony_dirty = true;
+        world.update_phytoplankton_colonies();
+        let fresh = world.food.iter().map(|p| p.colony).find(|&c| c != 7).expect("pedaço novo");
+        assert_eq!(world.colony_birth(fresh), Some((500, 7)));
+        assert!(world.colony_report(12_345).is_none());
     }
 
     #[test]

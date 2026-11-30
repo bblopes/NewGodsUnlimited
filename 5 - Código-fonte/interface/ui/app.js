@@ -25,6 +25,7 @@ const IC = {
   restart: '<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/>', chev: '<path d="M6 9l6 6 6-6"/>',
   session: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>', env: '<path d="M3 9c3-3 6 3 9 0s6 3 9 0M3 15c3-3 6 3 9 0s6 3 9 0"/>',
   map: '<path d="M9 4l-5 2v14l5-2 6 2 5-2V4l-5 2z"/><path d="M9 4v14M15 6v14"/>', cells: '<circle cx="9" cy="10" r="5"/><circle cx="16.5" cy="15.5" r="3.5"/>',
+  colony: '<circle cx="8" cy="8" r="3"/><circle cx="16" cy="8" r="3"/><circle cx="12" cy="15" r="3"/><circle cx="12" cy="11" r="9" stroke-dasharray="3 2"/>',
   demo: '<path d="M4 19V5M4 19h16"/><path d="M7 15l4-5 3 3 5-7"/>', layers: '<path d="M12 4l9 5-9 5-9-5z"/><path d="M3 14l9 5 9-5"/>',
   collapse: '<path d="M15 6l-6 6 6 6"/>', expand: '<path d="M9 6l6 6-6 6"/>', fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   target: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
@@ -45,7 +46,7 @@ const SPEEDS = ['1×', '10×', '100×', '1.000×', '10.000×', '100.000×', '1.0
 const MENTAL_SCALE = 40000;
 const TABS = [
   { id: 'sessao', label: 'Sessão', icon: 'session' }, { id: 'biologia', label: 'Biologia', icon: 'bio' }, { id: 'ambiente', label: 'Física', icon: 'env' },
-  { id: 'mapa', label: 'Mapa', icon: 'map' }, { id: 'celulas', label: 'Células', icon: 'cells' },
+  { id: 'mapa', label: 'Mapa', icon: 'map' }, { id: 'celulas', label: 'Células', icon: 'cells' }, { id: 'colonia', label: 'Colônia', icon: 'colony' },
   { id: 'demografia', label: 'Demografia', icon: 'demo' }, { id: 'camadas', label: 'Camadas', icon: 'layers' },
   { id: 'spotter', label: 'Behavior Spotter', icon: 'target' },
   { id: 'pressao', label: 'Pressão', icon: 'pulse' },
@@ -258,7 +259,7 @@ function renderRail() {
 function renderPanel() {
   if (S.mode === 'lab') { $('#sideInner').innerHTML = ''; return; }
   const keep = $('.side-body')?.scrollTop || 0;
-  const fn = { sessao: tabSessao, biologia: tabBiologia, ambiente: tabAmbiente, mapa: tabMapa, celulas: tabCelulas, demografia: tabDemografia, camadas: tabCamadas, spotter: tabSpotter, pressao: tabPressao }[S.tab];
+  const fn = { sessao: tabSessao, biologia: tabBiologia, ambiente: tabAmbiente, mapa: tabMapa, celulas: tabCelulas, demografia: tabDemografia, camadas: tabCamadas, spotter: tabSpotter, pressao: tabPressao, colonia: tabColonia }[S.tab];
   $('#sideInner').innerHTML = fn();
   const sb = $('.side-body'); if (sb && renderPanel.lastTab === S.tab) sb.scrollTop = keep;
   renderPanel.lastTab = S.tab;
@@ -502,6 +503,68 @@ function runsBlock() {
     <div class="row"><input class="txt" placeholder="Nome da run" data-g="runName" value="${esc(S.runName || '')}" style="flex:1;height:28px"><button class="btn sm pri" data-act="runSave">${ic('save')}Salvar run</button></div>
     ${runs.length ? `<div class="list">${runs.map(f => `<div class="li"><div class="meta"><b>${esc(f.name)}</b><small>${new Date(f.modified * 1000).toLocaleString('pt-BR')} · ${fmt(f.bytes / 1048576, 1)} MB</small></div><button class="btn sm" data-act="runLoad" data-v="${esc(f.file)}">Carregar</button></div>`).join('')}</div>` : '<div class="hint">Nenhuma run salva ainda.</div>'}
     ${st ? `<div class="hint">Pasta: <span class="mono">${esc(st.runs_folder)}</span></div>` : ''}`;
+}
+
+// V9.5.0: painel da colônia (C1) e idade (C2).
+function sendColonyPanel() { send({ type: 'colony_panel', open: S.tab === 'colonia' && !S.collapsed, id: S.colonySel ?? null }); }
+function colonyOrder() {
+  const list = (F?.colonies || []).slice(), k = S.colSort || 'size';
+  if (k === 'age') list.sort((a, b) => (b.age ?? -1) - (a.age ?? -1) || a.id - b.id);
+  else if (k === 'reserve') list.sort((a, b) => b.reserve - a.reserve || a.id - b.id);
+  return list;
+}
+function openColony(id) {
+  S.colonySel = id; S.colHist = { id, pts: [], last: -1 }; S.colGone = false;
+  const c = (F?.colonies || []).find(c => c.id === id); if (c) { cam.cx = c.x; cam.cy = c.y; }
+  if (S.tab !== 'colonia' || S.collapsed) { S.tab = 'colonia'; S.collapsed = false; renderRail(); }
+  sendColonyPanel(); renderPanel(); renderStage();
+}
+const ageText = a => a == null ? 'antes da abertura' : fmt(a) + ' ticks';
+function colonyBody() {
+  const c = F?.colony;
+  if (S.colonySel != null) {
+    if (!c) return `<div class="empty">${S.colGone ? `A colônia #${S.colonySel} não existe mais (morreu, foi comida ou se juntou a outra).` : 'Carregando…'}<br><br><button class="btn" data-act="colList">Ver a lista</button></div>`;
+    const h = S.colHist; const pts = h && h.id === c.id ? h.pts : [];
+    const max = Math.max(1, ...pts), spark = pts.length > 1 ? `<svg viewBox="0 0 300 46" width="100%" height="46" style="display:block"><polyline fill="none" stroke="#57c785" stroke-width="2" points="${pts.map((v, i) => `${(i / (pts.length - 1) * 300).toFixed(1)},${(44 - v / max * 40).toFixed(1)}`).join(' ')}"/></svg>` : '<div class="hint">o gráfico começa a encher agora</div>';
+    const g = c.genes.map(v => fmt(v, 2));
+    const row = (k, v, cls = '') => `<tr><td class="muted" style="padding:3px 0">${k}</td><td class="mono ${cls}" style="text-align:right">${v}</td></tr>`;
+    return `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+        <div><b style="font-size:15px">Colônia #${c.id}</b><div class="muted" style="font-size:12px">idade ${ageText(c.age)}${c.parent ? ` · nasceu da divisão da #${c.parent}` : ''}</div></div>
+        <span class="mono" style="font-size:11px;padding:2px 8px;border-radius:6px;background:${c.membrane ? 'rgba(87,199,133,.18)' : 'rgba(160,170,180,.15)'}">${c.membrane ? 'com membrana' : 'sem membrana'}</span>
+      </div>
+      <div style="display:flex;gap:6px;margin-bottom:10px">
+        <button class="btn sm" data-act="colStep" data-v="-1" title="Colônia anterior da lista">◀ Anterior</button>
+        <button class="btn sm" data-act="colStep" data-v="1" title="Próxima colônia da lista">Próxima ▶</button>
+        <button class="btn sm ${S.colFollow ? 'pri' : ''}" data-act="colFollow">Seguir com a câmera</button>
+        <button class="btn sm ghost" data-act="colList">Lista</button>
+      </div>
+      <div class="readouts">${ro('Fitos', `${fmt(c.size)} <small class="muted">${fmt(c.border)} borda · ${fmt(c.interior)} miolo</small>`)}${ro('Vermelhos', fmt(c.reds))}${ro('Reserva (biomassa presa)', fmt(c.reserve))}</div>
+      <table style="width:100%;font-size:12.5px;border-collapse:collapse;margin-top:8px">
+        ${row('Estoque dos fitos', `${fmt(c.stock)} · média ${fmt(c.stock / Math.max(1, c.size), 1)} / ${fmt(c.stock_limit)}`)}
+        ${row('Membrana (borda)', c.border ? `média ${fmt(c.membrane_mean, 1)} · mín ${fmt(c.membrane_min, 1)} · máx ${fmt(c.membrane_max, 1)}` : '—')}
+        ${row('Energia guardada p/ membrana', fmt(c.membrane_reserve, 1))}
+        ${row('Coesão acumulada', fmt(c.cohesion, 1))}
+        ${row('Trechos queimando', fmt(c.burning), c.burning ? 'warn' : '')}
+        ${row('Células dentro', fmt(c.cells_inside))}
+        ${row('Tamanho', `≈ ${fmt(c.radius * 2)} u · centro (${fmt(c.x)}, ${fmt(c.y)})`)}
+        ${row('Genes médios', `estoque ${g[0]} · membrana ${g[1]} · coesão ${g[2]} · vida ${g[3]}`)}
+      </table>
+      <div class="muted" style="font-size:12px;margin-top:10px">fitos ao longo do tempo (desde que você abriu a colônia)</div>
+      ${spark}`;
+  }
+  const list = colonyOrder();
+  if (!list.length) return `<div class="empty">Nenhuma colônia com 2 fitos ou mais.</div>`;
+  return `<div class="subnav">${segUI('colSort', [['size', 'Tamanho'], ['age', 'Idade'], ['reserve', 'Reserva']], S.colSort || 'size')}</div>
+    <table style="width:100%;font-size:12.5px;border-collapse:collapse">
+      <tr class="muted"><td>Colônia</td><td style="text-align:right">fitos</td><td style="text-align:right">idade</td><td style="text-align:right">reserva</td></tr>
+      ${list.slice(0, 200).map(c => `<tr data-act="colOpen" data-v="${c.id}" style="cursor:pointer"><td style="padding:3px 0">#${c.id}${c.membrane ? ' <span title="com membrana">◎</span>' : ''}${c.reds ? ` <span style="color:#e2504a" title="vermelhos">●${c.reds}</span>` : ''}</td><td class="mono" style="text-align:right">${fmt(c.size)}</td><td class="mono" style="text-align:right">${c.age == null ? '—' : fmt(c.age)}</td><td class="mono" style="text-align:right">${fmt(c.reserve)}</td></tr>`).join('')}
+    </table>
+    <div class="hint">Passe o mouse numa colônia na arena e clique para abrir. Idade "—" = nasceu antes de abrir este save.</div>`;
+}
+function tabColonia() {
+  const sub = S.colonySel != null ? `colônia #${S.colonySel}` : `${fmt((F?.colonies || []).length)} colônias com 2+ fitos`;
+  return head('Colônia', sub) + `<div class="side-body"><div id="colBody">${colonyBody()}</div></div>`;
 }
 
 function tabCelulas() {
@@ -1143,7 +1206,17 @@ const ACT = {
   presetOpening(sec) { sec = sec || 'simulacao'; const file = ACT.presetPicked(sec); if (file) { send({ type: 'opening_preset', secao: sec, file }); setTimeout(refreshStorage, 500); } },
   presetOpeningClear(sec) { send({ type: 'opening_preset', secao: sec || 'simulacao', file: null }); setTimeout(refreshStorage, 500); },
   mode(v) { S.mode = v; S.speedMenu = false; S.demoFull = false; S.pressFull = false; renderAll(); },
-  tab(v) { if (S.tab === v && !S.collapsed) S.collapsed = true; else { S.tab = v; S.collapsed = false; } S.mapTool = 'none'; renderRail(); renderPanel(); renderStage(); },
+  tab(v) { if (S.tab === v && !S.collapsed) S.collapsed = true; else { S.tab = v; S.collapsed = false; } S.mapTool = 'none'; sendColonyPanel(); renderRail(); renderPanel(); renderStage(); },
+  // V9.5.0: painel da colônia
+  colOpen(id) { openColony(+id); },
+  colList() { S.colonySel = null; S.colFollow = false; sendColonyPanel(); renderPanel(); },
+  colStep(dir) {
+    const list = colonyOrder(); if (!list.length) return;
+    let i = list.findIndex(c => c.id === S.colonySel); i = i < 0 ? 0 : (i + (+dir) + list.length) % list.length;
+    openColony(list[i].id);
+  },
+  colFollow() { S.colFollow = !S.colFollow; renderPanel(); },
+  colSort(v) { S.colSort = v; renderPanel(); },
   collapse() { S.collapsed = !S.collapsed; renderRail(); if (!S.collapsed) renderPanel(); },
   pause() { send({ type: 'pause', value: !F?.paused }); },
   speedMenu() { S.speedMenu = !S.speedMenu; renderTop(); },
@@ -1352,6 +1425,7 @@ function computeView() {
   const d = window.devicePixelRatio || 1, cw = cv.width / d, ch = cv.height / d, pad = 24;
   const W = INFO.world_width, H = INFO.world_height;
   const fit = Math.min((cw - pad * 2) / W, (ch - pad * 2) / H);
+  if (S.colFollow && S.tab === 'colonia' && F.colony) { cam.cx += (F.colony.x - cam.cx) * 0.15; cam.cy += (F.colony.y - cam.cy) * 0.15; }
   if (S.follow && S.selected != null) { const i = cellIndex(S.selected); if (i >= 0) { cam.cx += (F.xs[i] - cam.cx) * 0.15; cam.cy += (F.ys[i] - cam.cy) * 0.15; } }
   view.s = fit * cam.zoom; view.ox = cw / 2 - cam.cx * view.s; view.oy = ch / 2 - cam.cy * view.s;
 }
@@ -1390,6 +1464,30 @@ function draw() {
   // V6.0.3: membrana. Camada própria: borda (círculos maiores nos nós),
   // miolo recortado e preenchido translúcido, colônia por colônia.
   if (F.food_colony && F.food_colony.length && S.layers.membrane !== false) drawMembranes(cw, ch, d);
+  // V9.5.0: colônia sob o mouse (superfície clareia; ID no balão).
+  S.hoverColony = null;
+  const canHover = mouse.inside && !mouse.down && !S.insert && !S.flagPlacing && !editingMap() && F.food_colony && F.food_colony.length;
+  if (canHover) {
+    const [hx, hy] = toWorld(mouse.x, mouse.y);
+    if (cellAt(hx, hy) < 0) {
+      let best = -1, bd = 32 * 32; const fd = F.food;
+      for (let i = 0, n = F.food_colony.length; i < n; i++) { const dx = fd[i * 2] - hx, dy = fd[i * 2 + 1] - hy, q = dx * dx + dy * dy; if (q < bd) { bd = q; best = i; } }
+      if (best >= 0) {
+        const id = F.food_colony[best]; let n = 0; for (const c of F.food_colony) if (c === id) n++;
+        if (n >= 2) S.hoverColony = { id, n };
+      }
+    }
+  }
+  const hiId = S.hoverColony ? S.hoverColony.id : (S.tab === 'colonia' && S.colonySel != null ? S.colonySel : null);
+  if (hiId != null) {
+    const r = (S.hoverColony ? 30 : 29) * view.s; ctx.beginPath();
+    for (let i = 0, n = F.food_colony.length; i < n; i++) {
+      if (F.food_colony[i] !== hiId) continue;
+      const [sx, sy] = toScreen(F.food[i * 2], F.food[i * 2 + 1]); if (sx < -r || sy < -r || sx > cw + r || sy > ch + r) continue;
+      ctx.moveTo(sx + r, sy); ctx.arc(sx, sy, r, 0, 6.2832);
+    }
+    ctx.fillStyle = S.hoverColony ? 'rgba(170,240,200,.16)' : 'rgba(170,240,200,.09)'; ctx.fill();
+  }
   // V9.4.0: reserva presa da colônia, atrás dos fitos, semitransparente.
   if (F.biomass && F.biomass.length && S.layers.biomass !== false) {
     const bio = F.biomass, trapped = F.biomass_trapped || [];
@@ -1469,6 +1567,10 @@ function draw() {
       ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(sx, sy, r + 3, 0, 6.283); ctx.stroke();
       tip.style.display = 'block'; tip.style.left = (mouse.x + 14) + 'px'; tip.style.top = (mouse.y + 12) + 'px';
       tip.innerHTML = `<b>Célula #${F.ids[h]}</b><br><span class="muted">energia</span> <span class="mono">${fmt(F.energies[h])}</span> · <span class="muted">raio</span> <span class="mono">${fmt(F.radii[h], 1)}</span><br><span class="muted">clique para abrir</span>`;
+      cv.style.cursor = 'pointer';
+    } else if (S.hoverColony) {
+      tip.style.display = 'block'; tip.style.left = (mouse.x + 14) + 'px'; tip.style.top = (mouse.y + 12) + 'px';
+      tip.innerHTML = `<b>Colônia #${S.hoverColony.id}</b> · <span class="mono">${fmt(S.hoverColony.n)}</span> fitos<br><span class="muted">clique para abrir</span>`;
       cv.style.cursor = 'pointer';
     } else { tip.style.display = 'none'; cv.style.cursor = mouse.down && mouse.moved ? 'grabbing' : 'default'; }
   } else tip.style.display = 'none';
@@ -1556,7 +1658,8 @@ cv.addEventListener('mouseup', e => {
     send({ type: 'insert', x: wx, y: wy, neural: S.init.neural }); S.insert = false; renderPanel(); renderStage(); renderStatus(); return;
   }
   if (editingMap()) return;
-  const h = cellAt(wx, wy); if (h >= 0) selectCell(F.ids[h]);
+  const h = cellAt(wx, wy); if (h >= 0) { selectCell(F.ids[h]); return; }
+  if (S.hoverColony) openColony(S.hoverColony.id);
 });
 cv.addEventListener('wheel', e => {
   e.preventDefault(); const [wx, wy] = toWorld(mouse.x, mouse.y);
@@ -1626,6 +1729,15 @@ function updateLive() {
     }
   }
   if (F.pressure) { const sk = F.pressure.ligado + F.pressure.estado; if (sk !== updateLive.sk) { updateLive.sk = sk; renderChips(); } }
+  if (S.tab === 'colonia' && !S.collapsed) {
+    if (S.colonySel != null && F.colony && F.colony.id === S.colonySel) {
+      const h = S.colHist; if (h && h.id === F.colony.id && F.tick - h.last >= 100) { h.last = F.tick; h.pts.push(F.colony.size); if (h.pts.length > 300) h.pts.shift(); }
+    } else if (S.colonySel != null && F.colonies && !F.colony && !S.colGone && !F.colonies.some(c => c.id === S.colonySel)) {
+      S.colGone = true; say(`A colônia #${S.colonySel} não existe mais`, false);
+    }
+    const now = performance.now();
+    if (!updateLive.ct || now - updateLive.ct > 400) { updateLive.ct = now; const b = document.getElementById('colBody'); if (b) b.innerHTML = colonyBody(); }
+  }
   const d = F.detail;
   if (d && S.tab === 'celulas' && S.cellsView === 'ind') {
     if (!document.querySelector(`.cellhead`) || !document.querySelector('.cellhead b')?.textContent.includes('#' + d.id)) { renderPanel(); return; }
