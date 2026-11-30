@@ -666,10 +666,12 @@ pub fn flow_preset_from(name: &str) -> FlowPreset {
 /// impossíveis de apagar. O Baseline é o padrão de toda run nova.
 const BASELINE_KEY: &str = "baseline";
 const PF_GUIDE_KEY: &str = "pfguia";
+const BASELINE_AUTO_KEY: &str = "baseline_auto";
 
 fn builtin_genome(key: &str) -> Option<Genome> {
     match key {
         BASELINE_KEY => Some(Genome::baseline()),
+        BASELINE_AUTO_KEY => Some(Genome::baseline_automutation()),
         PF_GUIDE_KEY => {
             let guide = Genome::food_gradient_ideal();
             Some(guide.with_last_hour_reproduction().unwrap_or(guide))
@@ -1403,6 +1405,15 @@ impl Engine {
                 compatible: true,
             },
             NeuralOption {
+                key: BASELINE_AUTO_KEY.to_owned(),
+                name: "Baseline automutação".to_owned(),
+                description: "Baseline que já nasce com mutadores ligados: geral ×2,6 e neurônios ×4,4."
+                    .to_owned(),
+                color: Some(Genome::baseline_automutation().genetic_hex()),
+                saved: false,
+                compatible: true,
+            },
+            NeuralOption {
                 key: PF_GUIDE_KEY.to_owned(),
                 name: "PF guia".to_owned(),
                 description: "Escolhe um eixo de cada vez pelo PF (com internos) e se divide no fim da vida."
@@ -1447,6 +1458,15 @@ impl Engine {
                 Genome::baseline(),
                 "Baseline".to_owned(),
                 "Indivíduo embutido da V5: PFx/PFy direto nos motores de nado, internos desligados, todos os motores ligados e reprodução de última hora pelo sensor de idade (Id ≥ 0,89).".to_owned(),
+                "embutido".to_owned(),
+                None,
+                None,
+                false,
+            ),
+            BASELINE_AUTO_KEY => (
+                Genome::baseline_automutation(),
+                "Baseline automutação".to_owned(),
+                "Indivíduo embutido da V9.3: a Baseline com dois mutadores já ligados, geral ×2,6 (nível 12) e região neurônios ×4,4 (nível 13). Os mutadores evoluem a partir daí.".to_owned(),
                 "embutido".to_owned(),
                 None,
                 None,

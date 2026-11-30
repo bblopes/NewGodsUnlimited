@@ -54,6 +54,7 @@ const TABS = [
 // População inicial: indivíduos embutidos (Baseline, PF guia) + os salvos no banco (vem do motor).
 let CATALOG = { version: 0, bank_path: '', bank_error: null, options: [
   { key: 'baseline', name: 'Baseline', description: 'Segue PFx/PFy direto nos motores, sem internos, e se divide no fim da vida.', saved: false, compatible: true },
+  { key: 'baseline_auto', name: 'Baseline automutação', description: 'Baseline que já nasce com mutadores ligados: geral ×2,6 e neurônios ×4,4.', saved: false, compatible: true },
   { key: 'pfguia', name: 'PF guia', description: 'Escolhe um eixo de cada vez pelo PF (com internos) e se divide no fim da vida.', saved: false, compatible: true },
 ] };
 // Topologia da rede: vem do motor (INFO.topology); estes são os valores da V5.0.0.
