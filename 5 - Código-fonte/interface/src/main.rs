@@ -8,6 +8,7 @@ mod engine;
 mod gravador;
 mod padrao;
 mod pressao;
+mod experimento;
 
 use engine::{
     Engine, EngineInfo, Frame, Genetics, IndividualView, MapData, NeuralCatalog, TelemetryBatch,
@@ -97,6 +98,11 @@ fn pasta_de_gravacoes(dados_do_app: Option<std::path::PathBuf>) -> std::path::Pa
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(|a| a == "--experimento-pressao").unwrap_or(false) {
+        experimento::rodar(&args[2..]);
+        return;
+    }
     tauri::Builder::default()
         .setup(|app| {
             // O banco de indivíduos fica na pasta de dados do aplicativo, fora

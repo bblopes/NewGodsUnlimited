@@ -1,0 +1,41 @@
+# Experimento sem interface do protocolo de pressão: roda o próprio
+# executável da interface com --experimento-pressao, uma configuração por job.
+# O resultado sai no log do passo "Mostrar resultado" (linhas T/E/R).
+name: Experimento de pressão
+
+on:
+  push:
+    branches: ['experimento-pressao**']
+
+jobs:
+  experimento:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [controle, bruno, padrao, padrao80, queda70, curto_queda, curto90, curto_queda85]
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: '5 - Código-fonte/interface'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            5 - Código-fonte/interface/target
+          key: interface-${{ runner.os }}-${{ hashFiles('5 - Código-fonte/interface/Cargo.toml', '5 - Código-fonte/Cargo.lock') }}
+          restore-keys: interface-${{ runner.os }}-
+      - name: Compilar
+        run: cargo build --release
+      - name: Rodar
+        run: |
+          $p = Start-Process -FilePath target/release/new_gods_unlimited_interface.exe -ArgumentList '--experimento-pressao','resultado.txt','${{ matrix.config }}','847291530,11,22','40','3000000' -Wait -PassThru -NoNewWindow
+          Write-Host "saída: $($p.ExitCode)"
+      - name: Mostrar resultado
+        if: always()
+        run: Get-Content resultado.txt

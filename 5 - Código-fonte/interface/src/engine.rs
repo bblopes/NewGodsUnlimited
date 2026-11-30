@@ -483,7 +483,7 @@ impl EnvSettings {
     }
 
     /// V8.0.0: regras do protocolo de pressão.
-    fn pressure_rules(&self) -> pressao::Regras {
+    pub(crate) fn pressure_rules(&self) -> pressao::Regras {
         pressao::Regras {
             janela: self.stab_window as u64,
             janelas: self.stab_windows as usize,
@@ -511,7 +511,7 @@ impl EnvSettings {
         c
     }
 
-    fn sun(&self) -> SunSettings {
+    pub(crate) fn sun(&self) -> SunSettings {
         SunSettings {
             basal: self.sun_basal,
             intensity: self.sun_intensity,
@@ -539,7 +539,7 @@ impl EnvSettings {
         }
     }
 
-    fn flow_field(&self, seed: u64) -> FlowField {
+    pub(crate) fn flow_field(&self, seed: u64) -> FlowField {
         FlowField::new(seed)
             .with_preset(self.flow_preset())
             .with_intensity(self.effective_flow_intensity())
@@ -584,7 +584,7 @@ impl Default for InitSettings {
 }
 
 impl InitSettings {
-    fn seed(&self) -> u64 {
+    pub(crate) fn seed(&self) -> u64 {
         self.seed.trim().parse().unwrap_or(DEFAULT_SEED)
     }
 }
@@ -1486,7 +1486,7 @@ fn saved_genome(key: &str, shared: &Shared) -> Option<Genome> {
     genoma_de(banco.buscar(id)?)
 }
 
-fn make_world(
+pub(crate) fn make_world(
     init: &InitSettings,
     env: &EnvSettings,
     map: &MapDefinition,
