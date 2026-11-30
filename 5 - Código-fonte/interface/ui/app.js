@@ -72,7 +72,7 @@ let INFO = null;
 const S = {
   mode: 'sessao', tab: 'sessao', collapsed: false, speedMenu: false, recMenu: false, keepAwake: true,
   insert: false, insertOk: false, selected: null, follow: false,
-  cellsView: 'ind', genView: 'resumo', circView: 'con', demoWin: '30k', demoFull: false, pressFull: false, pressWin: 'ult',
+  cellsView: 'ind', genView: 'resumo', linSel: null, linOpen: {}, linExt: false, linHl: null, circView: 'con', demoWin: '30k', demoFull: false, pressFull: false, pressWin: 'ult',
   cellGroups: { resumo: true, corpo: false, sensores: false, rede: true, genoma: false }, showRecords: false,
   layers: { flow: false, cones: false, conflicts: false, sun: true, chem: false, chemSel: 'PF', biomass: true },
   sections: {}, mapTool: 'none', brush: 3,
@@ -700,12 +700,113 @@ function genomeDisclosure(bits, map) {
     ${shown ? `<div class="hint">Cada registro: <span class="mono">origem · destino · peso · ativo</span>. Pesos de −4 a +3,875 em passos de 0,125.</div><div class="list">${recs}</div>` : ''}`;
 }
 
+
+/* ------------------------------ V10: Linhagens ------------------------------ */
+// Cada nó é uma amarração (ligações que funcionam). Correntes de nós sem vivas
+// e com um filho só viram uma barra "N amarrações em linha".
+let LIN_PREV = { tick: -1, alive: {}, last: {} };
+const wireTxt = w => `${SLOT_NAMES[w[0]] ?? w[0]}→${SLOT_NAMES[w[1]] ?? w[1]}${w[2] < 0 ? ' (−)' : ''}`;
+function linName(n) {
+  if (n.parent == null) return 'Fundador';
+  const parts = [...n.gained.map(w => '+' + wireTxt(w)), ...n.lost.map(w => '−' + wireTxt(w))];
+  return parts.length ? parts.slice(0, 2).join(' · ') + (parts.length > 2 ? ` · +${parts.length - 2}` : '') : 'mesma fiação';
+}
+function linTrend(n) {
+  const prev = LIN_PREV.last[n.id];
+  if (prev == null || prev === n.alive) return ['', 'var(--mu)'];
+  return n.alive > prev ? ['↑', 'var(--ok)'] : ['↓', 'var(--dg)'];
+}
+function driftTxt(d) {
+  const sg = v => (v >= 0 ? '+' : '−') + fmt(Math.abs(v), 2);
+  if (d.kind === 'w') return [`peso ${SLOT_NAMES[d.a]}→${SLOT_NAMES[d.b]}`, `${sg(d.from)} → ${sg(d.to)}`];
+  if (d.kind === 'vida') return ['longevidade', `${fmt(d.from)} → ${fmt(d.to)} ticks`];
+  return [`${d.kind} de ${SLOT_NAMES[d.a]}`, `${fmt(d.from, 2)} → ${fmt(d.to, 2)}`];
+}
+function lineagesUI(G) {
+  const L = G.lineages || [];
+  if (G.tick !== LIN_PREV.tick) { LIN_PREV.last = LIN_PREV.alive; LIN_PREV.alive = Object.fromEntries(L.map(n => [n.id, n.alive])); LIN_PREV.tick = G.tick; }
+  if (!L.length) return `<div class="empty">A árvore ainda está vazia.</div>`;
+  const by = Object.fromEntries(L.map(n => [n.id, n]));
+  const pop = Math.max(1, G.population);
+  const show = n => S.linExt || n.alive_below > 0;
+  const kids = {};
+  for (const n of L) if (n.parent != null && by[n.parent] && show(n)) (kids[n.parent] ||= []).push(n);
+  for (const k in kids) kids[k].sort((a, b) => b.alive_below - a.alive_below || a.id - b.id);
+  const roots = L.filter(n => (n.parent == null || !by[n.parent]) && show(n)).sort((a, b) => b.alive_below - a.alive_below || a.id - b.id);
+  const alive = L.filter(n => n.alive > 0);
+  const top = alive.reduce((a, n) => (!a || n.alive > a.alive ? n : a), null);
+  if (S.linSel == null || !by[S.linSel]) S.linSel = top ? top.id : L[0].id;
+  const rows = [];
+  const nodeRow = (n, d) => {
+    const dead = n.alive === 0, on = n.id === S.linSel, [tr, trc] = linTrend(n);
+    const sub = `${fmt(n.generations)} gerações nessa amarração · ` + (dead ? (n.alive_below > 0 ? 'sem vivas, segue nos filhos' : `extinto no tick ${fmt(n.extinct_tick ?? 0)}`) : `${fmt(n.alive)} vivas (${fmt(n.alive / pop * 100, 0)}%)`);
+    rows.push(`<div class="li click" data-act="linSel" data-v="${n.id}" style="margin-left:${Math.min(d, 9) * 12}px;flex-direction:column;align-items:stretch;gap:3px;padding:6px 10px;${dead ? 'border-style:dashed;' : ''}${on ? 'border-color:var(--ac);background:var(--acs);' : ''}">
+      <div class="row" style="gap:7px"><span class="sw-c" style="background:${dead ? 'var(--mu2)' : n.color}"></span><b class="mono" style="font-weight:500">#${esc(n.code)}</b><span style="color:${dead ? 'var(--mu)' : 'var(--tx)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px">${esc(linName(n))}</span><span style="margin-left:auto;color:${trc};font-size:11px">${tr}</span></div>
+      <small class="muted">${sub}${n.pruned_children ? ` · +${fmt(n.pruned_children)} pequenos` : ''}</small>
+      <span style="display:block;height:3px;border-radius:2px;background:${dead ? 'var(--mu2)' : n.color};width:${dead ? 2 : Math.max(3, n.alive / pop * 100)}%"></span></div>`);
+  };
+  const walk = (n, d) => {
+    // Corrente: nós sem vivas, com um filho visível só, fora da seleção.
+    const chain = [];
+    let k = n;
+    while (k && k.alive === 0 && (kids[k.id] || []).length === 1 && k.id !== S.linSel && k.parent != null) { chain.push(k); k = kids[k.id][0]; }
+    if (chain.length >= 2 && !S.linOpen[chain[0].id]) {
+      const g = chain.reduce((a, c) => a + c.generations, 0);
+      rows.push(`<button class="btn sm" data-act="linChain" data-v="${chain[0].id}" style="margin-left:${Math.min(d, 9) * 12}px;justify-content:flex-start;border-style:dashed;color:var(--mu)">⋯ ${chain.length} amarrações em linha · ${fmt(g)} gerações (abrir)</button>`);
+      walk(k, d + 1);
+      return;
+    }
+    if (chain.length >= 2) rows.push(`<button class="btn sm" data-act="linChain" data-v="${chain[0].id}" style="margin-left:${Math.min(d, 9) * 12}px;justify-content:flex-start;color:var(--mu)">▴ recolher as ${chain.length} amarrações em linha</button>`);
+    nodeRow(n, d);
+    for (const c of kids[n.id] || []) walk(c, d + 1);
+  };
+  for (const r of roots) walk(r, 0);
+  const share = top ? top.alive / pop : 0;
+  const sweep = share >= 0.9 ? `<div class="li" style="border-color:rgba(227,179,65,.55);background:var(--was);color:var(--wa);font-size:12px;line-height:1.45;display:block"><b>Varredura:</b> #${esc(top.code)} tem ${fmt(share * 100, 0)}% da população (${fmt(top.generations)} gerações nessa amarração). Risco de clone.</div>` : '';
+  const n = by[S.linSel];
+  const path = []; for (let k = n; k; k = by[k.parent]) path.unshift(k);
+  const inv = n.parent == null ? `<span class="pill">fundador: amarração de origem (${n.wires} ligações)</span>`
+    : [...n.gained.map(w => `<span class="pill ok mono">+${esc(wireTxt(w))}</span>`), ...n.lost.map(w => `<span class="pill dg mono">−${esc(wireTxt(w))}</span>`)].join('') || '<span class="pill">mesma fiação</span>';
+  const drift = n.drift.length ? n.drift.map(d => { const [a, b] = driftTxt(d); return `<div class="row" style="font-size:12px"><span>${esc(a)}</span><span class="mono muted" style="margin-left:auto">${b}</span></div>`; }).join('')
+    : `<div class="hint">${n.alive ? 'Sem deriva relevante: as vivas estão iguais ao fundador do nó.' : 'Sem vivas para medir.'}</div>`;
+  const hl = S.linHl != null;
+  const sens = [1, 2, 3].map(v => `<button class="${G.lineage_sensitivity === v ? 'on' : ''}" data-act="linSens" data-v="${v}">${v}</button>`).join('');
+  return `<div class="sec-b" style="padding-top:12px">
+    ${sweep}
+    <div class="row" style="gap:8px"><span class="hint" style="flex:1">${fmt(alive.length)} nós vivos · ${fmt(L.length)} na árvore${G.lineage_pruned ? ` · ${fmt(G.lineage_pruned)} pequenos podados` : ''}</span><button class="btn sm" data-act="linExt">${S.linExt ? 'Esconder extintos' : 'Mostrar extintos'}</button></div>
+    <div class="list" style="gap:4px">${rows.join('')}</div>
+    <div style="border-top:1px solid var(--bd);padding-top:12px;display:flex;flex-direction:column;gap:10px">
+      <div class="row" style="gap:8px"><span class="sw-c" style="background:${n.alive ? n.color : 'var(--mu2)'}"></span><b style="font-size:14px">Nó #${esc(n.code)}</b><span class="muted" style="font-size:12px">linhagem ${n.lineage}</span></div>
+      <div class="readouts">${ro('Vivas agora', n.alive ? `${fmt(n.alive)} (${fmt(n.alive / pop * 100, 0)}%)` : '0')}${ro('Pico', fmt(n.peak))}
+        ${ro('Nessa amarração', `${fmt(n.generations)} gerações`)}${ro('Abriu · fechou', `${fmt(n.opened_tick)} · ${n.alive ? 'vivo' : n.extinct_tick != null ? fmt(n.extinct_tick) : 'nos filhos'}`)}
+        ${ro('Nascimentos', fmt(n.births))}${ro('Vivas abaixo', fmt(n.alive_below))}</div>
+      <div class="hint">O que inventou (em relação ao nó-pai)</div><div class="row" style="flex-wrap:wrap;gap:6px">${inv}</div>
+      <div class="hint">Deriva dentro do nó (fundador do nó → média das vivas)</div>${drift}
+      <div class="hint">Herança (caminho até o fundador)</div>
+      <div class="row" style="flex-wrap:wrap;gap:4px">${path.map(k => `<button class="btn sm mono" data-act="linSel" data-v="${k.id}">#${esc(k.code)}</button>`).join('<span class="muted">›</span>')}</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap">
+        <button class="btn sm ${hl ? 'on' : ''}" data-act="linHl" style="${hl ? 'border-color:var(--ac);background:var(--acs)' : ''}">${hl ? 'Tirar o destaque' : 'Destacar na arena'}</button>
+        ${n.sample_id != null ? `<button class="btn sm" data-act="openRep" data-v="${n.sample_id}">Seguir uma célula</button>` : ''}
+      </div>
+    </div>
+    <div class="field" style="border-top:1px solid var(--bd);padding-top:12px;display:flex;flex-direction:column;gap:6px">
+      <div class="row"><span>Sensibilidade da árvore</span><div class="seg" style="margin-left:auto;width:120px">${sens}</div></div>
+      <div class="hint">Quantas ligações diferentes abrem um nó novo. Vale para os próximos nascimentos.</div>
+    </div>
+  </div>`;
+}
+
+function linTop(G) {
+  const t = (G.lineages || []).reduce((a, n) => (!a || n.alive > a.alive ? n : a), null);
+  return t && t.alive ? `#${esc(t.code)} · ${fmt(t.alive / Math.max(1, G.population) * 100, 0)}%` : '—';
+}
 function genetics() {
   const G = GEN;
-  const sub = `<div class="subnav" style="border-bottom:0;padding-bottom:0">${segUI('genView', [['resumo', 'Resumo'], ['grupos', 'Grupos'], ['circ', 'Circuitos']], S.genView)}</div>`;
+  if (S.genView === 'grupos') S.genView = 'lin';
+  const sub = `<div class="subnav" style="border-bottom:0;padding-bottom:0">${segUI('genView', [['resumo', 'Resumo'], ['lin', 'Linhagens'], ['circ', 'Circuitos']], S.genView)}</div>`;
   if (!G) return sub + `<div class="empty">Calculando o relatório genético…</div>`;
   if (!G.population) return sub + `<div class="empty">Não há células vivas.</div>`;
-  if (S.genView === 'grupos') return sub + `<div class="sec-b" style="padding-top:12px"><div class="hint">Grupos por similaridade mínima de 98,5% · ${G.group_count} grupos</div><div class="list">${G.groups.map((g, i) => `<div class="li click" data-act="openRep" data-v="${g.representative}"><span class="sw-c" style="background:${g.color}"></span><div class="meta"><b>Grupo ${i + 1} · ${fmt(g.count)} células (${fmt(g.share * 100, 1)}%)</b><small>gen. ${fmt(g.average_generation, 1)} · coesão ${fmt(g.cohesion * 100, 2)}% · abrir representante</small></div>${ic('right')}</div>`).join('')}</div></div>`;
+  if (S.genView === 'lin') return sub + lineagesUI(G);
   if (S.genView === 'circ') {
     const sub2 = `<div style="padding:10px 16px 0">${segUI('circView', [['con', 'Conexões'], ['neu', 'Neurônios']], S.circView)}</div>`;
     if (S.circView === 'neu') {
@@ -717,9 +818,8 @@ function genetics() {
   }
   const c0 = G.connections[0], s0 = G.slots[0];
   return sub + `<div class="sec-b" style="padding-top:12px"><div class="readouts">
-    ${ro('População analisada', fmt(G.population))}${ro('Grupos genéticos', fmt(G.group_count))}
-    ${ro('Grupo dominante', fmt(G.dominant_share * 100, 1) + '%')}${ro('Concordância consenso', fmt(G.consensus * 100, 1) + '%')}
-    ${ro('Coesão do dominante', fmt(G.dominant_cohesion * 100, 2) + '%', 'wide')}
+    ${ro('População analisada', fmt(G.population))}${ro('Nós vivos', fmt((G.lineages || []).filter(n => n.alive > 0).length))}
+    ${ro('Nó dominante', linTop(G))}${ro('Concordância consenso', fmt(G.consensus * 100, 1) + '%')}
     ${ro('Circuito mais recorrente', c0 ? `${SLOT_NAMES[c0.source]} → ${SLOT_NAMES[c0.destination]} · ${fmt(c0.frequency * 100)}%` : '—', 'wide')}
     ${ro('Slot mais usado', s0 ? `${SLOT_NAMES[s0.slot]} · ${fmt(s0.used * 100)}% dos cérebros` : '—', 'wide')}
   </div><div class="hint">Relatório do tick ${fmt(G.tick)}.</div></div>`;
@@ -1297,6 +1397,11 @@ const ACT = {
   follow() { S.follow = !S.follow; if (S.follow && S.selected == null && F?.ids.length) selectCell(F.ids[0]); renderStage(); if (S.tab === 'celulas') renderPanel(); },
   fit() { cam.zoom = 1; cam.cx = INFO.world_width / 2; cam.cy = INFO.world_height / 2; S.follow = false; renderStage(); },
   openRep(v) { selectCell(+v); S.cellsView = 'ind'; renderPanel(); },
+  linSel(v) { S.linSel = +v; if (S.linHl != null) { S.linHl = +v; send({ type: 'lineage_highlight', node: +v }); } renderPanel(); },
+  linChain(v) { S.linOpen[v] = !S.linOpen[v]; renderPanel(); },
+  linExt() { S.linExt = !S.linExt; renderPanel(); },
+  linHl() { S.linHl = S.linHl == null ? S.linSel : null; send({ type: 'lineage_highlight', node: S.linHl }); renderPanel(); },
+  linSens(v) { send({ type: 'lineage_sensitivity', value: +v }); if (GEN) GEN.lineage_sensitivity = +v; renderPanel(); },
   demoFull() { S.demoFull = !S.demoFull; if (S.demoFull) S.pressFull = false; renderStage(); },
   pressFull() { S.pressFull = !S.pressFull; if (S.pressFull) S.demoFull = false; renderStage(); },
   threads(v) { send({ type: 'threads', count: +v }); setTimeout(() => { if (S.tab === 'sessao') renderPanel(); }, 200); },
@@ -1558,7 +1663,8 @@ function draw() {
     if (sx < -r - 50 || sy < -r - 50 || sx > cw + r + 50 || sy > ch + r + 50) continue;
     const c = F.colors[i], R = c >> 16 & 255, G = c >> 8 & 255, B = c & 255;
     if (S.layers.cones) { ctx.strokeStyle = `rgba(${R},${G},${B},${i === selIdx ? .6 : .14})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(sx, sy, F.ranges[i] * view.s, 0, 6.283); ctx.stroke(); }
-    ctx.fillStyle = `rgba(${R},${G},${B},.92)`; ctx.beginPath(); ctx.arc(sx, sy, r, 0, 6.283); ctx.fill();
+    const dim = F.lineage_mask && F.lineage_mask.length === F.ids.length && !F.lineage_mask[i];
+    ctx.fillStyle = `rgba(${R},${G},${B},${dim ? .1 : .92})`; ctx.beginPath(); ctx.arc(sx, sy, r, 0, 6.283); ctx.fill();
     if (r > 4) { ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.beginPath(); ctx.arc(sx - r * 0.28, sy - r * 0.28, r * 0.3, 0, 6.283); ctx.fill(); }
     if (S.layers.conflicts && F.crowded[i]) { ctx.strokeStyle = 'rgba(229,104,107,.95)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(sx, sy, r + 2.5, 0, 6.283); ctx.stroke(); }
   }
