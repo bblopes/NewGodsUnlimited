@@ -14,7 +14,7 @@
 - **O que muda para você:** a simulação é a mesma.
 
 ## Medição
-MEDICAO
+Só o gravador muda: a simulação e o hash são os mesmos. A árvore é montada uma vez, ao parar a gravação. Os eventos de varredura usam a amostra de telemetria que já existia.
 
 ## Como testar
 1. Grave uma sessão (botão **Gravar** no topo) por alguns milhares de ticks e clique em **Parar**.
