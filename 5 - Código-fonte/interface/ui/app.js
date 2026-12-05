@@ -969,6 +969,7 @@ function windowSamples() {
   const all = TEL.samples; if (!all.length) return [];
   const last = all[all.length - 1].tick;
   let from;
+  if (S.demoWin === 'custom' && S.demoRange) { const r = S.demoRange, span = r.to - r.from, to = S.demoFollow ? last : r.to, fr = S.demoFollow ? last - span : r.from; return all.filter(s => s.tick >= fr && s.tick <= to); }
   if (S.demoWin === '25%') from = last * 0.75; else if (S.demoWin === 'Tudo') from = -1; else from = last - WIN_TICKS[S.demoWin];
   let i = all.length - 1; while (i > 0 && all[i - 1].tick >= from) i--;
   return all.slice(Math.max(0, i - 1));
@@ -982,15 +983,70 @@ function demoKpis() {
   const live = F?.population ?? b.population, d = (live ?? 0) - (a.population ?? live ?? 0);
   return `<div class="kpis">${ro('Células vivas', fmt(live), '', 'cells')}${ro('Fitoplâncton vivo', fmt(F?.food_count ?? b.phytoplankton), '', 'food')}${ro('Ticks/s', fmt(F?.tps), '', 'tps')}${ro('Variação na janela', (d >= 0 ? '+' : '') + fmt(d))}${ro('Gerações', `máx ${fmt(b.max_generation)} · méd ${fmt(b.average_generation, 1)}`)}${ro('Diversidade genética', fmt((b.genetic_diversity ?? 0) * 100, 1) + '%')}</div>`;
 }
+/* V11.0.4: Demografia em componentes. Ordem, altura, combinados e presets de visão ficam no computador. */
+const DEMO = { pending: [], ser: {}, all: [], sel: new Set(), busy: false, hover: null, drag: null,
+  layout: (() => { try { return JSON.parse(localStorage.getItem('ngu-demo-layout') || 'null'); } catch { return null; } })(),
+  presets: (() => { try { return JSON.parse(localStorage.getItem('ngu-demo-presets') || '{}'); } catch { return {}; } })() };
+function demoSave() { try { localStorage.setItem('ngu-demo-layout', JSON.stringify(DEMO.layout)); localStorage.setItem('ngu-demo-presets', JSON.stringify(DEMO.presets)); } catch { } }
+function demoLayout() { return DEMO.layout || DEMO.all.map(k => ({ ks: [k] })); }
+function areaize(html) { return html.replace(/<path d="(M[^"]+)" stroke="([^"]+)" fill="none" stroke-width="1.5"/g, (m, d, c) => { const xs = d.match(/[ML]([\d.]+) /g) || []; const x0 = (xs[0] || 'M0 ').slice(1), x1 = (xs[xs.length - 1] || 'L320 ').slice(1); return `<path d="${d}L${x1}999L${x0}999Z" fill="${c}" fill-opacity=".14" stroke="none"/>` + m; }); }
+function demoAssemble(items, big) {
+  const by = {}; items.forEach(i => { by[i.t] = i; });
+  DEMO.all = items.map(i => i.t);
+  const lay = demoLayout(), ed = !!S.demoEdit, nSel = DEMO.sel.size, add = !!S.demoAdd;
+  let out = ''; let shown = 0;
+  lay.forEach((e, idx) => {
+    const ks = e.ks.filter(k => by[k]); if (!ks.length) return; shown++;
+    if (add) out += `<button class="dplus" data-act="demoPlus" data-v="${idx}">+ adicionar aqui</button>`;
+    const multi = ks.length > 1, hh = e.h ? `--h:${Math.round(e.h / ks.length)}px` : '';
+    const ctl = ed ? `<div class="dctl"><span class="dhandle ${nSel ? 'off' : ''}" draggable="${nSel ? 'false' : 'true'}" data-idx="${idx}" title="${nSel ? 'Com seleção ativa não dá para arrastar' : 'Arraste para trocar de posição'}"><i></i><i></i><i></i></span><button class="dck ${DEMO.sel.has(idx) ? 'on' : ''}" data-act="demoSel" data-v="${idx}" aria-label="Selecionar"></button><span class="muted" style="font-size:11px">${multi ? 'combinado · ' + ks.length + ' gráficos' : ''}</span></div>` : (multi ? '<div class="muted" style="font-size:11px;margin-bottom:4px">combinado</div>' : '');
+    const body = ks.map(k => e.area ? areaize(by[k].html) : by[k].html).join('<div class="dsep"></div>');
+    out += `<div class="chartcard dcomp ${DEMO.sel.has(idx) ? 'dsel' : ''} ${e.h ? 'dh' : ''}" data-idx="${idx}" style="${hh}">${ctl}${body}<div class="dhov"></div>${ed ? `<div class="dgrip" data-idx="${idx}" title="Arraste para mudar a altura"><i></i></div>` : ''}</div>`;
+  });
+  if (add) out += `<button class="dplus" data-act="demoPlus" data-v="${lay.length}">+ adicionar aqui</button>`;
+  if (!shown) out += '<div class="empty">Painel vazio. Use + Adicionar componente.</div>';
+  return out;
+}
+function demoToolbar() {
+  const names = Object.keys(DEMO.presets), cur = S.demoPreset || '';
+  const n = DEMO.sel.size, lay = demoLayout();
+  const oneMulti = n === 1 && (lay[[...DEMO.sel][0]]?.ks.length > 1);
+  return `<div class="row" style="gap:6px;flex-wrap:wrap">
+      <select class="txt" data-g="demoPreset" style="width:160px;height:28px"><option value="">Completa (todas)</option>${names.map(k => `<option value="${esc(k)}" ${k === cur ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select>
+      <input class="txt" data-g="demoPresetName" placeholder="nome da visão" value="${esc(S.demoPresetName || '')}" style="width:120px;height:28px"><button class="btn sm" data-act="demoPresetSave">${ic('save')}Salvar visão</button>
+      ${cur ? `<button class="btn sm ghost" data-act="demoPresetDel" title="Apagar esta visão">${ic('x')}</button>` : ''}
+      <button class="btn sm ${S.demoEdit ? 'pri' : ''}" data-act="demoEdit">${S.demoEdit ? 'Concluir edição' : 'Editar'}</button>
+      <button class="btn sm ${S.demoAdd ? 'pri' : ''}" data-act="demoAdd">${S.demoAdd ? 'Concluir' : '+ Adicionar componente'}</button></div>
+    <div class="dwin">
+      <label class="field" style="gap:4px"><span class="muted" style="font-size:11.5px">Coleta da demografia</span><select class="txt" data-g="sampling" style="height:28px">${SAMPLING.map(v => `<option value="${v}" ${v === (F?.telemetry_interval ?? 500) ? 'selected' : ''}>a cada ${fmt(v)} ticks</option>`).join('')}</select></label>
+      <label class="field" style="gap:4px"><span class="muted" style="font-size:11.5px">Janela do gráfico</span><select class="txt" data-g="demoWin" style="height:28px">${[['5k', 'Últimos 5 mil ticks'], ['30k', 'Últimos 30 mil'], ['100k', 'Últimos 100 mil'], ['25%', 'Último quarto da run'], ['Tudo', 'Run inteira'], ['custom', 'Personalizada (arraste)']].map(([v, l]) => `<option value="${v}" ${v === S.demoWin ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="tog" style="align-self:end;padding-bottom:4px"><input type="checkbox" data-act="demoFollow" ${S.demoFollow !== false ? 'checked' : ''}><span class="sw"></span><span class="tl"><span>Acompanhar o fim</span></span></label>
+    </div>
+    ${demoBrush()}
+    ${S.demoEdit ? `<div class="debar">${n ? `<b>${n} selecionado${n > 1 ? 's' : ''}</b><button class="btn sm" data-act="demoCombine" ${n > 1 ? '' : 'disabled'}>Combinar</button>${oneMulti ? '<button class="btn sm" data-act="demoSplit">Separar</button>' : ''}<button class="btn sm warn" data-act="demoDelete">Deletar</button><div class="grow"></div><button class="btn sm ghost" data-act="demoClearSel">Limpar seleção</button>` : `<span><b>Modo de edição</b> <span class="muted">· ≡ arrasta · marque para combinar ou deletar · a alça embaixo muda a altura</span></span>`}</div>` : ''}`;
+}
+function demoBrush() {
+  const all = TEL.samples; if (all.length < 2) return '';
+  const first = all[0].tick, last = all[all.length - 1].tick, span = Math.max(1, last - first);
+  const ys = all.map(s => s.population ?? 0), mx = Math.max(...ys, 1);
+  const step = Math.max(1, Math.floor(all.length / 300));
+  let d = ''; for (let i = 0; i < all.length; i += step) d += `${d ? 'L' : 'M'}${((all[i].tick - first) / span * 100).toFixed(2)} ${(38 - ys[i] / mx * 34).toFixed(1)}`;
+  const w = windowSamples(); const a = w[0]?.tick ?? first, b = w[w.length - 1]?.tick ?? last;
+  const L = (a - first) / span * 100, W = Math.max(1, (b - a) / span * 100);
+  const marks = S.events.map(e => `<span class="bmark" style="left:${((e.tick - first) / span * 100).toFixed(2)}%"></span>`).join('');
+  return `<div class="dbrush" data-first="${first}" data-last="${last}"><svg viewBox="0 0 100 40" preserveAspectRatio="none"><path d="${d}" stroke="var(--ac)" stroke-width="1.2" fill="none" vector-effect="non-scaling-stroke"/></svg>${marks}<div class="bwin" style="left:${L}%;width:${W}%" data-bw="m"><span class="bh l" data-bw="a"></span><span class="bh r" data-bw="b"></span></div></div>
+    <div class="hint mono" style="display:flex;justify-content:space-between;gap:8px"><span>ticks ${fmt(a)} → ${fmt(b)} · ${w.length} amostras</span><span>arraste a janela ou as bordas</span></div>`;
+}
 function demoCharts(big) {
   const w = windowSamples(); const h = big ? 170 : 96;
   if (w.length < 2) return `<div class="empty">Os gráficos aparecem a partir da segunda amostra (a cada ${fmt(F?.telemetry_interval ?? 500)} ticks).</div>`;
   const ticks = w.map(s => s.tick);
-  const card = (t, right, svg, legend = '') => `<div class="chartcard"><div class="ct"><b>${t}</b><span class="mono">${right}</span></div>${svg}${legend}</div>`;
+  DEMO.pending.length = 0;
+  const card = (t, right, svg, legend = '') => { const data = DEMO.pending.splice(0); DEMO.ser[t] = data[data.length - 1] || null; return { t, line: !!data.length, html: `<div class="ct"><b>${t}</b><span class="mono dval" data-k="${esc(t)}">${right}</span></div>${svg}${legend}` }; };
   const lg = items => `<div class="legend">${items.map(([c, l]) => `<span><i style="background:${c}"></i>${l}</span>`).join('')}</div>`;
   const last = w[w.length - 1];
   const rt = ticks.slice(1);
-  return [
+  const items = [
     card('População viva', fmt(last.population) + ' células', lineChart(ticks, [{ d: w.map(s => s.population), c: 'var(--ac)' }], { h })),
     card('População de fitoplâncton', fmt(last.phytoplankton ?? 0) + ' partículas', lineChart(ticks, [{ d: w.map(s => s.phytoplankton ?? 0), c: 'var(--ok)' }], { h })),
     card('Velocidade da simulação', fmt(last.tps ?? 0) + ' ticks/s', lineChart(ticks, [{ d: w.map(s => s.tps ?? 0), c: 'var(--wa)' }], { h }), lg([['var(--wa)', 'ticks por segundo no momento da amostra']])),
@@ -1010,7 +1066,8 @@ function demoCharts(big) {
     ...(last.membrane_max || last.membrane_breaches ? [card('Membranas rompidas', `${fmt(last.membrane_open ?? 0)} trechos abertos agora em ${fmt(last.membrane_open_colonies ?? 0)} colônias · ${fmt(last.membrane_breaches ?? 0)} rompimentos no total`, lineChart(rt, [{ d: rate(w, 'membrane_breaches'), c: 'var(--wa)' }], { h }), lg([['var(--wa)', 'rompimentos / 1k ticks (Queimar abrindo um trecho)']])), card('Trechos de membrana abertos', 'agora, a cada amostra', lineChart(ticks, [{ d: w.map(s => s.membrane_open ?? 0), c: 'var(--dg)' }, { d: w.map(s => s.membrane_open_colonies ?? 0), c: 'var(--mu)' }], { h }), lg([['var(--dg)', 'trechos abertos'], ['var(--mu)', 'colônias com trecho aberto']]))] : []),
     ...(last.phyto_colonies ? [card('Colônias de fitoplâncton', `${fmt(last.phyto_colonies)} colônias · maior ${fmt(last.phyto_colony_max)} · média ${fmt(last.phyto_colony_mean, 1)}`, lineChart(ticks, [{ d: w.map(s => s.phyto_colony_max ?? 0), c: 'var(--ok)' }, { d: w.map(s => s.phyto_colony_mean ?? 0), c: 'var(--mu)' }], { h }), lg([['var(--ok)', 'maior colônia (fitos)'], ['var(--mu)', 'tamanho médio']]))] : []),
     ...(last.phyto_gene_stock != null && last.phyto_gene_stock > 0 ? [card('Genoma do fitoplâncton', `estoque ${fmt(last.phyto_gene_stock * 100)}% · membrana ${fmt(last.phyto_gene_membrane * 100)}% · coesão ${fmt(last.phyto_gene_cohesion * 100)}%`, lineChart(ticks, [{ d: w.map(s => (s.phyto_gene_stock ?? 0) * 100), c: '#2fa84f' }, { d: w.map(s => (s.phyto_gene_membrane ?? 0) * 100), c: '#8c5a2d' }, { d: w.map(s => (s.phyto_gene_cohesion ?? 0) * 100), c: '#e1c83c' }, { d: w.map(s => (s.phyto_stock ?? 0) * 100), c: 'var(--mu)' }], { h }), lg([['#2fa84f', 'estoque %'], ['#8c5a2d', 'membrana %'], ['#e1c83c', 'coesão %'], ['var(--mu)', 'estoque cheio %']]))] : []),
-  ].join('');
+  ].flat();
+  return demoAssemble(items, big);
 }
 /* Livro-caixa de energia das células (V6.0.0): de onde vem e para onde vai. */
 const LEDGER_IN = [['ledger_food', 'comida (fito)'], ['ledger_biomass', 'biomassa'], ['ledger_prey', 'presas'], ['ledger_inserted', 'células inseridas']];
@@ -1145,6 +1202,7 @@ function lineChart(ticks, series, { h = 96, step, bands }) {
   const stepPath = step ? `<path d="${step.map((v, i) => `${i ? 'H' + X(ticks[i]).toFixed(1) + 'V' : 'M' + X(ticks[i]).toFixed(1) + ' '}${Y(v).toFixed(1)}`).join('')}" stroke="var(--wa)" stroke-dasharray="4 3" fill="none" stroke-width="1.2" vector-effect="non-scaling-stroke"/>` : '';
   const markers = S.events.filter(e => e.tick >= t0 && e.tick <= t1).map(e => { const x = X(e.tick); return `<line x1="${x}" x2="${x}" y1="0" y2="${h}" stroke="var(--wa)" stroke-dasharray="3 3" stroke-opacity=".7"><title>tick ${fmt(e.tick)} · ${esc(e.label)}</title></line><circle cx="${x}" cy="5" r="3" fill="var(--wa)"><title>tick ${fmt(e.tick)} · ${esc(e.label)}</title></circle>`; }).join('');
   const bandSvg = (bands || []).filter(b => (b.t1 ?? t1) >= t0 && b.t0 <= t1).map(b => { const x0 = X(Math.max(b.t0, t0)), x1 = X(Math.min(b.t1 ?? t1, t1)); return `<rect x="${x0}" y="0" width="${Math.max(1, x1 - x0)}" height="${h}" fill="var(--dg)" fill-opacity=".12"><title>${esc(b.label)}</title></rect><line x1="${X(b.t0)}" x2="${X(b.t0)}" y1="0" y2="${h}" stroke="var(--dg)" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"><title>${esc(b.label)}</title></line>`; }).join('');
+  DEMO.pending.push({ ticks, series, t0, t1 });
   return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="height:${h}px">${grid}${bandSvg}${stepPath}${series.map(s => `<path d="${path(s.d)}" stroke="${s.c}" fill="none" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`).join('')}${markers}</svg>`;
 }
 function histogram(h) {
@@ -1285,7 +1343,7 @@ function pressFullHtml() {
     <div class="chartcard" style="margin-top:12px"><div class="ct"><b>Desligamentos</b><span>faixas vermelhas nos gráficos = sol desligado</span></div>${pressRows(cortes)}</div></div>`;
 }
 function tabDemografia() {
-  const body = `<div class="sec-b" style="padding-top:12px">${samplingControl()}<div class="field"><div class="field-top"><label>Janela do gráfico</label></div>${segUI('demoWin', [['5k', '5k'], ['30k', '30k'], ['100k', '100k'], ['25%', '25%'], ['Tudo', 'Tudo']], S.demoWin)}</div>
+  const body = `<div class="sec-b" style="padding-top:12px">${demoToolbar()}
     <div class="hint mono">${demoHeader()}</div>${demoKpis()}${demoCharts(false)}</div>`;
   return head('Demografia', `Telemetria da sessão · amostra a cada ${fmt(F?.telemetry_interval ?? 500)} ticks`, `<button class="btn sm" data-act="demoFull">${ic('maxim')}Expandir</button>`) + `<div class="side-body">${body}</div>`;
 }
@@ -1435,6 +1493,13 @@ function modalContent(m) {
       `<button class="btn ghost" data-act="closeLayer">Cancelar</button><button class="btn pri" data-act="saveInd" data-v="${d.id}">${ic('save')}Salvar</button>`);
   }
   if (m === 'delInd') return shell('Apagar indivíduo?', `<p>“${esc(VIEW?.name || '')}” será removido do banco. Runs em andamento não mudam.</p><p>Esta ação não pode ser desfeita.</p>`, `<button class="btn ghost" data-act="closeLayer">Cancelar</button><button class="btn danger" data-act="deleteInd" data-v="${esc(VIEW?.key || '')}">Apagar</button>`);
+  if (m === 'demoAdd') {
+    const k = S.demoAddK, isLine = k && DEMO.ser[k];
+    const inPanel = new Set(demoLayout().flatMap(e => e.ks));
+    const list = DEMO.all.map(x => `<button class="choice ${x === k ? 'on' : ''}" data-act="demoAddPick" data-v="${esc(x)}" style="padding:7px 10px"><span style="flex:1"><b>${esc(x)}</b><small>${DEMO.ser[x] ? 'ao longo do tempo' : 'tabela ou distribuição'}${inPanel.has(x) ? ' · já está no painel' : ''}</small></span></button>`).join('');
+    const kinds = !k ? '<div class="hint">Escolha a estatística à esquerda; aqui aparecem os jeitos de mostrar.</div>' : isLine ? `<div class="choices"><button class="choice ${!S.demoAddArea ? 'on' : ''}" data-act="demoAddArea" data-v="0"><span><b>Linha</b><small>valor ao longo dos ticks</small></span></button><button class="choice ${S.demoAddArea ? 'on' : ''}" data-act="demoAddArea" data-v="1"><span><b>Área</b><small>linha preenchida: bom para volume</small></span></button></div>` : '<div class="choices"><button class="choice on"><span><b>Como hoje</b><small>tabela ou histograma, com os valores</small></span></button></div>';
+    return `<div class="modal" style="width:720px"><div class="modal-b"><h3>Qual estatística entra aqui?</h3><div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;max-height:60vh;overflow:auto"><div class="choices">${list}</div><div>${kinds}</div></div></div><div class="modal-f"><button class="btn ghost" data-act="closeLayer">Cancelar</button><button class="btn ${k ? 'pri' : ''}" data-act="demoAddOk" ${k ? '' : 'disabled'}>Adicionar</button></div></div>`;
+  }
   if (m === 'headless') return shell('Ativar execução headless?', `<p>A simulação continua, mas a arena deixa de ser desenhada e o motor para de enviar o mundo para a tela. Você verá tick, população e ticks/s.</p><p>Use para medir o teto de cálculo; o estado biológico continua o mesmo.</p>`, `<button class="btn ghost" data-act="closeLayer">Cancelar</button><button class="btn pri" data-act="headlessOn">${ic('bolt')}Ativar</button>`);
   return '';
 }
@@ -1462,7 +1527,7 @@ function renderStage() {
   if (S.pressFull) {
     ov.innerHTML = pressFullHtml();
   } else if (S.demoFull) {
-    ov.innerHTML = `<div class="demofull"><div class="demofull-h"><h2>Demografia da sessão</h2><span class="muted mono">${demoHeader()}</span><div class="grow"></div><div style="width:320px">${samplingControl()}</div><div style="width:300px">${segUI('demoWin', [['5k', '5k'], ['30k', '30k'], ['100k', '100k'], ['25%', '25%'], ['Tudo', 'Tudo']], S.demoWin)}</div><button class="btn" data-act="demoFull">${ic('x')}Fechar</button></div>
+    ov.innerHTML = `<div class="demofull"><div class="demofull-h"><h2>Demografia da sessão</h2><span class="muted mono">${demoHeader()}</span><div class="grow"></div><button class="btn" data-act="demoFull">${ic('x')}Fechar</button></div><div style="max-width:900px;margin-bottom:12px">${demoToolbar()}</div>
       <div class="demogrid">${demoKpis()}${demoCharts(true)}</div></div>`;
   } else ov.innerHTML = '';
   let b = '';
@@ -1558,6 +1623,20 @@ const ACT = {
   subBack() { S.sub = S.sub || {}; S.sub[S.tab] = null; S.mapTool = 'none'; if (S.tab === 'seres') sendColonyPanel(); renderPanel(); renderStage(); },
   worldPresetSave() { const name = (S.mapName || '').trim(); if (!name) { say('Dê um nome ao preset do mundo', false); return; } send({ type: 'map_preset_save', name }); S.presetName = S.presetName || {}; S.presetName.interacoes = name; ACT.presetSave('interacoes'); setTimeout(refreshStorage, 500); },
   worldPresetLoad(v, el) { send({ type: 'map_preset_load', file: v }); const name = el?.dataset?.name; const inter = (STORE.data?.presets?.interacoes || []).find(p => p.name === name); if (inter) { S.presetSel = S.presetSel || {}; S.presetSel.interacoes = inter.file; ACT.presetLoad('interacoes'); } },
+  demoEdit() { S.demoEdit = !S.demoEdit; DEMO.sel.clear(); S.demoAdd = false; demoRender(); },
+  demoAdd() { S.demoAdd = !S.demoAdd; demoRender(); },
+  demoSel(v) { const i = +v; DEMO.sel.has(i) ? DEMO.sel.delete(i) : DEMO.sel.add(i); demoRender(); },
+  demoClearSel() { DEMO.sel.clear(); demoRender(); },
+  demoCombine() { const lay = demoLayout().slice(), idx = [...DEMO.sel].sort((a, b) => a - b); if (idx.length < 2) return; const ks = idx.flatMap(i => lay[i].ks), h = idx.reduce((s, i) => s + (lay[i].h || 140), 0); const first = idx[0]; DEMO.layout = lay.map((e, i) => i === first ? { ks, h: Math.min(900, h) } : e).filter((_, i) => !idx.includes(i) || i === first); DEMO.sel.clear(); demoSave(); say('Combinados: as marcações e o mouse cruzam todos os gráficos'); demoRender(); },
+  demoSplit() { const lay = demoLayout(), i = [...DEMO.sel][0]; DEMO.layout = lay.flatMap((e, j) => j === i ? e.ks.map(k => ({ ks: [k] })) : [e]); DEMO.sel.clear(); demoSave(); demoRender(); },
+  demoDelete() { const n = DEMO.sel.size; DEMO.layout = demoLayout().filter((_, i) => !DEMO.sel.has(i)); DEMO.sel.clear(); demoSave(); say(`${n} removido${n > 1 ? 's' : ''} do painel (voltam por + Adicionar componente)`); demoRender(); },
+  demoPlus(v) { S.demoAddAt = +v; S.demoAddK = null; S.demoAddArea = false; S.modal = 'demoAdd'; renderLayer(); },
+  demoAddPick(v) { S.demoAddK = v; renderLayer(); },
+  demoAddArea(v) { S.demoAddArea = v === '1'; renderLayer(); },
+  demoAddOk() { if (!S.demoAddK) return; const lay = demoLayout().slice(); lay.splice(S.demoAddAt, 0, { ks: [S.demoAddK], area: S.demoAddArea || undefined }); DEMO.layout = lay; demoSave(); S.modal = null; renderLayer(); say(`${S.demoAddK} adicionado`); demoRender(); },
+  demoPresetSave() { const name = (S.demoPresetName || '').trim(); if (!name) { say('Dê um nome à visão', false); return; } DEMO.presets[name] = demoLayout(); S.demoPreset = name; demoSave(); say(`Visão "${name}" salva`); demoRender(); },
+  demoPresetDel() { delete DEMO.presets[S.demoPreset]; S.demoPreset = ''; demoSave(); demoRender(); },
+  demoFollow(v, el) { S.demoFollow = el.checked; demoRender(); },
   popToggle() { S.popOpen = S.popOpen === false; renderPanel(); },
   popArchToggle() { S.popArch = !S.popArch; renderPanel(); },
   popArchive(k) { const o = neuralOption(k); if (ARCH.set.has(k)) { ARCH.set.delete(k); say(`${o.name} voltou para a lista`); } else { if (S.init.neural === k) { say('Escolha outro indivíduo antes de arquivar o selecionado', false); return; } ARCH.set.add(k); say(`${o.name} arquivado`); } archSave(); renderPanel(); },
@@ -1673,6 +1752,10 @@ document.addEventListener('input', e => {
   if (t.dataset.g === 'sunRadius') { SUNB.radius = +t.value; t.closest('.field').querySelector('.unit').textContent = fmt(SUNB.radius) + ' u'; return; }
   if (t.dataset.g === 'sunPeak') { SUNB.peak = +t.value / 100; t.closest('.field').querySelector('.unit').textContent = t.value + '%'; return; }
   if (t.dataset.g === 'sunHard') { SUNB.hardness = +t.value / 100; t.closest('.field').querySelector('.unit').textContent = t.value + '%'; return; }
+  if (t.dataset.g === 'demoPresetName') { S.demoPresetName = t.value; return; }
+  if (t.dataset.g === 'demoPreset') { S.demoPreset = t.value; DEMO.layout = t.value ? JSON.parse(JSON.stringify(DEMO.presets[t.value] || [])) : null; DEMO.sel.clear(); demoSave(); demoRender(); return; }
+  if (t.dataset.g === 'sampling') { ACT.sampling(t.value); return; }
+  if (t.dataset.g === 'demoWin') { S.demoWin = t.value; if (t.value === 'custom' && !S.demoRange) { const w = windowSamples(); S.demoRange = { from: w[0]?.tick ?? 0, to: w[w.length - 1]?.tick ?? 1 }; } demoRender(); return; }
   if (t.dataset.g === 'sunPick' || t.dataset.g === 'buildPick') { S[t.dataset.g] = t.value; renderPanel(); return; }
   if (t.dataset.g === 'popQuery') { S.popQuery = t.value; const q = t.value.toLowerCase(); document.querySelectorAll('[data-popname]').forEach(el => { el.style.display = !q || el.dataset.popname.includes(q) ? '' : 'none'; }); return; }
   if (t.dataset.g === 'runName') { S.runName = t.value; return; }
@@ -2107,6 +2190,40 @@ function updateLive() {
   }
   if (d && isCel()) { S.obsKids = d.family?.children_alive || []; const i = cellIndex(d.id); if (i >= 0) S.obsPos = [F.xs[i], F.ys[i]]; }
 }
+function demoRender() { if (S.tab === 'demografia' && !S.collapsed) renderPanel(); if (S.demoFull) renderStage(); demoHoverApply(); }
+function demoValAt(k, frac) {
+  const s = DEMO.ser[k]; if (!s || !s.ticks.length) return null;
+  const tt = s.t0 + frac * (s.t1 - s.t0); let bi = 0, bd = Infinity; s.ticks.forEach((x, i) => { const d = Math.abs(x - tt); if (d < bd) { bd = d; bi = i; } });
+  return { tick: s.ticks[bi], vals: s.series.map(se => ({ c: se.c, v: se.d[bi] })) };
+}
+function demoHoverApply() {
+  const f = DEMO.hover;
+  document.querySelectorAll('.dcomp').forEach(c => { const h = c.querySelector('.dhov'); const svg = c.querySelector('svg'); if (!h) return; if (f == null || !svg) { h.style.display = 'none'; return; } const r = svg.getBoundingClientRect(), cr = c.getBoundingClientRect(); h.style.display = 'block'; h.style.left = (r.left - cr.left + f * r.width) + 'px'; });
+  document.querySelectorAll('.dval').forEach(el => { if (el.dataset.orig == null) el.dataset.orig = el.innerHTML; if (f == null) { el.innerHTML = el.dataset.orig; return; } const v = demoValAt(el.dataset.k, f); if (!v) return; el.innerHTML = `<span class="muted">tick ${fmt(v.tick)}</span> ` + v.vals.map(x => `<b style="color:${x.c}">${fmt(x.v, Math.abs(x.v) < 10 ? 2 : 0)}</b>`).join(' · '); });
+}
+document.addEventListener('mousemove', e => {
+  const g = DEMO.drag;
+  if (g && g.kind === 'grip') { const h = Math.max(70, Math.min(900, g.h0 + e.clientY - g.y0)); g.el.style.setProperty('--h', Math.round(h / g.n) + 'px'); g.el.classList.add('dh'); g.h = h; return; }
+  if (g && g.kind === 'brush') { const dx = (e.clientX - g.x0) / g.w * (g.last - g.first); let a = g.a0, b = g.b0; if (g.which === 'a') a = Math.min(g.b0 - 1, g.a0 + dx); else if (g.which === 'b') b = Math.max(g.a0 + 1, g.b0 + dx); else { const span = g.b0 - g.a0; a = Math.max(g.first, Math.min(g.last - span, g.a0 + dx)); b = a + span; } S.demoRange = { from: a, to: b }; S.demoWin = 'custom'; S.demoFollow = b >= g.last - 1 && S.demoFollow !== false; const bw = g.el.querySelector('.bwin'); bw.style.left = ((a - g.first) / (g.last - g.first) * 100) + '%'; bw.style.width = ((b - a) / (g.last - g.first) * 100) + '%'; return; }
+  const svg = e.target.closest && e.target.closest('.dcomp svg');
+  if (svg) { const r = svg.getBoundingClientRect(); DEMO.hover = clamp((e.clientX - r.left) / r.width, 0, 1); demoHoverApply(); }
+  else if (DEMO.hover != null && !(e.target.closest && e.target.closest('.dcomp'))) { DEMO.hover = null; demoHoverApply(); }
+});
+document.addEventListener('mousedown', e => {
+  const gr = e.target.closest && e.target.closest('.dgrip');
+  if (gr) { e.preventDefault(); const el = gr.closest('.dcomp'), lay = demoLayout(), i = +gr.dataset.idx; DEMO.busy = true; DEMO.drag = { kind: 'grip', el, i, y0: e.clientY, h0: lay[i]?.h || el.getBoundingClientRect().height - 40, n: lay[i]?.ks.length || 1 }; return; }
+  const bw = e.target.closest && e.target.closest('[data-bw]');
+  if (bw) { e.preventDefault(); const el = bw.closest('.dbrush'), w = windowSamples(); DEMO.busy = true; DEMO.drag = { kind: 'brush', el, which: bw.dataset.bw, x0: e.clientX, w: el.getBoundingClientRect().width, first: +el.dataset.first, last: +el.dataset.last, a0: w[0]?.tick ?? +el.dataset.first, b0: w[w.length - 1]?.tick ?? +el.dataset.last }; e.stopPropagation(); }
+}, true);
+window.addEventListener('mouseup', () => {
+  const g = DEMO.drag; if (!g) return; DEMO.drag = null; DEMO.busy = false;
+  if (g.kind === 'grip' && g.h) { const lay = demoLayout().slice(); lay[g.i] = { ...lay[g.i], h: Math.round(g.h) }; DEMO.layout = lay; demoSave(); }
+  demoRender();
+});
+document.addEventListener('dragstart', e => { const h = e.target.closest && e.target.closest('.dhandle'); if (!h || DEMO.sel.size) return; DEMO.dragIdx = +h.dataset.idx; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', h.dataset.idx); } catch { } DEMO.busy = true; });
+document.addEventListener('dragover', e => { const c = e.target.closest && e.target.closest('.dcomp'); if (DEMO.dragIdx == null || !c) return; e.preventDefault(); document.querySelectorAll('.dcomp.dover').forEach(x => x.classList.remove('dover')); c.classList.add('dover'); });
+document.addEventListener('drop', e => { const c = e.target.closest && e.target.closest('.dcomp'); if (DEMO.dragIdx == null || !c) return; e.preventDefault(); const from = DEMO.dragIdx, to = +c.dataset.idx; DEMO.dragIdx = null; DEMO.busy = false; if (from === to) { demoRender(); return; } const lay = demoLayout().slice(); const [it] = lay.splice(from, 1); lay.splice(to, 0, it); DEMO.layout = lay; demoSave(); demoRender(); });
+document.addEventListener('dragend', () => { if (DEMO.dragIdx != null) { DEMO.dragIdx = null; DEMO.busy = false; demoRender(); } });
 function loop(now) {
   frames++; if (now - fpsT > 1000) { fps = Math.round(frames * 1000 / (now - fpsT)); frames = 0; fpsT = now; }
   if (!F?.headless && S.mode !== 'lab') draw();
@@ -2146,7 +2263,7 @@ async function boot() {
   renderAll();
   setInterval(pollFrame, 33);
   setInterval(updateLive, 250);
-  setInterval(async () => { await pollTelemetry(); if (S.tab === 'demografia' && !S.collapsed) renderPanel(); if (S.demoFull || S.pressFull) renderStage(); }, 1500);
+  setInterval(async () => { await pollTelemetry(); if (DEMO.busy) return; if (S.tab === 'demografia' && !S.collapsed) { renderPanel(); demoHoverApply(); } if (S.demoFull || S.pressFull) { renderStage(); demoHoverApply(); } }, 1500);
   setInterval(() => pollGenetics(false), 2000);
   setInterval(renderChips, 1000);
   requestAnimationFrame(loop);
