@@ -46,7 +46,7 @@ const SPEEDS = ['1×', '10×', '100×', '1.000×', '10.000×', '100.000×', '1.0
 const MENTAL_SCALE = 40000;
 const TABS = [
   { id: 'sessao', label: 'Execução', icon: 'session' }, { id: 'biologia', label: 'Biologia', icon: 'bio' }, { id: 'mundo', label: 'Mundo', icon: 'env' },
-  { id: 'celulas', label: 'Células', icon: 'cells' }, { id: 'colonia', label: 'Colônia', icon: 'colony' },
+  { id: 'seres', label: 'Seres vivos', icon: 'cells' },
   { id: 'demografia', label: 'Demografia', icon: 'demo' }, { id: 'camadas', label: 'Camadas', icon: 'layers' },
   { id: 'spotter', label: 'Behavior Spotter', icon: 'target' },
   { id: 'pressao', label: 'Pressão', icon: 'pulse' },
@@ -277,7 +277,7 @@ function renderRail() {
 function renderPanel() {
   if (S.mode === 'lab') { $('#sideInner').innerHTML = ''; return; }
   const keep = $('.side-body')?.scrollTop || 0;
-  const fn = { sessao: tabSessao, biologia: tabBiologiaCards, mundo: tabMundo, celulas: tabCelulas, demografia: tabDemografia, camadas: tabCamadas, spotter: tabSpotter, pressao: tabPressao, colonia: tabColonia }[S.tab];
+  const fn = { sessao: tabSessao, biologia: tabBiologiaCards, mundo: tabMundo, seres: tabSeres, demografia: tabDemografia, camadas: tabCamadas, spotter: tabSpotter, pressao: tabPressao, colonia: tabColonia }[S.tab];
   $('#sideInner').innerHTML = fn();
   const sb = $('.side-body'); if (sb && renderPanel.lastTab === S.tab) sb.scrollTop = keep;
   renderPanel.lastTab = S.tab;
@@ -604,7 +604,7 @@ function colonyAt(wx, wy) {
   const id = F.food_colony[best]; let n = 0; for (const c of F.food_colony) if (c === id) n++;
   return n >= 2 ? { id, n } : null;
 }
-function sendColonyPanel() { send({ type: 'colony_panel', open: S.tab === 'colonia' && !S.collapsed, id: S.colonySel ?? null }); }
+function sendColonyPanel() { send({ type: 'colony_panel', open: isCol() && !S.collapsed, id: S.colonySel ?? null }); }
 // V9.5.1: ordena por qualquer coluna (clique no cabeçalho; clicar de novo inverte).
 function colonyOrder() {
   const list = (F?.colonies || []).slice(), k = S.colSort || 'size', dir = S.colDesc === false ? 1 : -1;
@@ -618,7 +618,7 @@ function openColony(id) {
   let sx = 0, sy = 0, n = 0; const fc = F?.food_colony || [];
   for (let i = 0; i < fc.length; i++) if (fc[i] === id) { sx += F.food[i * 2]; sy += F.food[i * 2 + 1]; n++; }
   if (n) { cam.cx = sx / n; cam.cy = sy / n; }
-  if (S.tab !== 'colonia' || S.collapsed) { S.tab = 'colonia'; S.collapsed = false; renderRail(); }
+  if (!isCol() || S.collapsed) { S.tab = 'seres'; S.sub = S.sub || {}; S.sub.seres = 'col'; S.collapsed = false; renderRail(); }
   sendColonyPanel(); renderPanel(); renderStage();
 }
 const ageText = a => a == null ? 'antes da abertura' : fmt(a) + ' ticks';
@@ -665,6 +665,24 @@ function colonyBody() {
       ${list.slice(0, 200).map(c => `<tr data-act="colOpen" data-v="${c.id}" style="cursor:pointer;border-bottom:1px solid rgba(128,128,128,.12)"><td style="padding:5px 8px">#${c.id}${c.membrane ? ' <span title="com membrana">◎</span>' : ''}</td><td class="mono" style="text-align:right;padding:5px 8px">${fmt(c.size)}</td><td class="mono" style="text-align:right;padding:5px 8px;${c.reds ? 'color:#e2504a' : ''}">${c.reds || '—'}</td><td class="mono" style="text-align:right;padding:5px 8px">${c.age == null ? '—' : fmt(c.age)}</td><td class="mono" style="text-align:right;padding:5px 8px">${fmt(c.reserve)}</td></tr>`).join('')}
     </table>
     <div class="hint" style="margin-top:10px">Clique no cabeçalho para ordenar (de novo inverte). Passe o mouse numa colônia na arena e clique para abrir. Idade "—" = nasceu antes de abrir este save. ◎ = com membrana.</div>`;
+}
+/* V11.0.3: Seres vivos (Célula e Colônia). Sempre há um ser observado, com halo na arena. */
+function isCel() { return S.tab === 'seres' && (S.sub || {}).seres === 'cel'; }
+function isCol() { return S.tab === 'seres' && (S.sub || {}).seres === 'col'; }
+function colonyCenters() { const m = new Map(), fc = F?.food_colony || []; for (let i = 0; i < fc.length; i++) { const id = fc[i]; if (!id) continue; const c = m.get(id) || { x: 0, y: 0, n: 0 }; c.x += F.food[i * 2]; c.y += F.food[i * 2 + 1]; c.n++; m.set(id, c); } m.forEach(c => { c.x /= c.n; c.y /= c.n; }); return m; }
+function nearestCell(x, y, skip) { let best = -1, bd = Infinity; if (!F) return null; for (let i = 0; i < F.ids.length; i++) { if (F.ids[i] === skip) continue; const d = (F.xs[i] - x) ** 2 + (F.ys[i] - y) ** 2; if (d < bd) { bd = d; best = i; } } return best >= 0 ? F.ids[best] : null; }
+function ensureObservedCell() { if (!F || !F.ids.length) return; if (S.selected != null && cellIndex(S.selected) >= 0) return; const id = nearestCell(cam.cx, cam.cy); if (id != null) { S.selected = id; send({ type: 'select', id }); pendingDetailRender = true; } }
+function tabSeres() {
+  const sub = (S.sub || {}).seres;
+  if (sub === 'cel' || sub === 'col') {
+    const crumb = `<div class="crumbbar"><button class="btn sm ghost" data-act="subBack">${ic('left')}Seres vivos</button><span class="pill ac">observando</span></div>`;
+    return crumb + (sub === 'cel' ? tabCelulas() : tabColonia());
+  }
+  const nCol = S.colCount ?? '—';
+  return head('Seres vivos', 'escolha o que observar') + `<div class="side-body"><div class="sec-b" style="padding-top:12px">
+    <button class="choice bigcard" data-act="subOpen" data-v="cel"><span class="cdot" style="background:var(--ac)"></span><span><b>Célula</b><small>${fmt(F?.population)} vivas · segue uma célula e, se ela morrer, um filho</small></span></button>
+    <button class="choice bigcard" data-act="subOpen" data-v="col"><span class="cdot" style="background:transparent;box-shadow:inset 0 0 0 3px var(--ok)"></span><span><b>Colônia</b><small>${nCol} colônias · segue uma colônia; se ela acabar, a mais próxima</small></span></button>
+    <div class="hint">Dentro de Célula ou Colônia sempre tem um ser selecionado, com destaque na arena. Clicar na arena troca o observado; o botão voltar do mouse volta para cá.</div></div></div>`;
 }
 function tabColonia() {
   const sub = S.colonySel != null ? `colônia #${S.colonySel}` : `${fmt((F?.colonies || []).length)} colônias com 2+ fitos`;
@@ -1484,7 +1502,7 @@ const ACT = {
   // V11.0.0: botão "voltar" do mouse. Fecha camada aberta; senão volta um nível no painel.
   back() {
     if (S.modal || S.drawer) { S.modal = null; S.drawer = null; renderLayer(); return; }
-    if (S.sub && S.sub[S.tab]) { S.sub[S.tab] = null; S.mapTool = 'none'; renderPanel(); renderStage(); return; }
+    if (S.sub && S.sub[S.tab]) { S.sub[S.tab] = null; S.mapTool = 'none'; if (S.tab === 'seres') sendColonyPanel(); renderPanel(); renderStage(); return; }
     const prev = (S.navHist || []).pop();
     if (prev && prev !== S.tab) { S.tab = prev; S.collapsed = false; S.mapTool = 'none'; sendColonyPanel(); renderRail(); renderPanel(); renderStage(); }
   },
@@ -1536,8 +1554,8 @@ const ACT = {
   },
   newSeed() { const a = Math.floor(Math.random() * 9e8 + 1e8), b = Math.floor(Math.random() * 1e9); S.init.seed = `${a}${String(b).padStart(9, '0')}`; renderPanel(); renderTop(); renderRail(); },
   neural(v) { S.init.neural = v; renderPanel(); renderTop(); renderRail(); },
-  subOpen(k) { S.sub = S.sub || {}; S.sub[S.tab] = k; S.mapTool = 'none'; renderPanel(); renderStage(); },
-  subBack() { S.sub = S.sub || {}; S.sub[S.tab] = null; S.mapTool = 'none'; renderPanel(); renderStage(); },
+  subOpen(k) { S.sub = S.sub || {}; S.sub[S.tab] = k; S.mapTool = 'none'; if (S.tab === 'seres') { if (k === 'cel') { S.cellsView = 'ind'; ensureObservedCell(); } if (k === 'col') S.colPick = S.colonySel == null; sendColonyPanel(); } renderPanel(); renderStage(); },
+  subBack() { S.sub = S.sub || {}; S.sub[S.tab] = null; S.mapTool = 'none'; if (S.tab === 'seres') sendColonyPanel(); renderPanel(); renderStage(); },
   worldPresetSave() { const name = (S.mapName || '').trim(); if (!name) { say('Dê um nome ao preset do mundo', false); return; } send({ type: 'map_preset_save', name }); S.presetName = S.presetName || {}; S.presetName.interacoes = name; ACT.presetSave('interacoes'); setTimeout(refreshStorage, 500); },
   worldPresetLoad(v, el) { send({ type: 'map_preset_load', file: v }); const name = el?.dataset?.name; const inter = (STORE.data?.presets?.interacoes || []).find(p => p.name === name); if (inter) { S.presetSel = S.presetSel || {}; S.presetSel.interacoes = inter.file; ACT.presetLoad('interacoes'); } },
   popToggle() { S.popOpen = S.popOpen === false; renderPanel(); },
@@ -1583,7 +1601,7 @@ const ACT = {
     const i = Math.max(0, F.ids.indexOf(S.selected));
     selectCell(F.ids[(i + (+v) + F.ids.length) % F.ids.length]);
   },
-  follow() { S.follow = !S.follow; if (S.follow && S.selected == null && F?.ids.length) selectCell(F.ids[0]); renderStage(); if (S.tab === 'celulas') renderPanel(); },
+  follow() { S.follow = !S.follow; if (S.follow && S.selected == null && F?.ids.length) selectCell(F.ids[0]); renderStage(); if (isCel()) renderPanel(); },
   fit() { cam.zoom = 1; cam.cx = INFO.world_width / 2; cam.cy = INFO.world_height / 2; S.follow = false; renderStage(); },
   openRep(v) { selectCell(+v); S.cellsView = 'ind'; renderPanel(); },
   linSel(v) { S.linSel = +v; if (S.linHl != null) { S.linHl = +v; send({ type: 'lineage_highlight', node: +v }); } renderPanel(); },
@@ -1615,7 +1633,7 @@ async function refreshCatalog() {
 }
 function selectCell(id) {
   S.selected = id; send({ type: 'select', id });
-  if (S.mode !== 'lab') { S.tab = 'celulas'; S.cellsView = 'ind'; S.collapsed = false; renderRail(); }
+  if (S.mode !== 'lab') { S.tab = 'seres'; S.sub = S.sub || {}; S.sub.seres = 'cel'; S.cellsView = 'ind'; S.collapsed = false; renderRail(); }
   pendingDetailRender = true;
 }
 let pendingDetailRender = false;
@@ -1738,7 +1756,7 @@ function computeView() {
   const d = window.devicePixelRatio || 1, cw = cv.width / d, ch = cv.height / d, pad = 24;
   const W = INFO.world_width, H = INFO.world_height;
   const fit = Math.min((cw - pad * 2) / W, (ch - pad * 2) / H);
-  if (S.colFollow && S.tab === 'colonia' && F.colony) { cam.cx += (F.colony.x - cam.cx) * 0.15; cam.cy += (F.colony.y - cam.cy) * 0.15; }
+  if (S.colFollow && isCol() && F.colony) { cam.cx += (F.colony.x - cam.cx) * 0.15; cam.cy += (F.colony.y - cam.cy) * 0.15; }
   if (S.follow && S.selected != null) { const i = cellIndex(S.selected); if (i >= 0) { cam.cx += (F.xs[i] - cam.cx) * 0.15; cam.cy += (F.ys[i] - cam.cy) * 0.15; } }
   view.s = fit * cam.zoom; view.ox = cw / 2 - cam.cx * view.s; view.oy = ch / 2 - cam.cy * view.s;
 }
@@ -1791,7 +1809,7 @@ function draw() {
     return any;
   };
   // V9.5.1: a colônia aberta no painel fica amarela, com contorno forte.
-  const selId = S.tab === 'colonia' && !S.collapsed && S.colonySel != null ? S.colonySel : null;
+  const selId = isCol() && !S.collapsed && S.colonySel != null ? S.colonySel : null;
   if (selId != null) {
     const pulse = 0.75 + 0.25 * Math.sin(performance.now() / 260);
     const ring = Math.max(3, 4 * view.s);
@@ -1864,6 +1882,7 @@ function draw() {
     const [sx, sy] = toScreen(F.xs[selIdx], F.ys[selIdx]), r = Math.max(2, F.radii[selIdx] * view.s);
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx, sy, r + 4, 0, 6.283); ctx.stroke();
     ctx.strokeStyle = 'rgba(90,169,230,.6)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(sx, sy, r + 9, 0, 6.283); ctx.stroke();
+    if (isCel()) { const k = (Math.sin(performance.now() / 260) + 1) / 2; ctx.save(); ctx.shadowColor = '#5aa9e6'; ctx.shadowBlur = 14 + 10 * k; ctx.strokeStyle = `rgba(90,169,230,${0.55 + 0.4 * k})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(sx, sy, r + 14 + 6 * k, 0, 6.283); ctx.stroke(); ctx.restore(); }
     if (S.layers.cones) { ctx.setLineDash([3, 4]); ctx.strokeStyle = 'rgba(255,255,255,.4)'; const R = F.ranges[selIdx] * view.s; for (let k = 0; k < 4; k++) { const a = Math.PI / 4 + k * Math.PI / 2; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(a) * R, sy + Math.sin(a) * R); ctx.stroke(); } ctx.setLineDash([]); }
   }
   // hover
@@ -2011,7 +2030,7 @@ async function pollFrame() {
     if (F.headless !== lastHeadless) { lastHeadless = F.headless; renderStage(); renderTop(); }
     if (F.map_dirty !== lastMapDirty) { lastMapDirty = F.map_dirty; renderRail(); if (S.tab === 'mundo') { renderPanel(); renderStage(); } }
     if (S.selected != null && !F.detail && prev && prev.detail) { pendingDetailRender = true; }
-    if (pendingDetailRender && S.tab === 'celulas') { pendingDetailRender = false; renderPanel(); }
+    if (pendingDetailRender && isCel()) { pendingDetailRender = false; renderPanel(); }
   } catch (err) { console.error(err); }
   frameBusy = false;
 }
@@ -2027,8 +2046,8 @@ async function pollTelemetry() {
   } catch (err) { console.error(err); TEL.error = String(err); }
 }
 async function pollGenetics(force) {
-  if (!force && !(S.tab === 'celulas' && S.cellsView === 'gen' && !S.collapsed && S.mode === 'sessao')) return;
-  try { const g = await invoke('genetics'); if (g) { GEN = g; if (S.tab === 'celulas' && S.cellsView === 'gen') renderPanel(); } } catch (err) { console.error(err); }
+  if (!force && !(isCel() && S.cellsView === 'gen' && !S.collapsed && S.mode === 'sessao')) return;
+  try { const g = await invoke('genetics'); if (g) { GEN = g; if (isCel() && S.cellsView === 'gen') renderPanel(); } } catch (err) { console.error(err); }
 }
 function updateLive() {
   if (!F) return;
@@ -2053,17 +2072,25 @@ function updateLive() {
     }
   }
   if (F.pressure) { const sk = F.pressure.ligado + F.pressure.estado; if (sk !== updateLive.sk) { updateLive.sk = sk; renderChips(); } }
-  if (S.tab === 'colonia' && !S.collapsed) {
+  if (F.colonies) S.colCount = F.colonies.length;
+  if (isCol() && !S.collapsed && F.colonies && F.colonies.length && (S.colPick || S.colonySel == null && S.colGone)) {
+    S.colPick = false; const cs = colonyCenters(), from = S.colLastPos;
+    let pick = null, bd = Infinity;
+    for (const c of F.colonies) { if (c.id === S.colonySel) continue; const p = cs.get(c.id); const d2 = from && p ? (p.x - from[0]) ** 2 + (p.y - from[1]) ** 2 : -c.size; if (d2 < bd) { bd = d2; pick = c.id; } }
+    if (pick != null) { const was = S.colGone ? S.colonySel : null; openColony(pick); if (was != null) say(`Colônia #${was} acabou · seguindo a #${pick}, a mais próxima`, true); }
+  }
+  if (isCol() && !S.collapsed) {
+    if (F.colony && F.colony.id === S.colonySel && F.colony.x != null) S.colLastPos = [F.colony.x, F.colony.y];
     if (S.colonySel != null && F.colony && F.colony.id === S.colonySel) {
       const h = S.colHist; if (h && h.id === F.colony.id && F.tick - h.last >= 100) { h.last = F.tick; h.pts.push(F.colony.size); if (h.pts.length > 300) h.pts.shift(); }
     } else if (S.colonySel != null && F.colonies && !F.colony && !S.colGone && !F.colonies.some(c => c.id === S.colonySel)) {
-      S.colGone = true; say(`A colônia #${S.colonySel} não existe mais`, false);
+      S.colGone = true; S.colPick = true;
     }
     const now = performance.now();
     if (!updateLive.ct || now - updateLive.ct > 400) { updateLive.ct = now; const b = document.getElementById('colBody'); if (b) b.innerHTML = colonyBody(); }
   }
   const d = F.detail;
-  if (d && S.tab === 'celulas' && S.cellsView === 'ind') {
+  if (d && isCel() && S.cellsView === 'ind') {
     if (!document.querySelector(`.cellhead`) || !document.querySelector('.cellhead b')?.textContent.includes('#' + d.id)) { renderPanel(); return; }
     set('cE', `${fmt(d.energy, 1)} / ${fmt(d.capacity)}`); set('cAge', `${fmt(d.age)} / ${fmt(d.max_age)}`); set('cKids', fmt(d.children));
     set('cConn', `${d.connections} / ${d.active_nodes}`); set('cSim', d.similar_id != null ? `#${d.similar_id} · ${fmt(d.similar * 100, 1)}%` : 'sem outra célula');
@@ -2071,9 +2098,14 @@ function updateLive() {
     const b = document.querySelector('[data-live="cEbar"]'); if (b) b.style.width = clamp(d.energy / d.capacity * 100, 0, 100) + '%';
     document.querySelectorAll('[data-nn]').forEach(n => { const i = +n.dataset.nn; if (!d.active[i] || n.dataset.unread) return; const v = d.slots[i] || 0; n.setAttribute('fill', sigColor(v)); n.setAttribute('r', 3 + Math.min(1, Math.abs(v)) * 2); });
     document.querySelectorAll('[data-w]').forEach(p => { const w = d.wires[+p.dataset.w]; if (w) p.setAttribute('stroke-opacity', 0.15 + Math.min(1, Math.abs(w[3])) * 0.7); });
-  } else if (S.selected != null && !d && S.tab === 'celulas' && S.cellsView === 'ind' && document.querySelector('.cellhead')) {
-    say(`A célula #${S.selected} morreu`, false); S.selected = null; S.follow = false; send({ type: 'select', id: null }); renderPanel();
+  } else if (S.selected != null && !d && isCel() && S.cellsView === 'ind' && document.querySelector('.cellhead') && cellIndex(S.selected) < 0) {
+    const dead = S.selected, kids = (S.obsKids || []).filter(id => cellIndex(id) >= 0);
+    let next = kids.length ? kids[Math.floor(Math.random() * kids.length)] : null, why = 'o filho';
+    if (next == null && S.obsPos) { next = nearestCell(S.obsPos[0], S.obsPos[1], dead); why = 'a mais próxima (sem filhos vivos)'; }
+    if (next != null) { say(`#${dead} morreu · seguindo ${why} #${next}`, true); S.selected = next; send({ type: 'select', id: next }); pendingDetailRender = true; renderPanel(); }
+    else { say(`A célula #${dead} morreu`, false); S.selected = null; S.follow = false; send({ type: 'select', id: null }); renderPanel(); }
   }
+  if (d && isCel()) { S.obsKids = d.family?.children_alive || []; const i = cellIndex(d.id); if (i >= 0) S.obsPos = [F.xs[i], F.ys[i]]; }
 }
 function loop(now) {
   frames++; if (now - fpsT > 1000) { fps = Math.round(frames * 1000 / (now - fpsT)); frames = 0; fpsT = now; }
