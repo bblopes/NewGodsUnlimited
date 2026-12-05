@@ -276,6 +276,31 @@ function renderPanel() {
   renderPanel.lastTab = S.tab;
 }
 
+/* V11.0.1: população inicial numa lista só, com busca, arquivar e apagar. */
+const ARCH = { set: new Set((() => { try { return JSON.parse(localStorage.getItem('ngu-arquivados') || '[]'); } catch { return []; } })()) };
+function archSave() { try { localStorage.setItem('ngu-arquivados', JSON.stringify([...ARCH.set])); } catch { } }
+function popBlock() {
+  const cur = neuralOption(S.init.neural), open = S.popOpen !== false, showArch = !!S.popArch;
+  const list = CATALOG.options.filter(o => ARCH.set.has(o.key) === showArch);
+  const nArch = CATALOG.options.filter(o => ARCH.set.has(o.key)).length;
+  const q = (S.popQuery || '').toLowerCase();
+  const row = o => `<div class="choice ${S.init.neural === o.key ? 'on' : ''}" data-popname="${esc(o.name.toLowerCase())}" style="padding:0;align-items:stretch;${q && !o.name.toLowerCase().includes(q) ? 'display:none' : ''}">
+      <button class="choice" style="border:0;background:none;flex:1;min-width:0" data-act="neural" data-v="${esc(o.key)}" ${o.compatible && !showArch ? '' : 'disabled'}><span class="rd"></span>${o.color ? `<span class="sw-c" style="background:${esc(o.color)};margin-top:1px"></span>` : ''}<span style="min-width:0"><b>${esc(o.name)} <span class="tag">${o.saved ? 'salvo' : 'embutido'}</span></b><small>${esc(o.description)}</small></span></button>
+      <button class="btn icon ghost" style="height:auto;width:34px;border-radius:0" data-act="viewInd" data-v="${esc(o.key)}" title="Ver o indivíduo">${ic('eye')}</button>
+      <button class="btn icon ghost" style="height:auto;width:34px;border-radius:0 ${showArch && o.saved ? '0 0' : '8px 8px'} 0" data-act="popArchive" data-v="${esc(o.key)}" title="${showArch ? 'Reativar' : 'Arquivar'}">${ic(showArch ? 'undo' : 'x')}</button>
+      ${showArch && o.saved ? `<button class="btn sm ghost danger" style="height:auto;border-radius:0 8px 8px 0" data-act="popDelete" data-v="${esc(o.key)}">${S.delArm === 'ind:' + o.key ? 'Confirmar' : 'Apagar'}</button>` : ''}</div>`;
+  return `<div class="field" style="border:1px solid var(--bd2);border-radius:8px;overflow:hidden;gap:0">
+    <button class="sec-h" style="padding:9px 10px;background:var(--s2)" data-act="popToggle"><span class="chev" style="display:inline-flex;transform:${open ? 'none' : 'rotate(-90deg)'}">${ic('chev')}</span>População inicial<span class="meta">${cur.color ? `<span class="sw-c" style="background:${esc(cur.color)}"></span>` : ''}${esc(cur.name)}</span></button>
+    ${open ? `<div style="padding:8px;display:flex;flex-direction:column;gap:6px">
+      <div class="hint">As células iniciais são cópias deste indivíduo, cada uma com uma rodada de mutação.</div>
+      <input class="txt" data-g="popQuery" placeholder="Buscar indivíduo" value="${esc(S.popQuery || '')}">
+      ${showArch ? '<div class="hint" style="color:var(--wa)">Arquivados: não aparecem na lista. Reative ou apague de vez (só os salvos).</div>' : ''}
+      <div class="choices">${list.length ? list.map(row).join('') : `<div class="hint">${showArch ? 'Nenhum arquivado.' : 'Nada aqui.'}</div>`}</div>
+      <button class="btn sm ghost" style="align-self:flex-start" data-act="popArchToggle">${showArch ? 'Voltar para a lista' : `Mostrar arquivados (${nArch})`}</button>
+      ${CATALOG.bank_error ? `<div class="hint" style="color:var(--dg)">${esc(CATALOG.bank_error)}</div>` : ''}
+      ${!showArch && !CATALOG.options.some(o => o.saved) ? `<div class="hint">Abra uma célula e clique em <b>${ic('save')} Salvar</b> para ela aparecer aqui.</div>` : ''}
+    </div>` : ''}</div>`;
+}
 function tabSessao() {
   const ip = initPending().length;
   const neural = neuralOption(S.init.neural);
@@ -302,20 +327,16 @@ function tabSessao() {
       ${slider('init.cells', 'Células iniciais', 1, 3000, 1)}
       ${toggle('init.warmup', 'Pré-aquecimento', 'A run começa só com fito, em velocidade máxima; as células entram quando houver fito suficiente')}
       ${S.init.warmup !== false ? slider('init.warmup_phyto', 'Fitos para as células entrarem', 200, 20000, 100, 'fitos', '<span>no mapa padrão, 3000 fitos levam uns 6 mil ticks</span>') : ''}
-      <div class="field"><div class="field-top"><label>População inicial</label><span class="unit" style="margin-left:auto">${ic('eye')} abre o indivíduo</span></div>
-        <div class="hint">As células iniciais são cópias deste indivíduo, cada uma com uma rodada de mutação.</div>
-        <div class="field-top" style="margin-top:6px"><label>Embutidos</label></div>
-        <div class="choices">${CATALOG.options.filter(o => !o.saved).map(option).join('')}</div>
-        <div class="field-top" style="margin-top:6px"><label>Indivíduos salvos</label><span class="unit" style="margin-left:auto">${saved.length}</span></div>
-        ${saved.length ? `<div class="choices">${saved.map(option).join('')}</div>` : `<div class="hint">Abra uma célula em <b>Células › Indivíduo</b> e clique em <b>${ic('save')} Salvar</b> para ela aparecer aqui.</div>`}
-        ${CATALOG.bank_error ? `<div class="hint" style="color:var(--dg)">${esc(CATALOG.bank_error)}</div>` : ''}</div>
+      ${popBlock()}
       ${toggle('init.amadeus', 'Modo Amadeus', 'Uma única célula central; descendentes ainda mutam')}
       <button class="btn ${ip ? 'warn' : ''} block" data-act="askRestart">${ic('restart')}Reiniciar com estas condições</button>
     `, `<span class="tag ${ip ? 'wa' : ''}">ao reiniciar</span>`)}
-    ${section('s-insert', 'Inserir célula', `
-      <div class="hint">Cria uma célula no ponto clicado sem reiniciar a run: uma cópia exata do indivíduo escolhido acima, <b>${esc(neural.name)}</b>.</div>
-      <button class="btn ${S.insert ? 'pri' : ''} block" data-act="insert">${ic(S.insert ? 'x' : 'plus')}${S.insert ? 'Cancelar inserção' : 'Inserir célula no mapa'}</button>
-    `)}
+    ${section('s-insert', 'Inserir', `
+      <div class="seg"><button class="${S.insertKind !== 'fito' ? 'on' : ''}" data-act="insertKind" data-v="cel">Célula</button><button class="${S.insertKind === 'fito' ? 'on' : ''}" data-act="insertKind" data-v="fito">Fitoplâncton</button></div>
+      <div class="hint">${S.insertKind === 'fito' ? 'Um fito por clique, com colônia própria. Mais controle (corpo, quantidade) vem na Placa de Petri.' : `Uma cópia exata de <b>${esc(neural.name)}</b> (o selecionado na população inicial) por clique.`}</div>
+      <button class="btn ${S.insert ? 'pri' : ''} block" data-act="insert">${ic(S.insert ? 'x' : 'plus')}${S.insert ? `Sair do modo de inserção · ${fmt(S.insertCount || 0)} inseridas` : 'Inserir no mapa'}</button>
+      <div class="hint">O modo fica ligado até você sair: Esc, clique direito ou este botão.</div>
+    `, '<span class="tag">sem reiniciar</span>')}
     ${section('s-persist', 'Runs salvas', runsBlock())}`;
   return head('Execução', `run #${String(F?.run_id ?? '').slice(-7)}`) + `<div class="side-body">${body}</div>`;
 }
@@ -1371,7 +1392,7 @@ function renderStage() {
   } else ov.innerHTML = '';
   let b = '';
   const neural = neuralOption(S.init.neural);
-  if (S.insert) b = `<div class="banner">${ic('plus')}<span>Inserir célula <b>${esc(neural.name)}</b> · clique no mapa</span><span class="kbd">Esc</span><button class="btn sm ghost" data-act="insert">Cancelar</button></div>`;
+  if (S.insert) b = `<div class="banner">${ic('plus')}<span>Inserindo <b>${S.insertKind === 'fito' ? 'fitoplâncton' : 'célula ' + esc(neural.name)}</b> · cada clique insere um · clique direito sai</span><span class="pill ac">${fmt(S.insertCount || 0)} inseridas</span><span class="kbd">Esc</span><button class="btn sm ghost" data-act="insert">Sair</button></div>`;
   else if (editingMap()) b = `<div class="banner wa">${ic(S.mapTool === 'shade' ? 'sun' : S.mapTool)}<span>Editando mapa · ${{ wall: 'Parede', eraser: 'Borracha', sun: 'Pincel de luz', shade: 'Sombra' }[S.mapTool]}${SUN_TOOLS.includes(S.mapTool) ? ` · raio ${fmt(SUNB.radius)} u · pico ${fmt(SUNB.peak * 100)}% · força ${fmt(SUNB.hardness * 100)}%` : ' · raio ' + S.brush}</span>${F?.map_dirty ? '<button class="btn sm warn" data-act="mapApply">Aplicar mapa</button>' : ''}<button class="btn sm ghost" data-act="tool" data-v="none">Sair</button></div>`;
   $('#stageBanner').innerHTML = b;
   renderChips();
@@ -1458,7 +1479,12 @@ const ACT = {
   },
   newSeed() { const a = Math.floor(Math.random() * 9e8 + 1e8), b = Math.floor(Math.random() * 1e9); S.init.seed = `${a}${String(b).padStart(9, '0')}`; renderPanel(); renderTop(); renderRail(); },
   neural(v) { S.init.neural = v; renderPanel(); renderTop(); renderRail(); },
-  insert() { S.insert = !S.insert; if (S.insert) S.mapTool = 'none'; renderPanel(); renderStage(); renderStatus(); },
+  popToggle() { S.popOpen = S.popOpen === false; renderPanel(); },
+  popArchToggle() { S.popArch = !S.popArch; renderPanel(); },
+  popArchive(k) { const o = neuralOption(k); if (ARCH.set.has(k)) { ARCH.set.delete(k); say(`${o.name} voltou para a lista`); } else { if (S.init.neural === k) { say('Escolha outro indivíduo antes de arquivar o selecionado', false); return; } ARCH.set.add(k); say(`${o.name} arquivado`); } archSave(); renderPanel(); },
+  popDelete(k) { if (S.delArm !== 'ind:' + k) { S.delArm = 'ind:' + k; renderPanel(); return; } S.delArm = null; ARCH.set.delete(k); archSave(); send({ type: 'delete_individual', key: k }); say('Indivíduo apagado do banco'); },
+  insertKind(v) { S.insertKind = v; renderPanel(); renderStage(); },
+  insert() { S.insert = !S.insert; if (S.insert) { S.mapTool = 'none'; S.insertCount = 0; } renderPanel(); renderStage(); renderStatus(); },
   setf(v, t) { setF(t.dataset.f, v); renderPanel(); renderTop(); renderRail(); renderStatus(); },
   sec(v) { const cur = S.sections[v] ?? true; S.sections[v] = !cur; const el = document.querySelector(`[data-act="sec"][data-v="${v}"]`)?.parentElement; if (el) el.classList.toggle('closed', cur); },
   cgroup(v) { S.cellGroups[v] = !S.cellGroups[v]; renderPanel(); },
@@ -1568,6 +1594,7 @@ document.addEventListener('input', e => {
   if (t.dataset.g === 'sunRadius') { SUNB.radius = +t.value; t.closest('.field').querySelector('.unit').textContent = fmt(SUNB.radius) + ' u'; return; }
   if (t.dataset.g === 'sunPeak') { SUNB.peak = +t.value / 100; t.closest('.field').querySelector('.unit').textContent = t.value + '%'; return; }
   if (t.dataset.g === 'sunHard') { SUNB.hardness = +t.value / 100; t.closest('.field').querySelector('.unit').textContent = t.value + '%'; return; }
+  if (t.dataset.g === 'popQuery') { S.popQuery = t.value; const q = t.value.toLowerCase(); document.querySelectorAll('[data-popname]').forEach(el => { el.style.display = !q || el.dataset.popname.includes(q) ? '' : 'none'; }); return; }
   if (t.dataset.g === 'runName') { S.runName = t.value; return; }
   if (t.dataset.g === 'mapName') { S.mapName = t.value; return; }
   if (['sunPresetName', 'buildPresetName', 'mixSun', 'mixBuild'].includes(t.dataset.g)) { S[t.dataset.g] = t.value; return; }
@@ -1806,9 +1833,9 @@ function draw() {
   } else tip.style.display = 'none';
   // fantasma de inserção
   if (S.insert && mouse.inside) {
-    const [wx, wy] = toWorld(mouse.x, mouse.y), rr = INFO.cell_radius * 1.1;
+    const fito = S.insertKind === 'fito', [wx, wy] = toWorld(mouse.x, mouse.y), rr = fito ? 5 : INFO.cell_radius * 1.1;
     let ok = !isWallAt(wx, wy) && wx > rr && wy > rr && wx < W - rr && wy < H - rr;
-    if (ok) for (let i = 0; i < F.ids.length; i++) { const dx = F.xs[i] - wx, dy = F.ys[i] - wy; if (dx * dx + dy * dy < (F.radii[i] + rr) ** 2) { ok = false; break; } }
+    if (ok && !fito) for (let i = 0; i < F.ids.length; i++) { const dx = F.xs[i] - wx, dy = F.ys[i] - wy; if (dx * dx + dy * dy < (F.radii[i] + rr) ** 2) { ok = false; break; } }
     S.insertOk = ok;
     ctx.fillStyle = ok ? 'rgba(90,169,230,.35)' : 'rgba(229,104,107,.3)'; ctx.strokeStyle = ok ? '#5aa9e6' : '#e5686b'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]);
     ctx.beginPath(); ctx.arc(mouse.x, mouse.y, Math.max(5, rr * view.s), 0, 6.283); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
@@ -1884,8 +1911,9 @@ cv.addEventListener('mouseup', e => {
     send({ type: 'record_mark', text: '', numero, x: wx, y: wy }); renderStage(); return;
   }
   if (S.insert) {
-    if (!S.insertOk) { say('Posição inválida: parede, borda ou célula no lugar', false); return; }
-    send({ type: 'insert', x: wx, y: wy, neural: S.init.neural }); S.insert = false; renderPanel(); renderStage(); renderStatus(); return;
+    if (S.insertKind === 'fito') { send({ type: 'insert_phyto', x: wx, y: wy }); }
+    else { if (!S.insertOk) { say('Posição inválida: parede, borda ou célula no lugar', false); return; } send({ type: 'insert', x: wx, y: wy, neural: S.init.neural }); }
+    S.insertCount = (S.insertCount || 0) + 1; renderPanel(); renderStage(); return;
   }
   if (editingMap()) return;
   const h = cellAt(wx, wy); if (h >= 0) { selectCell(F.ids[h]); return; }
