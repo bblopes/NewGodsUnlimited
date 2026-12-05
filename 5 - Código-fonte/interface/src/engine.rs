@@ -128,6 +128,9 @@ pub struct EnvSettings {
     /// V6.0.1: chance de cada bit do genoma do fito virar no nascimento.
     #[serde(default = "default_phyto_flip")]
     pub phyto_flip: f32,
+    /// V11.0.5: genes mutadores (mutação da mutação) ligados.
+    #[serde(default = "default_true")]
+    pub mutators_on: bool,
     /// V6.0.3: membrana. Joelho da grossura, desgaste da reserva, regeneração
     /// do trecho (pontos/tick) e tensão da membrana.
     #[serde(default = "default_membrane_knee")]
@@ -409,6 +412,10 @@ fn default_phyto_limit() -> f32 {
     DEFAULT_PHYTOPLANKTON_STOCK_LIMIT
 }
 
+fn default_true() -> bool {
+    true
+}
+
 fn default_phyto_flip() -> f32 {
     DEFAULT_PHYTOPLANKTON_BIT_FLIP
 }
@@ -443,6 +450,7 @@ impl Default for EnvSettings {
             phyto_gen: DEFAULT_PHYTOPLANKTON_GENERATION,
             phyto_limit: default_phyto_limit(),
             phyto_flip: default_phyto_flip(),
+            mutators_on: true,
             membrane_knee: DEFAULT_MEMBRANE_KNEE,
             membrane_decay: DEFAULT_MEMBRANE_DECAY,
             membrane_regen: DEFAULT_MEMBRANE_REGEN,
@@ -1823,6 +1831,7 @@ fn make_world(
     }
     world.set_phytoplankton_reproduction_rate(env.phyto_gen);
     world.set_phytoplankton_genetics(env.phyto_limit, env.phyto_flip);
+    world.mutators_enabled = env.mutators_on;
     world.set_phytoplankton_metabolism(env.phyto_metab);
     world.set_membrane_settings(env.membrane_knee, env.membrane_decay, env.membrane_regen, env.membrane_tension);
     world.set_burn_settings(env.burn_intensity, env.burn_cost, env.membrane_adhesion);
@@ -2031,6 +2040,7 @@ impl WorkerState {
                 self.flow = self.env.flow_field(self.init.seed());
                 self.world.set_phytoplankton_reproduction_rate(self.env.phyto_gen);
                 self.world.set_phytoplankton_genetics(self.env.phyto_limit, self.env.phyto_flip);
+                self.world.mutators_enabled = self.env.mutators_on;
                 self.world.set_phytoplankton_metabolism(self.env.phyto_metab);
                 self.world.set_membrane_settings(self.env.membrane_knee, self.env.membrane_decay, self.env.membrane_regen, self.env.membrane_tension);
                 self.world.set_burn_settings(self.env.burn_intensity, self.env.burn_cost, self.env.membrane_adhesion);
@@ -2350,6 +2360,7 @@ impl WorkerState {
                     self.flow = self.env.flow_field(self.init.seed());
                     self.world.set_phytoplankton_reproduction_rate(self.env.phyto_gen);
                     self.world.set_phytoplankton_genetics(self.env.phyto_limit, self.env.phyto_flip);
+                self.world.mutators_enabled = self.env.mutators_on;
                     self.world.set_phytoplankton_metabolism(self.env.phyto_metab);
                     self.world.set_membrane_settings(self.env.membrane_knee, self.env.membrane_decay, self.env.membrane_regen, self.env.membrane_tension);
                     self.world.set_burn_settings(self.env.burn_intensity, self.env.burn_cost, self.env.membrane_adhesion);
