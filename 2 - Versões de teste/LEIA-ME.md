@@ -68,6 +68,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 | `V10 - Linhagens e heranças/V10.1.0/` | ✨ Estações: sol em onda (média, amplitude, período) com curva desenhada e gráfico na Demografia; protocolo antigo renomeado para Cortes brutos de Sol | 30/11/2026 |
 | `V11 - Revamp da navegação/V11.0.0/` | 🖥️ Sandbox, Placa de Petri e Viveiro no topo; botão de desenho (headless) no cabeçalho; aba Execução; botão voltar do mouse | 05/12/2026 |
 | `V11 - Revamp da navegação/V11.0.1/` | 🖥️ População inicial numa lista só (busca, arquivar, reativar, apagar); Inserir célula ou fito em modo contínuo | 05/12/2026 |
+| `V11 - Revamp da navegação/V11.0.2/` | 🖥️ Aba Mundo (Física + Mapa) e Biologia em cards; preset de sol e de construção dentro das seções; presets do mundo; pendência nos cards | 05/12/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.4/` | Sensor de contato com membrana (Mb) e motor Queimar (Qm); Baseline já perfura; membrana segura a comida; empuxo × coesão, adesão e fagocitose pela colônia | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.7/` | Pré-aquecimento: a run abre só com fito e as células entram com 3000 fitos; abre e já roda | 29/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.6/` | Membrana só em colônia com 8+ fitos, fina (<6) não bloqueia, teto de 40; a Baseline volta a comer | 29/11/2026 |
