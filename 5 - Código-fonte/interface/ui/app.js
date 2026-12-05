@@ -45,8 +45,8 @@ const ic = n => `<svg class="i" viewBox="0 0 24 24">${IC[n] || ''}</svg>`;
 const SPEEDS = ['1×', '10×', '100×', '1.000×', '10.000×', '100.000×', '1.000.000×'];
 const MENTAL_SCALE = 40000;
 const TABS = [
-  { id: 'sessao', label: 'Execução', icon: 'session' }, { id: 'biologia', label: 'Biologia', icon: 'bio' }, { id: 'ambiente', label: 'Física', icon: 'env' },
-  { id: 'mapa', label: 'Mapa', icon: 'map' }, { id: 'celulas', label: 'Células', icon: 'cells' }, { id: 'colonia', label: 'Colônia', icon: 'colony' },
+  { id: 'sessao', label: 'Execução', icon: 'session' }, { id: 'biologia', label: 'Biologia', icon: 'bio' }, { id: 'mundo', label: 'Mundo', icon: 'env' },
+  { id: 'celulas', label: 'Células', icon: 'cells' }, { id: 'colonia', label: 'Colônia', icon: 'colony' },
   { id: 'demografia', label: 'Demografia', icon: 'demo' }, { id: 'camadas', label: 'Camadas', icon: 'layers' },
   { id: 'spotter', label: 'Behavior Spotter', icon: 'target' },
   { id: 'pressao', label: 'Pressão', icon: 'pulse' },
@@ -145,6 +145,13 @@ function updatePresetBadges() {
   document.querySelectorAll('[data-preset-dirty]').forEach(el => { const sec = el.dataset.presetDirty, base = (S.presetBase || {})[sec]; el.textContent = base && base.snap !== presetSnap(sec) ? 'Alterado' : ''; });
 }
 function section(key, title, body, meta = '', defOpen = true) {
+  if (CARD.on) {
+    if (CARD.skip.has(key)) return '';
+    if (CARD.pass.has(key)) return body;
+    CARD.found.push({ key, title, meta, dirty: /class="(field|tog|seg)[^"]*\bdirty\b/.test(body) });
+    if (CARD.sel === key) CARD.body = body;
+    return '';
+  }
   const open = S.sections[key] ?? defOpen;
   return `<div class="sec ${open ? '' : 'closed'}"><button class="sec-h" data-act="sec" data-v="${key}"><span class="chev">${ic('chev')}</span>${title}<span class="meta">${meta}</span></button><div class="sec-b">${body}</div></div>`;
 }
@@ -258,7 +265,7 @@ function renderTop() {
 /* ------------------------------ Trilho de abas ------------------------------ */
 function renderRail() {
   const lab = S.mode === 'lab';
-  const dots = { biologia: bioPending().length > 0, ambiente: physPending().length > 0, sessao: initPending().length > 0, mapa: !!F?.map_dirty };
+  const dots = { biologia: bioPending().length > 0, mundo: physPending().length > 0 || !!F?.map_dirty, sessao: initPending().length > 0 };
   $('#rail').innerHTML = lab ? '' : TABS.map(t => `<button class="${t.id === S.tab && !S.collapsed ? 'on' : ''}" data-act="tab" data-v="${t.id}" title="${t.label}">${ic(t.icon)}${t.label}${dots[t.id] ? '<span class="dot"></span>' : ''}</button>`).join('') +
     `<div class="sp"></div><button data-act="collapse" title="${S.collapsed ? 'Abrir painel' : 'Recolher painel'}">${ic(S.collapsed ? 'collapse' : 'expand')}${S.collapsed ? 'Abrir' : 'Recolher'}</button>`;
   $('#main').classList.toggle('collapsed', S.collapsed || lab);
@@ -270,7 +277,7 @@ function renderRail() {
 function renderPanel() {
   if (S.mode === 'lab') { $('#sideInner').innerHTML = ''; return; }
   const keep = $('.side-body')?.scrollTop || 0;
-  const fn = { sessao: tabSessao, biologia: tabBiologia, ambiente: tabAmbiente, mapa: tabMapa, celulas: tabCelulas, demografia: tabDemografia, camadas: tabCamadas, spotter: tabSpotter, pressao: tabPressao, colonia: tabColonia }[S.tab];
+  const fn = { sessao: tabSessao, biologia: tabBiologiaCards, mundo: tabMundo, celulas: tabCelulas, demografia: tabDemografia, camadas: tabCamadas, spotter: tabSpotter, pressao: tabPressao, colonia: tabColonia }[S.tab];
   $('#sideInner').innerHTML = fn();
   const sb = $('.side-body'); if (sb && renderPanel.lastTab === S.tab) sb.scrollTop = keep;
   renderPanel.lastTab = S.tab;
@@ -387,6 +394,45 @@ function drawMoveChart() {
   const html = `<table style="width:100%;font-size:11px;margin-top:8px;border-collapse:collapse"><tr style="opacity:.6;text-align:left"><th>Energia</th><th>Vel. máx.</th><th>antiga</th><th>Nado/tick</th><th>antigo</th></tr>${pts.map(row).join('')}</table>`;
   if (tb && tb.innerHTML !== html) tb.innerHTML = html;
 }
+/* V11.0.2: abas em cards. As seções viram cards; clicar abre a seção; voltar (ou o botão voltar do mouse) sobe um nível. */
+const CARD = { on: false, sel: null, found: [], body: null, skip: new Set(), pass: new Set() };
+const CARD_INFO = {
+  'b-cel-rep': ['Reprodução', 'mínimo e limite de energia', 'cells'], 'b-dec': ['Decisões caras', 'custos de agir, queimar, fadiga', 'bolt'], 'b-peso': ['Peso da energia', 'energia guardada pesa no nado', 'pulse'],
+  'b-fito': ['Fitoplâncton', 'abiogênese, membrana, vermelho', 'bio'], 'b-bio': ['Biomassa', 'degradação, gravidade, mordida', 'colony'],
+  'a-corr': ['Corrente', 'modelo e intensidade', 'env'], 'a-sol': ['Sol', 'malha de luz, valores e preset', 'sun'], 'a-dens': ['Interações', 'anti-cramming', 'cells'], 'm-tools': ['Construção', 'paredes e preset de construção', 'map'],
+};
+function cardTab(tab, title, sub, extraHead, render, groups, homeExtra) {
+  S.sub = S.sub || {};
+  CARD.on = true; CARD.sel = S.sub[tab] || null; CARD.found = []; CARD.body = null;
+  try { render(); } finally { CARD.on = false; }
+  const found = Object.fromEntries(CARD.found.map(c => [c.key, c]));
+  if (CARD.sel && CARD.body != null) {
+    const info = CARD_INFO[CARD.sel] || [found[CARD.sel]?.title || ''];
+    return `<div class="side-head"><button class="btn sm ghost" data-act="subBack">${ic('left')}${title}</button><h2>${info[0]}</h2>${extraHead || ''}</div><div class="side-body"><div class="sec-b" style="padding-top:12px">${CARD.body}</div></div>`;
+  }
+  const card = k => { const c = found[k]; if (!c) return ''; const info = CARD_INFO[k] || [c.title, '', 'chev']; const dirty = c.dirty || (k === 'm-tools' || k === 'a-sol') && !!F?.map_dirty;
+    return `<button class="choice cardnav" data-act="subOpen" data-v="${k}">${ic(info[2])}<span style="flex:1;min-width:0"><b>${info[0]}</b><small>${info[1]}</small></span>${dirty ? '<span class="dirtydot" title="alteração não aplicada"></span>' : ''}${ic('right')}</button>`; };
+  const home = groups.map(([g, keys]) => `<div class="grp">${g}</div>${keys.map(card).join('')}`).join('');
+  return head(title, sub, extraHead) + `<div class="side-body"><div class="sec-b" style="padding-top:8px">${home}${homeExtra ? homeExtra() : ''}</div></div>`;
+}
+function tabMundo() {
+  CARD.skip = new Set(['p-sun-presets', 'm-build-presets', 'm-presets']); CARD.pass = new Set();
+  return cardTab('mundo', 'Mundo', 'física e mapa', `<span data-pending="phys">${pendingPill(physPending())}</span>${F?.map_dirty ? '<span class="pill wa">mapa não aplicado</span>' : ''}`,
+    () => { tabAmbiente(); tabMapa(); },
+    [['Física', ['a-corr', 'a-sol', 'a-dens']], ['Mapa', ['m-tools']]], worldPresets);
+}
+function worldPresets() {
+  const st = STORE.data, presets = st?.map_presets || [];
+  return `<div class="grp">Presets do mundo</div>
+    <div class="hint">Preset local: junta construção, sol, corrente e interações. Não é o preset global (esse fica em Execução).</div>
+    <div class="row"><input class="txt" placeholder="Nome do preset do mundo" data-g="mapName" value="${esc(S.mapName || '')}" style="flex:1;height:28px"><button class="btn sm pri" data-act="worldPresetSave">${ic('save')}Salvar</button></div>
+    ${presets.length ? `<div class="list">${presets.map(p => `<div class="li"><div class="meta"><b>${esc(p.name)}</b><small>${new Date(p.modified * 1000).toLocaleString('pt-BR')}</small></div><button class="btn sm" data-act="worldPresetLoad" data-v="${esc(p.file)}" data-name="${esc(p.name)}">Carregar</button><button class="btn sm ${S.delArm === p.file ? 'danger' : 'ghost'}" data-act="mapPresetDelete" data-v="${esc(p.file)}">${S.delArm === p.file ? 'Confirmar' : ic('x')}</button></div>`).join('')}</div>` : '<div class="hint">Nenhum preset do mundo salvo.</div>'}`;
+}
+function tabBiologiaCards() {
+  CARD.skip = new Set(); CARD.pass = new Set(['b-cel']);
+  return cardTab('biologia', 'Biologia', 'células e fitoplâncton', `<span data-pending="bio">${pendingPill(bioPending())}</span>`, () => { tabBiologia(); },
+    [['Células', ['b-cel-rep', 'b-dec', 'b-peso']], ['Fitoplâncton e biomassa', ['b-fito', 'b-bio']]]);
+}
 function tabBiologia() {
   const body = `
     ${section('b-cel', 'Células', `
@@ -457,8 +503,8 @@ function tabAmbiente() {
       <div class="field"><div class="field-top"><label>Modelo</label></div>${segF('env.flow_preset', ['Clássico', 'Oásis', 'Esquerda', 'Redemoinho', 'Circular'])}</div>
       <div class="hint">Clássico: recirculante com giros locais. Esquerda: vento contínuo. Oásis: giro em torno do oásis. Redemoinho: espiral que abre do centro e vira anel na borda. Circular: anéis girando em torno do centro. Vetores: aba Camadas.</div>
     `)}
-    ${section('a-sol', 'Física do mapa · Sol', `
-      ${presetBar('sol')}
+    ${section('a-sol', 'Sol', `
+      ${presetRow('sun')}
       ${slider('env.sun_intensity', 'Intensidade do sol', 0, 100, 1, '%', '<span>escala toda a luz pintada</span>', 100, 0)}
       ${slider('env.sun_basal', 'Luz basal', 0, 10, 0.1, '%', '<span>luz no mapa inteiro, até na sombra</span>', 100, 1)}
       ${slider('env.sun_threshold', 'Luz mínima para reproduzir', 0, 100, 1, '%', '<span>abaixo disso o fitoplâncton não se multiplica</span>', 100, 0)}
@@ -490,9 +536,10 @@ function tabMapa() {
   const presets = st?.map_presets || [];
   const body = `
     ${section('m-tools', 'Construção', `
+      ${presetRow('build')}
       <div class="seg">${tools.map(([id, l, i]) => `<button class="${S.mapTool === id ? 'on' : ''}" data-act="tool" data-v="${id}" style="display:flex;align-items:center;justify-content:center;gap:5px">${ic(i)}${l}</button>`).join('')}</div>
       <div class="field"><div class="field-top"><label>Raio do pincel</label><span class="unit">pixels do mapa</span><input class="num" type="number" data-g="brush" min="0" max="12" value="${S.brush}"></div><input type="range" data-g="brush" min="0" max="12" step="1" value="${S.brush}"></div>
-      <div class="hint">Parede e Borracha: arraste na arena para pintar. Nada entra no mundo antes de aplicar o mapa. O sol fica em Física.</div>
+      <div class="hint">Parede e Borracha: arraste na arena para pintar. Nada entra no mundo antes de aplicar o mapa. O sol fica no card Sol.</div>
       <div class="row"><button class="btn sm" data-act="mapUndo">${ic('undo')}Desfazer</button></div>
       <div class="row"><button class="btn ${dirty ? 'warn' : ''}" style="flex:1" data-act="mapApply" ${dirty ? '' : 'disabled'}>Aplicar mapa${dirty ? ' *' : ''}</button><button class="btn ghost" data-act="mapRevert" ${dirty ? '' : 'disabled'}>Descartar</button></div>
     `)}
@@ -509,6 +556,16 @@ function tabMapa() {
   return head('Mapa', S.mapTool === 'none' ? 'Construção e presets' : 'Editando · arraste na arena', dirty ? '<span class="pill wa">não aplicado</span>' : '') + `<div class="side-body">${body}</div>`;
 }
 
+/* V11.0.2: preset de Sol ou de Construção numa faixa só: lista, Carregar, Apagar e salvar com nome. */
+function presetRow(kind) {
+  const st = STORE.data, list = (kind === 'sun' ? st?.sun_presets : st?.build_presets) || [];
+  const g = kind === 'sun' ? 'sunPresetName' : 'buildPresetName', pre = kind === 'sun' ? 'sunPreset' : 'buildPreset', pk = kind === 'sun' ? 'sunPick' : 'buildPick';
+  const sel = list.some(p => p.file === S[pk]) ? S[pk] : list[0]?.file || '';
+  return `<div class="row" style="gap:6px;flex-wrap:wrap"><select class="txt" data-g="${pk}" style="flex:1;min-width:120px;height:28px">${list.length ? list.map(p => `<option value="${esc(p.file)}" ${p.file === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('') : '<option value="">nenhum preset salvo</option>'}</select>
+    <button class="btn sm" data-act="${pre}Load" data-v="${esc(sel)}" ${sel ? '' : 'disabled'}>Carregar</button><button class="btn sm ${S.delArm === sel ? 'danger' : 'ghost'}" data-act="${pre}Delete" data-v="${esc(sel)}" ${sel ? '' : 'disabled'}>${S.delArm === sel ? 'Confirmar' : ic('x')}</button></div>
+    <div class="row" style="gap:6px"><input class="txt" placeholder="Salvar como…" data-g="${g}" value="${esc(S[g] || '')}" style="flex:1;height:28px"><button class="btn sm" data-act="${pre}Save">${ic('save')}Salvar</button></div>
+    <div class="hint">${kind === 'sun' ? 'O preset de sol guarda a malha pintada e os controles de intensidade, basal e limiar.' : 'Guarda só as paredes aplicadas.'} Carregar aplica na hora.</div>`;
+}
 /* Lista de presets de Sol ou de Construção (V5.1.1). kind: 'sun' | 'build' */
 function presetList(kind) {
   const st = STORE.data;
@@ -526,7 +583,7 @@ const STORE = { data: null };
 async function refreshStorage() {
   try { STORE.data = await invoke('storage'); } catch { return; }
   // V9.4.0: Biologia e Pressão também têm presets (antes não redesenhavam).
-  if (['mapa', 'sessao', 'ambiente', 'biologia', 'pressao'].includes(S.tab)) renderPanel();
+  if (['mundo', 'sessao', 'biologia', 'pressao'].includes(S.tab)) renderPanel();
   if (S.drawer === 'runs') renderLayer();
 }
 function runsBlock() {
@@ -1217,7 +1274,7 @@ function tabDemografia() {
 
 // Edição do mapa ativa: paredes na aba Mapa, sol na aba Física.
 const SUN_TOOLS = ['sun', 'shade'];
-function editingMap() { return S.mapTool !== 'none' && ((S.tab === 'mapa' && !SUN_TOOLS.includes(S.mapTool)) || (S.tab === 'ambiente' && SUN_TOOLS.includes(S.mapTool))); }
+function editingMap() { const sub = (S.sub || {}).mundo; return S.mapTool !== 'none' && S.tab === 'mundo' && ((sub === 'm-tools' && !SUN_TOOLS.includes(S.mapTool)) || (sub === 'a-sol' && SUN_TOOLS.includes(S.mapTool))); }
 // Pincel de luz: raio (unidades do mundo), intensidade máxima e força da borda.
 const SUNB = { radius: 600, peak: 0.6, hardness: 0.4 };
 // Luz efetiva de uma casa da malha, com a luz basal e a intensidade aplicadas.
@@ -1427,7 +1484,7 @@ const ACT = {
   // V11.0.0: botão "voltar" do mouse. Fecha camada aberta; senão volta um nível no painel.
   back() {
     if (S.modal || S.drawer) { S.modal = null; S.drawer = null; renderLayer(); return; }
-    if (typeof S.panelBack === 'function' && S.panelBack()) { renderPanel(); return; }
+    if (S.sub && S.sub[S.tab]) { S.sub[S.tab] = null; S.mapTool = 'none'; renderPanel(); renderStage(); return; }
     const prev = (S.navHist || []).pop();
     if (prev && prev !== S.tab) { S.tab = prev; S.collapsed = false; S.mapTool = 'none'; sendColonyPanel(); renderRail(); renderPanel(); renderStage(); }
   },
@@ -1479,6 +1536,10 @@ const ACT = {
   },
   newSeed() { const a = Math.floor(Math.random() * 9e8 + 1e8), b = Math.floor(Math.random() * 1e9); S.init.seed = `${a}${String(b).padStart(9, '0')}`; renderPanel(); renderTop(); renderRail(); },
   neural(v) { S.init.neural = v; renderPanel(); renderTop(); renderRail(); },
+  subOpen(k) { S.sub = S.sub || {}; S.sub[S.tab] = k; S.mapTool = 'none'; renderPanel(); renderStage(); },
+  subBack() { S.sub = S.sub || {}; S.sub[S.tab] = null; S.mapTool = 'none'; renderPanel(); renderStage(); },
+  worldPresetSave() { const name = (S.mapName || '').trim(); if (!name) { say('Dê um nome ao preset do mundo', false); return; } send({ type: 'map_preset_save', name }); S.presetName = S.presetName || {}; S.presetName.interacoes = name; ACT.presetSave('interacoes'); setTimeout(refreshStorage, 500); },
+  worldPresetLoad(v, el) { send({ type: 'map_preset_load', file: v }); const name = el?.dataset?.name; const inter = (STORE.data?.presets?.interacoes || []).find(p => p.name === name); if (inter) { S.presetSel = S.presetSel || {}; S.presetSel.interacoes = inter.file; ACT.presetLoad('interacoes'); } },
   popToggle() { S.popOpen = S.popOpen === false; renderPanel(); },
   popArchToggle() { S.popArch = !S.popArch; renderPanel(); },
   popArchive(k) { const o = neuralOption(k); if (ARCH.set.has(k)) { ARCH.set.delete(k); say(`${o.name} voltou para a lista`); } else { if (S.init.neural === k) { say('Escolha outro indivíduo antes de arquivar o selecionado', false); return; } ARCH.set.add(k); say(`${o.name} arquivado`); } archSave(); renderPanel(); },
@@ -1594,6 +1655,7 @@ document.addEventListener('input', e => {
   if (t.dataset.g === 'sunRadius') { SUNB.radius = +t.value; t.closest('.field').querySelector('.unit').textContent = fmt(SUNB.radius) + ' u'; return; }
   if (t.dataset.g === 'sunPeak') { SUNB.peak = +t.value / 100; t.closest('.field').querySelector('.unit').textContent = t.value + '%'; return; }
   if (t.dataset.g === 'sunHard') { SUNB.hardness = +t.value / 100; t.closest('.field').querySelector('.unit').textContent = t.value + '%'; return; }
+  if (t.dataset.g === 'sunPick' || t.dataset.g === 'buildPick') { S[t.dataset.g] = t.value; renderPanel(); return; }
   if (t.dataset.g === 'popQuery') { S.popQuery = t.value; const q = t.value.toLowerCase(); document.querySelectorAll('[data-popname]').forEach(el => { el.style.display = !q || el.dataset.popname.includes(q) ? '' : 'none'; }); return; }
   if (t.dataset.g === 'runName') { S.runName = t.value; return; }
   if (t.dataset.g === 'mapName') { S.mapName = t.value; return; }
@@ -1708,7 +1770,7 @@ function draw() {
   for (let gx = 0; gx <= W; gx += g) { const [sx] = toScreen(gx, 0); ctx.beginPath(); ctx.moveTo(sx, y0); ctx.lineTo(sx, y0 + hh); ctx.stroke(); }
   for (let gy = 0; gy <= H; gy += g) { const [, sy] = toScreen(0, gy); ctx.beginPath(); ctx.moveTo(x0, sy); ctx.lineTo(x0 + ww, sy); ctx.stroke(); }
   if (S.layers.chem && F.chem) drawChem(x0, y0, ww, hh);
-  if (MAP && (S.layers.sun || (S.tab === 'ambiente' && SUN_TOOLS.includes(S.mapTool)))) { ctx.imageSmoothingEnabled = true; ctx.drawImage(sunCv, x0, y0, ww, hh); }
+  if (MAP && (S.layers.sun || (S.tab === 'mundo' && (S.sub || {}).mundo === 'a-sol' && SUN_TOOLS.includes(S.mapTool)))) { ctx.imageSmoothingEnabled = true; ctx.drawImage(sunCv, x0, y0, ww, hh); }
   if (MAP) { ctx.imageSmoothingEnabled = false; ctx.drawImage(wallCv, x0, y0, ww, hh); }
   if (S.layers.flow) drawFlow();
   // fitoplâncton
@@ -1857,7 +1919,7 @@ function draw() {
   drawSpotter();
   ctx.restore();
   ctx.strokeStyle = ARENA.bd; ctx.lineWidth = 1; ctx.strokeRect(x0 + .5, y0 + .5, ww - 1, hh - 1);
-  if (MAP && (S.layers.sun || (S.tab === 'ambiente' && SUN_TOOLS.includes(S.mapTool)))) drawLightLegend(cw, ch);
+  if (MAP && (S.layers.sun || (S.tab === 'mundo' && (S.sub || {}).mundo === 'a-sol' && SUN_TOOLS.includes(S.mapTool)))) drawLightLegend(cw, ch);
 }
 function drawChem(x0, y0, ww, hh) {
   const c = F.chem; chemCv.width = c.width; chemCv.height = c.height;
@@ -1947,7 +2009,7 @@ async function pollFrame() {
     if (F.map_version !== lastMapVersion) { lastMapVersion = F.map_version; MAP = await invoke('map_data'); buildMap(MAP); }
     if (F.paused !== lastPaused || F.speed !== lastSpeed || (F.rec_mode || '') !== lastRec) { lastPaused = F.paused; lastSpeed = F.speed; lastRec = F.rec_mode || ''; renderTop(); }
     if (F.headless !== lastHeadless) { lastHeadless = F.headless; renderStage(); renderTop(); }
-    if (F.map_dirty !== lastMapDirty) { lastMapDirty = F.map_dirty; renderRail(); if (S.tab === 'mapa' || S.tab === 'ambiente') { renderPanel(); renderStage(); } }
+    if (F.map_dirty !== lastMapDirty) { lastMapDirty = F.map_dirty; renderRail(); if (S.tab === 'mundo') { renderPanel(); renderStage(); } }
     if (S.selected != null && !F.detail && prev && prev.detail) { pendingDetailRender = true; }
     if (pendingDetailRender && S.tab === 'celulas') { pendingDetailRender = false; renderPanel(); }
   } catch (err) { console.error(err); }
