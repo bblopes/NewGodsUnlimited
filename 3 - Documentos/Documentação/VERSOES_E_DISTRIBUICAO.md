@@ -34,6 +34,7 @@ título das Releases do GitHub:
 | V8 | **Protocolos de pressão** | pressões automáticas na sessão: status de estabilidade da simulação e ciclos controlados de estabilidade (desliga o sol quando estabiliza, religa quando sobra X% dos fitos), painel lateral e aba de estatísticas ao vivo; sai da V7.0.0, junção com a V7 depois |
 | V9 | **Simbiose e genoma** | cérebro pela fiação, fito vermelho (Doomsday Protocol) e biomassa presa só com membrana, membrana que só abre com Queimar, genes mutadores (mutação da mutação), depois neurônio genético, longevidade no genoma e presets |
 | V10 | **Linhagens e heranças** | genealogia real: quem é filho de quem, árvore em que cada nó é uma amarração ("N gerações nessa amarração"), aba Linhagens, família e herança no indivíduo, gráfico de rio, varreduras no gravador; ver `Propostas/PROPOSTA_V10_LINHAGENS_E_HERANCAS.md` |
+| V11 | **Revamp da navegação** | modos Sandbox, Placa de Petri e Viveiro; abas em cards (Mundo, Biologia); Seres vivos com observado obrigatório; Demografia em componentes; Placa de Petri e editor de rede; protótipo no canvas "NGU V11 — Revamp da navegação" |
 
 Uma nova versão maior (V3…) ganha o título da mudança grande que ela traz.
 

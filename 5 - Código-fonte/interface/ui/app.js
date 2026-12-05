@@ -45,7 +45,7 @@ const ic = n => `<svg class="i" viewBox="0 0 24 24">${IC[n] || ''}</svg>`;
 const SPEEDS = ['1×', '10×', '100×', '1.000×', '10.000×', '100.000×', '1.000.000×'];
 const MENTAL_SCALE = 40000;
 const TABS = [
-  { id: 'sessao', label: 'Sessão', icon: 'session' }, { id: 'biologia', label: 'Biologia', icon: 'bio' }, { id: 'ambiente', label: 'Física', icon: 'env' },
+  { id: 'sessao', label: 'Execução', icon: 'session' }, { id: 'biologia', label: 'Biologia', icon: 'bio' }, { id: 'ambiente', label: 'Física', icon: 'env' },
   { id: 'mapa', label: 'Mapa', icon: 'map' }, { id: 'celulas', label: 'Células', icon: 'cells' }, { id: 'colonia', label: 'Colônia', icon: 'colony' },
   { id: 'demografia', label: 'Demografia', icon: 'demo' }, { id: 'camadas', label: 'Camadas', icon: 'layers' },
   { id: 'spotter', label: 'Behavior Spotter', icon: 'target' },
@@ -208,6 +208,10 @@ function recInput(e) {
   REC_IN.buf.push(ev);
 }
 ['mousedown', 'mouseup', 'mousemove', 'wheel', 'keydown', 'keyup'].forEach(k => window.addEventListener(k, recInput, { capture: true, passive: true }));
+// V11.0.0: botão lateral "voltar" do mouse (button 3). O avançar (4) fica livre.
+window.addEventListener('mousedown', e => { if (e.button === 3) e.preventDefault(); });
+window.addEventListener('mouseup', e => { if (e.button === 3) { e.preventDefault(); ACT.back(); } });
+window.addEventListener('auxclick', e => { if (e.button === 3) e.preventDefault(); });
 setInterval(() => {
   if (!REC_IN.buf.length) return;
   const events = REC_IN.buf; REC_IN.buf = [];
@@ -221,8 +225,8 @@ let lastWarm = null;
 function renderTop() {
   const top = $('#top');
   const brand = `<div class="brand"><div class="logo"></div>New Gods Unlimited <span class="pill">V${INFO.version}</span></div>`;
-  const modes = `<div class="modesw"><button class="${S.mode === 'sessao' ? 'on' : ''}" data-act="mode" data-v="sessao">Sessão</button><button class="${S.mode === 'lab' ? 'on' : ''}" data-act="mode" data-v="lab">Laboratório</button></div>`;
-  if (S.mode === 'lab') { top.innerHTML = `${brand}${modes}<div class="vsep"></div><span class="muted">Campanhas offline, execução paralela e replay gravado</span>`; return; }
+  const modes = `<div class="modesw"><button class="${S.mode === 'sessao' ? 'on' : ''}" data-act="mode" data-v="sessao">Sandbox</button><button data-act="petriSoon" title="Chega na V11.1.0">Placa de Petri</button><button class="${S.mode === 'lab' ? 'on' : ''}" data-act="mode" data-v="lab">Viveiro</button></div>`;
+  if (S.mode === 'lab') { top.innerHTML = `${brand}${modes}<div class="vsep"></div><span class="muted">Viveiro · experimentos, campanhas e replay gravado</span>`; return; }
   const ep = envPending().length, ip = initPending().length, paused = F?.paused;
   top.innerHTML = `${brand}${modes}<div class="vsep"></div>
     <div class="runinfo">
@@ -235,6 +239,7 @@ function renderTop() {
     </div>
     <div class="grow"></div>
     <button class="btn ${paused ? 'pri' : ''}" data-act="pause" title="Espaço">${ic(paused ? 'play' : 'pause')}${paused ? 'Iniciar' : 'Pausar'}</button>
+    <button class="btn ${F?.headless ? 'warn' : ''}" data-act="drawToggle" aria-pressed="${!F?.headless}" title="Desligado: a simulação calcula sem desenhar a arena (headless)">${ic('eye')}${F?.headless ? 'Desenho desligado' : 'Desenho ligado'}</button>
     <div class="speed"><button class="btn" data-act="speedMenu" title="Teclas 1–7"><span class="mono">${SPEEDS[F?.speed ?? 0]}</span>${ic('chev')}</button>
       ${S.speedMenu ? `<div class="menu">${SPEEDS.map((s, i) => `<button class="${i === F?.speed ? 'on' : ''}" data-act="speed" data-v="${i}"><span class="mono">${s}</span><span class="kbd">${i + 1}</span></button>`).join('')}</div>` : ''}</div>
     <button class="btn icon ghost" data-act="theme" title="${S.theme === 'light' ? 'Modo noturno' : 'Modo dia'}">${ic(S.theme === 'light' ? 'moon' : 'sun')}</button>
@@ -287,7 +292,7 @@ function tabSessao() {
       <div class="readouts">${ro('Tick', fmt(F?.tick), '', 'tick')}${ro('Células vivas', fmt(F?.population), '', 'cells')}${ro('Ticks/s', fmt(F?.tps), '', 'tps')}${ro('Publicação', fmt(F?.publish_hz) + ' Hz', '', 'pub')}${ro('Teto de cálculo (sem limitador)', fmt(F?.capacity_tps) + ' ticks/s', 'wide', 'cap')}</div>
       <div class="hint">Ticks/s é a velocidade real da sessão (1× ≈ 10 ticks/s). O teto é quanto o motor conseguiria sem o limitador de velocidade.</div>
       ${threadsControl()}
-      <button class="btn block" data-act="modal" data-v="headless">${ic('bolt')}Modo headless · medir teto de cálculo</button>
+      <div class="hint">O desenho da arena (execução headless) liga e desliga no botão do cabeçalho, ao lado de Pausar.</div>
       ${toggle('keepAwake', 'Manter Windows ativo', 'Impede a suspensão enquanto a simulação calcula')}
     `)}
     ${section('s-init', 'Condições iniciais', `
@@ -312,7 +317,7 @@ function tabSessao() {
       <button class="btn ${S.insert ? 'pri' : ''} block" data-act="insert">${ic(S.insert ? 'x' : 'plus')}${S.insert ? 'Cancelar inserção' : 'Inserir célula no mapa'}</button>
     `)}
     ${section('s-persist', 'Runs salvas', runsBlock())}`;
-  return head('Sessão', `run #${String(F?.run_id ?? '').slice(-7)}`) + `<div class="side-body">${body}</div>`;
+  return head('Execução', `run #${String(F?.run_id ?? '').slice(-7)}`) + `<div class="side-body">${body}</div>`;
 }
 
 function pendingPill(list) { const n = list.length; return n ? `<span class="pill wa">${n} pendente${n > 1 ? 's' : ''}</span>` : ''; }
@@ -1342,13 +1347,13 @@ function modalContent(m) {
 function renderStage() {
   const ov = $('#stageOverlay');
   if (S.mode === 'lab') {
-    ov.innerHTML = `<div class="lab"><div class="lab-in"><h1>Laboratório de Experimentos</h1><p class="lead">Campanhas offline em paralelo, sem renderizar durante o cálculo. Cada mundo grava configuração, resultado e replay.</p>
+    ov.innerHTML = `<div class="lab"><div class="lab-in"><h1>Viveiro · laboratório de experimentos</h1><p class="lead">Campanhas offline em paralelo, sem renderizar durante o cálculo. Cada mundo grava configuração, resultado e replay.</p>
       <div class="cards3">
         <button class="bigcard" disabled>${ic('shuffle')}<b>Varredura de seeds aleatórias</b><span>Mesmo ambiente; vários começos aleatórios.</span></button>
         <button class="bigcard" disabled>${ic('storm')}<b>Estressar uma seed por ambiente</b><span>Uma condição inicial; o meio varia dentro de faixas.</span></button>
         <button class="bigcard" disabled>${ic('folder')}<b>Simulações salvas</b><span>Abrir, reproduzir ou duplicar campanhas.</span></button>
       </div>
-      <div class="soon" style="margin-top:16px"><b>O Laboratório chega numa próxima versão da interface nova.</b> O layout já está reservado aqui; as campanhas ainda rodam no executável <span class="mono">laboratorio_experimentos</span> do código-fonte.</div></div></div>`;
+      <div class="soon" style="margin-top:16px"><b>O Viveiro chega numa próxima versão.</b> O layout já está reservado aqui; as campanhas ainda rodam no executável <span class="mono">laboratorio_experimentos</span> do código-fonte.</div></div></div>`;
     $('#layerChips').innerHTML = ''; $('#camCtl').innerHTML = ''; $('#stageBanner').innerHTML = ''; return;
   }
   if (F?.headless) {
@@ -1395,6 +1400,16 @@ function renderAll() { renderTop(); renderRail(); renderPanel(); renderStage(); 
 
 /* ------------------------------ Ações ------------------------------ */
 const ACT = {
+  // V11.0.0: desenho da arena no cabeçalho (headless sem confirmação).
+  drawToggle() { send({ type: 'headless', value: !F?.headless }); },
+  petriSoon() { say('A Placa de Petri chega na V11.1.0'); },
+  // V11.0.0: botão "voltar" do mouse. Fecha camada aberta; senão volta um nível no painel.
+  back() {
+    if (S.modal || S.drawer) { S.modal = null; S.drawer = null; renderLayer(); return; }
+    if (typeof S.panelBack === 'function' && S.panelBack()) { renderPanel(); return; }
+    const prev = (S.navHist || []).pop();
+    if (prev && prev !== S.tab) { S.tab = prev; S.collapsed = false; S.mapTool = 'none'; sendColonyPanel(); renderRail(); renderPanel(); renderStage(); }
+  },
   presetSave(sec) {
     const name = ((S.presetName || {})[sec] || '').trim(); if (!name) { say('Dê um nome ao preset', false); return; }
     const pick = PRESET_SECTIONS[sec];
@@ -1409,7 +1424,7 @@ const ACT = {
   presetOpening(sec) { sec = sec || 'simulacao'; const file = ACT.presetPicked(sec); if (file) { send({ type: 'opening_preset', secao: sec, file }); setTimeout(refreshStorage, 500); } },
   presetOpeningClear(sec) { send({ type: 'opening_preset', secao: sec || 'simulacao', file: null }); setTimeout(refreshStorage, 500); },
   mode(v) { S.mode = v; S.speedMenu = false; S.demoFull = false; S.pressFull = false; renderAll(); },
-  tab(v) { if (S.tab === v && !S.collapsed) S.collapsed = true; else { S.tab = v; S.collapsed = false; } S.mapTool = 'none'; sendColonyPanel(); renderRail(); renderPanel(); renderStage(); },
+  tab(v) { if (S.tab === v && !S.collapsed) S.collapsed = true; else { if (S.tab !== v) { S.navHist = (S.navHist || []).concat(S.tab).slice(-20); } S.tab = v; S.collapsed = false; } S.mapTool = 'none'; sendColonyPanel(); renderRail(); renderPanel(); renderStage(); },
   // V9.5.0: painel da colônia
   colOpen(id) { openColony(+id); },
   colList() { S.colonySel = null; S.colFollow = false; sendColonyPanel(); renderPanel(); },
@@ -1903,7 +1918,7 @@ async function pollFrame() {
     }
     if (F.map_version !== lastMapVersion) { lastMapVersion = F.map_version; MAP = await invoke('map_data'); buildMap(MAP); }
     if (F.paused !== lastPaused || F.speed !== lastSpeed || (F.rec_mode || '') !== lastRec) { lastPaused = F.paused; lastSpeed = F.speed; lastRec = F.rec_mode || ''; renderTop(); }
-    if (F.headless !== lastHeadless) { lastHeadless = F.headless; renderStage(); }
+    if (F.headless !== lastHeadless) { lastHeadless = F.headless; renderStage(); renderTop(); }
     if (F.map_dirty !== lastMapDirty) { lastMapDirty = F.map_dirty; renderRail(); if (S.tab === 'mapa' || S.tab === 'ambiente') { renderPanel(); renderStage(); } }
     if (S.selected != null && !F.detail && prev && prev.detail) { pendingDetailRender = true; }
     if (pendingDetailRender && S.tab === 'celulas') { pendingDetailRender = false; renderPanel(); }

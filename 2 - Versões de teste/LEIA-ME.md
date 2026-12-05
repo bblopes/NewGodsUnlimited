@@ -15,6 +15,7 @@ grande mudança dela:
 | `V8 - Protocolos de pressão/` | V8.x | **protocolos de pressão**: o programa aplica pressões sozinho na sessão (secas pelo sol em ciclos de estabilidade) e mostra estatísticas ao vivo; passo antes do Laboratório |
 | `V9 - Simbiose e genoma/` | V9.x | **simbiose e genoma**: cérebro decidido pela fiação, fito vermelho que distribui a biomassa da colônia, membrana que só abre com Queimar, genes mutadores (mutação da mutação) e o genoma maior |
 | `V10 - Linhagens e heranças/` | V10.x | **linhagens e heranças**: genealogia real (quem é filho de quem), árvore por amarração, aba Linhagens, família e herança no indivíduo, gráfico de rio |
+| `V11 - Revamp da navegação/` | V11.x | **revamp da navegação**: modos Sandbox, Placa de Petri e Viveiro, abas em cards, Seres vivos, Demografia em componentes; protótipo aprovado em 05/12 |
 | `V6 - Fitoplâncton e biomassa/` | V6.x | **fitoplâncton e biomassa**: fito com energia e genoma, colônias com membrana, biomassa; começa pelo livro-caixa de energia |
 
 ```text
@@ -65,6 +66,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 | `V10 - Linhagens e heranças/V10.0.3/` | 🖥️ Demografia › Linhagens no tempo: gráfico de rio com a fatia de cada nó; telemetria guarda os 8 maiores nós por amostra | 30/11/2026 |
 | `V10 - Linhagens e heranças/V10.0.4/` | 🧰 Gravador: árvore de linhagens no RESUMO.md e eventos de nó dominante e varredura (≥90%) na linha do tempo | 30/11/2026 |
 | `V10 - Linhagens e heranças/V10.1.0/` | ✨ Estações: sol em onda (média, amplitude, período) com curva desenhada e gráfico na Demografia; protocolo antigo renomeado para Cortes brutos de Sol | 30/11/2026 |
+| `V11 - Revamp da navegação/V11.0.0/` | 🖥️ Sandbox, Placa de Petri e Viveiro no topo; botão de desenho (headless) no cabeçalho; aba Execução; botão voltar do mouse | 05/12/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.4/` | Sensor de contato com membrana (Mb) e motor Queimar (Qm); Baseline já perfura; membrana segura a comida; empuxo × coesão, adesão e fagocitose pela colônia | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.7/` | Pré-aquecimento: a run abre só com fito e as células entram com 3000 fitos; abre e já roda | 29/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.6/` | Membrana só em colônia com 8+ fitos, fina (<6) não bloqueia, teto de 40; a Baseline volta a comer | 29/11/2026 |
