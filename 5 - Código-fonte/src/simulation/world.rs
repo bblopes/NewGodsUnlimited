@@ -5338,6 +5338,24 @@ impl World {
 
     /// Insere uma célula com um genoma exato, com as mesmas validações de
     /// [`Self::insert_organism_at`].
+    /// V11.0.1: insere um fitoplâncton (colônia própria) no ponto clicado.
+    /// Recusa parede e borda. Usa o gerador da run, como o nascimento espontâneo.
+    pub fn insert_phytoplankton_at(&mut self, position: Vec2) -> bool {
+        let inside_bounds = (FOOD_RADIUS..=WORLD_WIDTH - FOOD_RADIUS).contains(&position.x)
+            && (FOOD_RADIUS..=WORLD_HEIGHT - FOOD_RADIUS).contains(&position.y);
+        if !inside_bounds || self.map.has_wall_within_distance(position, FOOD_RADIUS) {
+            return false;
+        }
+        let random_state = &mut self.random_state;
+        let genome = random_phytoplankton_genome(random_state);
+        let stock = next_random_unit_from(random_state) * self.phytoplankton_stock_limit * 0.5;
+        let (id, colony) = self.allocate_phytoplankton_ids(true);
+        let slot = self.colony_slots;
+        self.colony_slots += 1;
+        self.food.push(Phytoplankton { position, age_ticks: 0, stock, genome, id, colony, slot, ..Phytoplankton::new(position, 0) });
+        true
+    }
+
     pub fn insert_organism_with_genome_at(&mut self, position: Vec2, genome: Genome) -> bool {
         let radius = physical_radius_for_energy(STARTING_ENERGY);
         let inside_bounds = (radius..=WORLD_WIDTH - radius).contains(&position.x)

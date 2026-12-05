@@ -788,6 +788,8 @@ pub enum UiCommand {
     Apply { env: EnvSettings },
     Restart { init: InitSettings, env: EnvSettings },
     Insert { x: f32, y: f32, neural: String },
+    /// V11.0.1: inserir um fitoplâncton no ponto clicado.
+    InsertPhyto { x: f32, y: f32 },
     Select { id: Option<u64> },
     /// V10.0.1: destacar na arena as células de um nó da árvore.
     LineageHighlight { node: Option<u32> },
@@ -2102,6 +2104,19 @@ impl WorkerState {
                         }),
                     );
                     gravacao.mapa(tick, &self.applied_map, "reinicio");
+                }
+            }
+            UiCommand::InsertPhyto { x, y } => {
+                if self.world.insert_phytoplankton_at(Vec2::new(x, y)) {
+                    if let Some(gravacao) = self.gravacao.as_mut() {
+                        gravacao.eco(
+                            self.world.tick,
+                            "fito_inserido",
+                            serde_json::json!({ "resumo": format!("fito em ({x:.0}, {y:.0})"), "x": x, "y": y }),
+                        );
+                    }
+                } else {
+                    self.say("Posição inválida: parede ou borda", false);
                 }
             }
             UiCommand::Insert { x, y, neural } => {
