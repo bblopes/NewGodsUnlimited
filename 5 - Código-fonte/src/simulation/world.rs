@@ -1526,6 +1526,8 @@ pub struct World {
     pub phytoplankton_stock_limit: f32,
     /// V6.0.1: chance de flip por bit no genoma do fito. Não vai no checkpoint.
     pub phytoplankton_bit_flip: f32,
+    /// V11.0.5: genes mutadores (mutação da mutação) ligados. Desligado, todo bit muta na taxa base.
+    pub mutators_enabled: bool,
     /// V9.4.0: metabolismo do fito (energia do estoque gasta por tick).
     pub phytoplankton_metabolism: f32,
     /// V9.4.0: fitos mortos de fome desde a abertura (diagnóstico; não vai no checkpoint).
@@ -1659,6 +1661,7 @@ impl World {
             phytoplankton_reproduction_rate: DEFAULT_PHYTOPLANKTON_GENERATION,
             phytoplankton_stock_limit: DEFAULT_PHYTOPLANKTON_STOCK_LIMIT,
             phytoplankton_bit_flip: DEFAULT_PHYTOPLANKTON_BIT_FLIP,
+            mutators_enabled: true,
             phytoplankton_metabolism: DEFAULT_PHYTOPLANKTON_METABOLISM,
             phytoplankton_starved: 0,
             colony_born: std::collections::HashMap::new(),
@@ -3135,6 +3138,7 @@ impl World {
             phytoplankton_reproduction_rate: DEFAULT_PHYTOPLANKTON_GENERATION,
             phytoplankton_stock_limit: DEFAULT_PHYTOPLANKTON_STOCK_LIMIT,
             phytoplankton_bit_flip: DEFAULT_PHYTOPLANKTON_BIT_FLIP,
+            mutators_enabled: true,
             phytoplankton_metabolism: DEFAULT_PHYTOPLANKTON_METABOLISM,
             phytoplankton_starved: 0,
             colony_born: std::collections::HashMap::new(),
@@ -4152,7 +4156,7 @@ impl World {
             // (16 bits × 1/1.024 = 1/64 por nascimento, como antes, agora
             // regulada pelos mutadores).
             let _ = parent_longevity_gene;
-            let genome = Genome::mutated_from(&parent_genome, &mut self.random_state);
+            let genome = Genome::mutated_from_with(&parent_genome, &mut self.random_state, self.mutators_enabled);
             let longevity_gene = LongevityGene::from_allele(genome.longevity_allele());
             let angle = self.next_random_unit() * std::f32::consts::TAU;
             let child_radius = physical_radius_for_energy(child_energy);

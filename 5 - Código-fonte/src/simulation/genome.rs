@@ -485,12 +485,18 @@ impl Genome {
     }
 
     pub fn mutated_from(parent: &Self, random_state: &mut u64) -> Self {
+        Self::mutated_from_with(parent, random_state, true)
+    }
+
+    /// V11.0.5: `use_mutators = false` ignora os genes mutadores (mutação
+    /// da mutação): todo bit muta com a taxa base. O sorteio é o mesmo.
+    pub fn mutated_from_with(parent: &Self, random_state: &mut u64, use_mutators: bool) -> Self {
         let mut child = parent.clone();
         // V9.0.0: os 31 bits antigos de atividade (vestígio) e a reserva não
         // mutam. O sorteio passa por eles para manter a sequência.
         // A1: a chance de cada bit é a base (1/1.024) vezes os mutadores do
         // pai que cobrem o bit; sem mutador ativo, é a base pura.
-        let multipliers = parent.mutation_multipliers();
+        let multipliers = if use_mutators { parent.mutation_multipliers() } else { None };
         for bit_index in 0..GENOME_BIT_COUNT {
             let draw = next_u32(random_state);
             if (FROZEN_START..FROZEN_END).contains(&bit_index) {
