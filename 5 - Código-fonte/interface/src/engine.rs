@@ -987,6 +987,9 @@ pub struct ChemLayer {
     pub max: f32,
     /// Valores normalizados de 0 a 255, linha a linha.
     pub values: Vec<u8>,
+    /// V12.0.1: só no PG, matiz da assinatura genética por casa (0–255 =
+    /// direção do momento da assinatura; vazio nos outros químicos).
+    pub hue: Vec<u8>,
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -2899,11 +2902,24 @@ impl WorkerState {
                     values.push(value.clamp(0.0, 255.0) as u8);
                 }
             }
+            let mut hue = Vec::new();
+            if matches!(display, PheromoneDisplay::Pg) {
+                hue.reserve(FIELD_WIDTH * FIELD_HEIGHT);
+                for y in 0..FIELD_HEIGHT {
+                    for x in 0..FIELD_WIDTH {
+                        let moment = world.pheromones.pg_signature_moment(x, y);
+                        let angle = moment.y.atan2(moment.x);
+                        let turn = (angle + std::f32::consts::PI) / std::f32::consts::TAU;
+                        hue.push((turn * 255.0).round().clamp(0.0, 255.0) as u8);
+                    }
+                }
+            }
             frame.chem = Some(ChemLayer {
                 width: FIELD_WIDTH,
                 height: FIELD_HEIGHT,
                 max,
                 values,
+                hue,
             });
         }
         if let Some(id) = self.selected {

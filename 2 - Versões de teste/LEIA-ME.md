@@ -74,6 +74,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 | `V11 - Revamp da navegação/V11.0.4/` | 🖥️ Demografia em componentes: valores no mouse, modo Editar (arrastar, combinar, deletar, altura), adicionar, visões salvas, coleta e janela novas | 05/12/2026 |
 | `V11 - Revamp da navegação/V11.1.0/` | ✨ Biologia › Genoma e mutação: chave para desligar os genes mutadores (mutação da mutação) | 05/12/2026 |
 | `V12 - Arena ASCII/V12.0.0/` | 🖥️ Arena em ASCII: botão Clássico/ASCII, células, fito, colônia, biomassa e paredes em caracteres; zoom em níveis 0,25×–4× (1000 de energia = 6 linhas); seleção em cores invertidas | 06/12/2026 |
+| `V12 - Arena ASCII/V12.0.1/` | 🖥️ Camadas no ASCII: luz, corrente, cones, conflitos; modo químico (um químico por vez, fundo na cor dele, células em contraste; PG com matiz da assinatura); seletor Clássico/ASCII no cabeçalho e tecla A | 06/12/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.4/` | Sensor de contato com membrana (Mb) e motor Queimar (Qm); Baseline já perfura; membrana segura a comida; empuxo × coesão, adesão e fagocitose pela colônia | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.7/` | Pré-aquecimento: a run abre só com fito e as células entram com 3000 fitos; abre e já roda | 29/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.6/` | Membrana só em colônia com 8+ fitos, fina (<6) não bloqueia, teto de 40; a Baseline volta a comer | 29/11/2026 |
