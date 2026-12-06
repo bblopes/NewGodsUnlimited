@@ -19,7 +19,7 @@ use std::time::UNIX_EPOCH;
 use serde::{Deserialize, Serialize};
 
 use new_gods_unlimited::environment::map::MapDefinition;
-use new_gods_unlimited::simulation::world::World;
+use new_gods_unlimited::simulation::world::{CheckpointFormat, World};
 
 use crate::engine::{EnvSettings, InitSettings, Sample};
 
@@ -332,6 +332,22 @@ pub fn salvar_run(base: &Path, cabecalho: &CabecalhoDaRun, mundo: &World) -> io:
     Ok(arquivo)
 }
 
+/// Formato do mundo dentro de uma run da V5+ (campo `formato` do cabeçalho).
+/// Formato novo: uma linha aqui e o número sobe em `salvar_run`.
+fn formato_do_mundo(formato: u32) -> CheckpointFormat {
+    match formato {
+        0 | 1 => CheckpointFormat::PrePhytoEnergy, // V5.0.3–V6.0.0
+        2 => CheckpointFormat::PrePhytoColony,     // V6.0.1
+        3 => CheckpointFormat::PrePhytoMembrane,   // V6.0.2
+        4 => CheckpointFormat::PreBurnMotor,       // V6.0.3
+        5 => CheckpointFormat::PreBiomass,         // V6.0.4–V6.0.5
+        6 => CheckpointFormat::PreFatigue,         // V6.1.0–V7.0.0
+        7 => CheckpointFormat::PreMutators,        // V7.1.0–V8.1.1
+        8 => CheckpointFormat::PreNeuronGenes,     // V9.0.0
+        _ => CheckpointFormat::Current,
+    }
+}
+
 pub fn ler_run(base: &Path, arquivo: &str) -> io::Result<(CabecalhoDaRun, World)> {
     let bytes = fs::read(caminho_seguro(&pasta_runs(base), arquivo)?)?;
     let mut leitor = Cursor::new(bytes);
@@ -347,19 +363,7 @@ pub fn ler_run(base: &Path, arquivo: &str) -> io::Result<(CabecalhoDaRun, World)
     let cabecalho: CabecalhoDaRun = serde_json::from_slice(&json).map_err(io::Error::other)?;
     // Formato 1 (V5.0.3 a V6.0.0): fitoplâncton sem estoque nem genoma.
     // Formato 2 (V6.0.1): fito com estoque e genoma, sem colônia.
-    let mut mundo = match cabecalho.formato {
-        0 | 1 => World::read_checkpoint_pre_phyto_energy(&mut leitor)?,
-        2 => World::read_checkpoint_pre_phyto_colony(&mut leitor)?,
-        3 => World::read_checkpoint_pre_phyto_membrane(&mut leitor)?,
-        4 => World::read_checkpoint_pre_burn_motor(&mut leitor)?,
-        5 => World::read_checkpoint_pre_biomass(&mut leitor)?,
-        6 => World::read_checkpoint_pre_fatigue(&mut leitor)?,
-        // Formato 7 (V7.1.0 a V8.1.1): genoma de 157 bytes, sem mutadores.
-        7 => World::read_checkpoint_pre_mutators(&mut leitor)?,
-        // Formato 8 (V9.0.0): genoma de 207 bytes, sem genes de neurônio.
-        8 => World::read_checkpoint_pre_neuron_genes(&mut leitor)?,
-        _ => World::read_checkpoint(&mut leitor)?,
-    };
+    let mut mundo = World::read_checkpoint_as(&mut leitor, formato_do_mundo(cabecalho.formato))?;
     // V10.0.0: runs antigas não têm o bloco; cada célula vira fundadora.
     if mundo.read_genealogy(&mut leitor).is_err() {
         mundo.genealogy = Default::default();

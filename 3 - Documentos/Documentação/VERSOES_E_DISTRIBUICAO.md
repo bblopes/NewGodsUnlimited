@@ -35,6 +35,7 @@ título das Releases do GitHub:
 | V9 | **Simbiose e genoma** | cérebro pela fiação, fito vermelho (Doomsday Protocol) e biomassa presa só com membrana, membrana que só abre com Queimar, genes mutadores (mutação da mutação), depois neurônio genético, longevidade no genoma e presets |
 | V10 | **Linhagens e heranças** | genealogia real: quem é filho de quem, árvore em que cada nó é uma amarração ("N gerações nessa amarração"), aba Linhagens, família e herança no indivíduo, gráfico de rio, varreduras no gravador; ver `Propostas/PROPOSTA_V10_LINHAGENS_E_HERANCAS.md` |
 | V11 | **Revamp da navegação** | modos Sandbox, Placa de Petri e Viveiro; abas em cards (Mundo, Biologia); Seres vivos com observado obrigatório; Demografia em componentes; Placa de Petri e editor de rede; protótipo no canvas "NGU V11 — Revamp da navegação" |
+| V13 | **Motor organizado** | refatoração com hash igual (plano paralelo de 06/12, Conversa 2): migrações do save num registro, `world.rs` e `app.rs` em módulos, log de comandos com replay, observadores só de leitura, estados como `enum`; ver no Projeto `PARALELO_V12_CONVERSA_2_MOTOR_ORGANIZACAO.md` |
 
 Uma nova versão maior (V3…) ganha o título da mudança grande que ela traz.
 
