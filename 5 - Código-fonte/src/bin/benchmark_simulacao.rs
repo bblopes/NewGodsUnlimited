@@ -23,7 +23,7 @@ use new_gods_unlimited::{
             PRE_NEURAL_NODE_ACTIVITY_GENOME_BYTES,
         },
         world::{
-            AntiCrammingConfig, DEFAULT_MENTAL_ENERGY_COST, FOOD_ENERGY,
+            AntiCrammingConfig, CheckpointFormat, DEFAULT_MENTAL_ENERGY_COST, FOOD_ENERGY,
             InitialNeuralConfiguration, MAX_ENERGY, MIN_EXCLUSION_DISTANCE, TickProfile, World,
         },
     },
@@ -622,31 +622,9 @@ fn skip_engine_settings(reader: &mut impl Read, version: u32) -> io::Result<()> 
 }
 
 fn read_world_for_run_version(reader: &mut impl Read, version: u32) -> io::Result<World> {
-    match version {
-        1 => World::read_checkpoint_v1(reader),
-        2 => World::read_checkpoint_v2(reader),
-        3 => World::read_checkpoint_v3(reader),
-        4 | 5 => World::read_checkpoint_v4(reader),
-        6..=9 => World::read_checkpoint_pre_pheromone(reader),
-        10 => World::read_checkpoint_pre_donation(reader),
-        11 => World::read_checkpoint_pre_world_expansion(reader),
-        12 => World::read_checkpoint_pre_longevity(reader),
-        13 => World::read_checkpoint_pre_event_counters(reader),
-        14 => World::read_checkpoint_pre_age_counters(reader),
-        15 => World::read_checkpoint_pre_food_sensor_range(reader),
-        16 => World::read_checkpoint_pre_neural_node_activity(reader),
-        17 | 18 => World::read_checkpoint_pre_food_pheromone(reader),
-        19 => World::read_checkpoint_pre_age_sensor(reader),
-        20 => World::read_checkpoint_pre_phyto_energy(reader),
-        21 => World::read_checkpoint_pre_phyto_colony(reader),
-        22 => World::read_checkpoint_pre_phyto_membrane(reader),
-        23 => World::read_checkpoint_pre_burn_motor(reader),
-        24 => World::read_checkpoint_pre_biomass(reader),
-        25 => World::read_checkpoint_pre_fatigue(reader),
-        26 => World::read_checkpoint_pre_mutators(reader),
-        27 => World::read_checkpoint_pre_neuron_genes(reader),
-        28 => World::read_checkpoint(reader),
-        _ => Err(io::Error::new(
+    match CheckpointFormat::from_run_version(version) {
+        Some(checkpoint_format) => World::read_checkpoint_as(reader, checkpoint_format),
+        None => Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "versão de checkpoint desconhecida",
         )),

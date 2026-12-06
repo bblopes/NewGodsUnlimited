@@ -29,7 +29,7 @@ use crate::{
             PheromoneDisplay,
         },
         world::{
-            AntiCrammingConfig, CELL_RADIUS, DEFAULT_MENTAL_ENERGY_COST,
+            AntiCrammingConfig, CELL_RADIUS, CheckpointFormat, DEFAULT_MENTAL_ENERGY_COST,
             DEFAULT_PHYTOPLANKTON_REPRODUCTION_PER_TICK, FOOD_ENERGY, FOOD_RADIUS,
             InitialNeuralConfiguration, MAX_ENERGY, MAX_EXCLUSION_DISTANCE,
             MAX_PHYTOPLANKTON_REPRODUCTION_PER_TICK, MIN_EXCLUSION_DISTANCE, Organism,
@@ -1773,31 +1773,11 @@ fn load_run_file(path: &Path) -> io::Result<LoadedRun> {
     let _header_tick = read_u64_run(&mut reader)?;
     let _header_population = read_u32_run(&mut reader)?;
     let settings = read_engine_settings(&mut reader, version)?;
-    let mut world = match version {
-        1 => World::read_checkpoint_v1(&mut reader)?,
-        2 => World::read_checkpoint_v2(&mut reader)?,
-        3 => World::read_checkpoint_v3(&mut reader)?,
-        4 | 5 => World::read_checkpoint_v4(&mut reader)?,
-        6..=9 => World::read_checkpoint_pre_pheromone(&mut reader)?,
-        10 => World::read_checkpoint_pre_donation(&mut reader)?,
-        11 => World::read_checkpoint_pre_world_expansion(&mut reader)?,
-        12 => World::read_checkpoint_pre_longevity(&mut reader)?,
-        13 => World::read_checkpoint_pre_event_counters(&mut reader)?,
-        14 => World::read_checkpoint_pre_age_counters(&mut reader)?,
-        15 => World::read_checkpoint_pre_food_sensor_range(&mut reader)?,
-        16 => World::read_checkpoint_pre_neural_node_activity(&mut reader)?,
-        17 | 18 => World::read_checkpoint_pre_food_pheromone(&mut reader)?,
-        19 => World::read_checkpoint_pre_age_sensor(&mut reader)?,
-        20 => World::read_checkpoint_pre_phyto_energy(&mut reader)?,
-        21 => World::read_checkpoint_pre_phyto_colony(&mut reader)?,
-        22 => World::read_checkpoint_pre_phyto_membrane(&mut reader)?,
-        23 => World::read_checkpoint_pre_burn_motor(&mut reader)?,
-        24 => World::read_checkpoint_pre_biomass(&mut reader)?,
-        25 => World::read_checkpoint_pre_fatigue(&mut reader)?,
-        26 => World::read_checkpoint_pre_mutators(&mut reader)?,
-        27 => World::read_checkpoint_pre_neuron_genes(&mut reader)?,
-        _ => World::read_checkpoint(&mut reader)?,
-    };
+    // V13.0.0: um registro só (`RUN_VERSION_FORMATS`) diz o formato de cada
+    // versão; `validate_run_header` já garantiu 1..=RUN_FORMAT_VERSION.
+    let checkpoint_format =
+        CheckpointFormat::from_run_version(version).unwrap_or(CheckpointFormat::Current);
+    let mut world = World::read_checkpoint_as(&mut reader, checkpoint_format)?;
     // O limiar vem da configuração de sessão, não precisa alterar o formato
     // do checkpoint para aparecer corretamente no gráfico ao carregar pausado.
     world.reproduction_minimum = settings.reproduction_energy;
