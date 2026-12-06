@@ -1423,6 +1423,27 @@ function spotUpdate() {
   const now = performance.now();
   if (S.tab === 'spotter' && now - SPOT.lastRender > 400) { SPOT.lastRender = now; renderPanel(); }
 }
+// V12.0.2: o que o ASCII desenha por cima, em caracteres (colônia aberta e sob o
+// mouse, célula sob o mouse, Spotter, flags, pincel e fantasma de inserção).
+function asciiOverlay(ghost, hoverCellIdx) {
+  const o = { colonySel: isCol() && !S.collapsed && S.colonySel != null ? S.colonySel : null, colonyHover: S.hoverColony ? S.hoverColony.id : null,
+    hoverCell: hoverCellIdx >= 0 ? F.ids[hoverCellIdx] : null, flags: S.flags || [], spotter: [], tool: null };
+  if (F.spotter && F.spotter.length) {
+    const showAll = F.spotter_pause || S.tab === 'spotter';
+    const pos = id => { const i = cellIndex(id); return i >= 0 ? [F.xs[i], F.ys[i], F.radii[i]] : null; };
+    for (const p of F.spotter) {
+      const tracked = !!(SPOT.track && SPOT.track.predator === p.predator && SPOT.track.prey === p.prey);
+      if (!showAll && !tracked) continue;
+      o.spotter.push({ tracked, predator: pos(p.predator), prey: pos(p.prey) || [p.x, p.y, p.prey_radius] });
+    }
+  }
+  if (ghost) o.tool = { kind: 'insert', x: mouse.x, y: mouse.y, r: ghost.r, ok: ghost.ok, fito: ghost.fito };
+  else if (editingMap() && mouse.inside && MAP) {
+    if (SUN_TOOLS.includes(S.mapTool)) o.tool = { kind: S.mapTool, x: mouse.x, y: mouse.y, r: Math.max(3, SUNB.radius * view.s), r2: Math.max(2, SUNB.radius * SUNB.hardness * view.s) };
+    else o.tool = { kind: S.mapTool === 'eraser' ? 'eraser' : 'wall', x: mouse.x, y: mouse.y, r: Math.max(3, (S.brush + 0.5) * (MAP.world_width / MAP.width) * view.s) };
+  }
+  return o;
+}
 function drawSpotter() {
   if (!F?.spotter?.length) return;
   const showAll = F.spotter_pause || S.tab === 'spotter';
@@ -1883,11 +1904,25 @@ function draw() {
   ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, ww, hh); ctx.clip();
   // V12.0.0: arena ASCII (ascii.js). Mesma câmera; as camadas e ferramentas abaixo continuam por cima.
   const ascii = isAscii();
+  // V9.5.0: colônia sob o mouse (superfície clareia; ID no balão). V12.0.2: calculada antes, vale nos dois visuais.
+  S.hoverColony = null;
+  const canHover = mouse.inside && !mouse.down && !S.insert && !S.flagPlacing && !editingMap() && F.food_colony && F.food_colony.length;
+  let hoverCellIdx = -1;
+  if (mouse.inside && !S.insert && !S.flagPlacing && !editingMap()) { const [hx, hy] = toWorld(mouse.x, mouse.y); hoverCellIdx = cellAt(hx, hy); if (canHover && hoverCellIdx < 0) S.hoverColony = colonyAt(hx, hy); }
+  // V12.0.2: fantasma de inserção calculado antes do desenho (o ASCII desenha em caracteres).
+  let ghost = null;
+  if (S.insert && mouse.inside) {
+    const fito = S.insertKind === 'fito', [wx, wy] = toWorld(mouse.x, mouse.y), rr = fito ? 5 : INFO.cell_radius * 1.1;
+    let ok = !isWallAt(wx, wy) && wx > rr && wy > rr && wx < W - rr && wy < H - rr;
+    if (ok && !fito) for (let i = 0; i < F.ids.length; i++) { const dx = F.xs[i] - wx, dy = F.ys[i] - wy; if (dx * dx + dy * dy < (F.radii[i] + rr) ** 2) { ok = false; break; } }
+    S.insertOk = ok; ghost = { fito, ok, r: Math.max(5, rr * view.s) };
+  }
   if (ascii) {
     const sunOn = MAP && (S.layers.sun || (S.tab === 'mundo' && (S.sub || {}).mundo === 'a-sol' && SUN_TOOLS.includes(S.mapTool)));
     NGU_ASCII.draw({ ctx, cw, ch, F, view, W, H, isWallAt: MAP ? isWallAt : null, selected: S.selected, layers: S.layers, detail: F.detail, arenaBg: ARENA.bg,
       light: sunOn ? (wx, wy) => heatColor(lightAt(wx, wy)) : null, flow: S.layers.flow ? flowData() : null,
-      chem: S.layers.chem && F.chem ? { layer: F.chem, sel: S.layers.chemSel } : null });
+      chem: S.layers.chem && F.chem ? { layer: F.chem, sel: S.layers.chemSel } : null,
+      overlay: asciiOverlay(ghost, hoverCellIdx) });
   }
   else {
   ctx.strokeStyle = ARENA.grid; ctx.lineWidth = 1;
@@ -1902,10 +1937,6 @@ function draw() {
   // V6.0.3: membrana. Camada própria: borda (círculos maiores nos nós),
   // miolo recortado e preenchido translúcido, colônia por colônia.
   if (F.food_colony && F.food_colony.length && S.layers.membrane !== false) drawMembranes(cw, ch, d);
-  // V9.5.0: colônia sob o mouse (superfície clareia; ID no balão).
-  S.hoverColony = null;
-  const canHover = mouse.inside && !mouse.down && !S.insert && !S.flagPlacing && !editingMap() && F.food_colony && F.food_colony.length;
-  if (canHover) { const [hx, hy] = toWorld(mouse.x, mouse.y); if (cellAt(hx, hy) < 0) S.hoverColony = colonyAt(hx, hy); }
   const colonyPath = (id, r) => {
     ctx.beginPath(); let any = false;
     for (let i = 0, n = F.food_colony.length; i < n; i++) {
@@ -1995,8 +2026,8 @@ function draw() {
   } // fim do desenho clássico
   // hover
   const tip = $('#tip');
-  // V9.4.0: flags com lugar
-  for (const f of (S.flags || [])) {
+  // V9.4.0: flags com lugar (V12.0.2: no ASCII viram caracteres)
+  if (!ascii) for (const f of (S.flags || [])) {
     const [fx, fy] = toScreen(f.x, f.y); if (fx < -30 || fy < -30 || fx > cw + 30 || fy > ch + 30) continue;
     ctx.strokeStyle = '#e3b341'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx, fy - 22); ctx.stroke();
     ctx.fillStyle = '#e3b341'; ctx.beginPath(); ctx.moveTo(fx, fy - 22); ctx.lineTo(fx + 16, fy - 17); ctx.lineTo(fx, fy - 12); ctx.fill();
@@ -2010,7 +2041,7 @@ function draw() {
     const [wx, wy] = toWorld(mouse.x, mouse.y); const h = cellAt(wx, wy);
     if (h >= 0) {
       const [sx, sy] = toScreen(F.xs[h], F.ys[h]), r = Math.max(2, F.radii[h] * view.s);
-      ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(sx, sy, r + 3, 0, 6.283); ctx.stroke();
+      if (!ascii) { ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(sx, sy, r + 3, 0, 6.283); ctx.stroke(); }
       tip.style.display = 'block'; tip.style.left = (mouse.x + 14) + 'px'; tip.style.top = (mouse.y + 12) + 'px';
       tip.innerHTML = `<b>Célula #${F.ids[h]}</b><br><span class="muted">energia</span> <span class="mono">${fmt(F.energies[h])}</span> · <span class="muted">raio</span> <span class="mono">${fmt(F.radii[h], 1)}</span><br><span class="muted">clique para abrir</span>`;
       cv.style.cursor = 'pointer';
@@ -2021,29 +2052,30 @@ function draw() {
     } else { tip.style.display = 'none'; cv.style.cursor = mouse.down && mouse.moved ? 'grabbing' : 'default'; }
   } else tip.style.display = 'none';
   // fantasma de inserção
-  if (S.insert && mouse.inside) {
-    const fito = S.insertKind === 'fito', [wx, wy] = toWorld(mouse.x, mouse.y), rr = fito ? 5 : INFO.cell_radius * 1.1;
-    let ok = !isWallAt(wx, wy) && wx > rr && wy > rr && wx < W - rr && wy < H - rr;
-    if (ok && !fito) for (let i = 0; i < F.ids.length; i++) { const dx = F.xs[i] - wx, dy = F.ys[i] - wy; if (dx * dx + dy * dy < (F.radii[i] + rr) ** 2) { ok = false; break; } }
-    S.insertOk = ok;
+  if (ghost) {
+    const ok = ghost.ok;
+    if (!ascii) {
     ctx.fillStyle = ok ? 'rgba(90,169,230,.35)' : 'rgba(229,104,107,.3)'; ctx.strokeStyle = ok ? '#5aa9e6' : '#e5686b'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]);
-    ctx.beginPath(); ctx.arc(mouse.x, mouse.y, Math.max(5, rr * view.s), 0, 6.283); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(mouse.x, mouse.y, ghost.r, 0, 6.283); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+    }
     cv.style.cursor = ok ? 'crosshair' : 'not-allowed';
   }
   // pincel e laço do mapa
   if (editingMap() && mouse.inside && MAP) {
     if (SUN_TOOLS.includes(S.mapTool)) {
       cv.style.cursor = 'crosshair';
+      if (!ascii) {
       ctx.strokeStyle = S.mapTool === 'shade' ? '#8fa3b8' : '#e3b341'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.arc(mouse.x, mouse.y, Math.max(3, SUNB.radius * view.s), 0, 6.283); ctx.stroke();
       ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.arc(mouse.x, mouse.y, Math.max(2, SUNB.radius * SUNB.hardness * view.s), 0, 6.283); ctx.stroke(); ctx.setLineDash([]);
+      }
     } else {
       const cell = MAP.world_width / MAP.width;
-      ctx.strokeStyle = S.mapTool === 'eraser' ? '#e5686b' : '#cfd6dd'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(mouse.x, mouse.y, Math.max(3, (S.brush + 0.5) * cell * view.s), 0, 6.283); ctx.stroke();
+      if (!ascii) { ctx.strokeStyle = S.mapTool === 'eraser' ? '#e5686b' : '#cfd6dd'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(mouse.x, mouse.y, Math.max(3, (S.brush + 0.5) * cell * view.s), 0, 6.283); ctx.stroke(); }
       cv.style.cursor = 'none';
     }
   }
-  drawSpotter();
+  if (!ascii) drawSpotter();
   ctx.restore();
   ctx.strokeStyle = ARENA.bd; ctx.lineWidth = 1; ctx.strokeRect(x0 + .5, y0 + .5, ww - 1, hh - 1);
   if (MAP && (S.layers.sun || (S.tab === 'mundo' && (S.sub || {}).mundo === 'a-sol' && SUN_TOOLS.includes(S.mapTool)))) drawLightLegend(cw, ch);
