@@ -1460,6 +1460,54 @@ function drawSpotter() {
   ctx.globalAlpha = 1;
 }
 
+// V12.0.3: medição do desenho da arena, Clássico × ASCII, e do frame × ascii_frame.
+const DRAWLOG = { on: false, ms: [] };
+let BENCH = { running: false, step: '', res: null };
+const median = a => { if (!a.length) return 0; const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; };
+const pct = (a, p) => { if (!a.length) return 0; const b = [...a].sort((x, y) => x - y); return b[Math.min(b.length - 1, Math.floor(b.length * p))]; };
+async function drawBench() {
+  if (BENCH.running || !F) return;
+  if (F.headless) { say('Ligue o desenho da arena para medir', false); return; }
+  const was = S.visual, secs = 3, wait = ms => new Promise(r => setTimeout(r, ms));
+  BENCH = { running: true, step: '', res: null }; renderPanel();
+  const res = { visual: {}, ipc: {} };
+  try {
+    for (const v of ['classico', 'ascii']) {
+      BENCH.step = `desenhando ${v === 'ascii' ? 'ASCII' : 'Clássico'}…`; renderPanel();
+      S.visual = v; renderStage(); await wait(400);
+      DRAWLOG.ms = []; DRAWLOG.on = true; const t0 = performance.now();
+      await wait(secs * 1000);
+      DRAWLOG.on = false; const dt = (performance.now() - t0) / 1000, ms = DRAWLOG.ms;
+      res.visual[v] = { fps: ms.length / dt, med: median(ms), p95: pct(ms, 0.95), n: ms.length };
+    }
+    S.visual = was; renderStage();
+    BENCH.step = 'medindo frame × ascii_frame…'; renderPanel();
+    const d = window.devicePixelRatio || 1, cw = cv.width / d, ch = cv.height / d;
+    const [a0, b0] = toWorld(0, 0), [a1, b1] = toWorld(cw, ch), [cW, cH] = NGU_ASCII.cell();
+    const args = { x0: a0, y0: b0, x1: a1, y1: b1, cols: Math.ceil(cw / cW), rows: Math.ceil(ch / cH) };
+    const ipc = async (fn) => { const t = [], size = []; let last = null; for (let i = 0; i < 15; i++) { const s0 = performance.now(); last = await fn(); t.push(performance.now() - s0); if (i === 0) size.push(JSON.stringify(last).length); } return { ms: median(t), kb: size[0] / 1024, last }; };
+    res.ipc.frame = await ipc(() => invoke('frame'));
+    try { res.ipc.ascii = await ipc(() => invoke('ascii_frame', args)); res.ipc.ascii.micros = res.ipc.ascii.last.micros; res.ipc.ascii.grid = args.cols + '×' + args.rows; }
+    catch (err) { res.ipc.ascii = { err: String(err) }; }
+    res.ipc.frame.last = null; if (res.ipc.ascii) res.ipc.ascii.last = null;
+    res.ctx = { cells: F.ids.length, food: F.food.length / 2, size: Math.round(cw) + '×' + Math.round(ch), level: NGU_ASCII.levelName(asciiScale()) };
+    BENCH.res = res;
+  } finally { DRAWLOG.on = false; S.visual = was; BENCH.running = false; BENCH.step = ''; renderStage(); renderPanel(); }
+}
+function benchBlock() {
+  const r = BENCH.res, f1 = v => fmt(v, 1);
+  const btn = `<button class="btn sm" data-act="drawBench" ${BENCH.running ? 'disabled' : ''}>${ic('bolt')}${BENCH.running ? esc(BENCH.step || 'medindo…') : r ? 'Medir de novo' : 'Medir desenho (≈ 7 s)'}</button>`;
+  if (!r) return btn + `<div class="hint">Desenha 3 s em cada visual com a câmera de agora e compara quadros/s e tempo de desenho. Depois mede o frame completo contra o frame rasterizado pelo motor (ascii_frame), só leitura.</div>`;
+  const c = r.visual.classico, a = r.visual.ascii, i = r.ipc;
+  return btn + `<table class="res mono" style="margin-top:8px;font-size:11.5px"><tr><th></th><th>Clássico</th><th>ASCII</th></tr>
+    <tr><td>quadros/s</td><td>${f1(c.fps)}</td><td>${f1(a.fps)}</td></tr>
+    <tr><td>desenho, mediana</td><td>${f1(c.med)} ms</td><td>${f1(a.med)} ms</td></tr>
+    <tr><td>desenho, pior 5%</td><td>${f1(c.p95)} ms</td><td>${f1(a.p95)} ms</td></tr></table>
+    <table class="res mono" style="margin-top:6px;font-size:11.5px"><tr><th>leitura do motor</th><th>tamanho</th><th>tempo</th></tr>
+    <tr><td>frame</td><td>${f1(i.frame.kb)} KB</td><td>${f1(i.frame.ms)} ms</td></tr>
+    <tr><td>ascii_frame ${i.ascii.grid || ''}</td><td>${i.ascii.err ? '—' : f1(i.ascii.kb) + ' KB'}</td><td>${i.ascii.err ? esc(i.ascii.err) : f1(i.ascii.ms) + ' ms (motor ' + fmt(i.ascii.micros) + ' µs)'}</td></tr></table>
+    <div class="hint">Arena ${r.ctx.size} · ${fmt(r.ctx.cells)} células · ${fmt(r.ctx.food)} fitos · nível ASCII ${r.ctx.level}. Compare só medições da mesma sessão e com a mesma câmera.</div>`;
+}
 function tabCamadas() {
   const chemOpts = ['PG', 'PF', 'C0', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7'].concat(isAscii() ? [] : ['Todos']);
   const body = `
@@ -1467,6 +1515,7 @@ function tabCamadas() {
       <div class="seg"><button class="${isAscii() ? '' : 'on'}" data-act="visual" data-v="classico">Clássico</button><button class="${isAscii() ? 'on' : ''}" data-act="visual" data-v="ascii">ASCII</button></div>
       <div class="hint">Tecla A alterna. No ASCII, o mapa químico vira um modo: um químico por vez, fundo na cor dele e células em cor de contraste. No PG, o matiz é a assinatura e a força da cor é a intensidade.</div>
     `)}
+    ${section('l-bench', 'Medir desenho', benchBlock(), '', false)}
     ${section('l-world', 'Mundo', `
       ${toggle('flow', 'Vetores da corrente', 'Direção do fluxo; tamanho visual fixo', true)}
       ${toggle('sun', 'Intensidade da luz', 'Escala de cores da luz efetiva, com o valor sob o mouse', true)}
@@ -1712,6 +1761,7 @@ const ACT = {
     selectCell(F.ids[(i + (+v) + F.ids.length) % F.ids.length]);
   },
   follow() { S.follow = !S.follow; if (S.follow && S.selected == null && F?.ids.length) selectCell(F.ids[0]); renderStage(); if (isCel()) renderPanel(); },
+  drawBench() { drawBench(); },
   visual(v) { S.visual = v === 'ascii' || v === 'classico' ? v : (isAscii() ? 'classico' : 'ascii'); if (S.visual === 'ascii' && S.layers.chemSel === 'Todos') ACT.chemSel('PF'); try { localStorage.setItem('ngu-visual', S.visual); } catch { } if (!isAscii() && cam.zoom > 40) cam.zoom = 40; renderTop(); renderStage(); if (S.tab === 'camadas') renderPanel(); },
   fit() { cam.zoom = 1; cam.cx = INFO.world_width / 2; cam.cy = INFO.world_height / 2; S.follow = false; renderStage(); },
   openRep(v) { selectCell(+v); S.cellsView = 'ind'; renderPanel(); },
@@ -2287,7 +2337,7 @@ document.addEventListener('drop', e => { const c = e.target.closest && e.target.
 document.addEventListener('dragend', () => { if (DEMO.dragIdx != null) { DEMO.dragIdx = null; DEMO.busy = false; demoRender(); } });
 function loop(now) {
   frames++; if (now - fpsT > 1000) { fps = Math.round(frames * 1000 / (now - fpsT)); frames = 0; fpsT = now; }
-  if (!F?.headless && S.mode !== 'lab') draw();
+  if (!F?.headless && S.mode !== 'lab') { if (DRAWLOG.on) { const t = performance.now(); draw(); DRAWLOG.ms.push(performance.now() - t); } else draw(); }
   requestAnimationFrame(loop);
 }
 

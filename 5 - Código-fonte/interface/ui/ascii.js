@@ -492,5 +492,5 @@
     const z = S1 * Math.pow(2, Math.min(2, target)) / fit;
     return Math.max(1, z);
   }
-  window.NGU_ASCII = { draw, levelOf, levelName: s => LEVELS[levelOf(s)].name, nextZoom, REF_R, LH };
+  window.NGU_ASCII = { draw, levelOf, levelName: s => LEVELS[levelOf(s)].name, nextZoom, REF_R, LH, cell: () => { setup(); return [CW, CH]; } };
 })();
