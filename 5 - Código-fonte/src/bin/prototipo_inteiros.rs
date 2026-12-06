@@ -1247,6 +1247,28 @@ mod piramide {
         }
     }
 
+    /// Alternativa sem malha grossa: a emissora vai para o centro da sua casa
+    /// e usa o núcleo pronto daquela casa (como o PF já faz, com paredes no
+    /// motor). Custa a busca da lista, sem exp nem linha de visão por tick.
+    pub fn nucleo_por_casa(n: &pf::Nucleos, emissoras: &[Emissora], campos: &mut [Vec<f32>; CAMADAS]) {
+        for c in campos.iter_mut() {
+            c.fill(0.0);
+        }
+        for e in emissoras {
+            let src = casa_quimica(e.x, e.y);
+            for &(dst, w, _) in &n.lista[src] {
+                let i = dst as usize;
+                let c = e.pg * w;
+                campos[0][i] += c;
+                campos[1][i] += c * e.assinatura.0;
+                campos[2][i] += c * e.assinatura.1;
+                if e.generico > 0.0 {
+                    campos[3][i] += e.generico * w;
+                }
+            }
+        }
+    }
+
     /// Uma malha de `w × h` casas: depósito bilinear das emissoras, desfoque
     /// gaussiano separável (linhas, depois colunas).
     pub struct Malha {
@@ -1379,9 +1401,10 @@ mod piramide {
         if let Some(e) = emissoras_reais {
             casos.push((format!("{} (motor)", e.len()), e.to_vec()));
         }
-        for n in [100usize, 300, 1_000, 3_000] {
+        for n in [100usize, 300, 1_000, 2_000, 3_000] {
             casos.push((n.to_string(), emissoras_sinteticas(n, n as u64)));
         }
+        let nucleos = pf::nucleos();
         for (rotulo, em) in &casos {
             let mut campos: [Vec<f32>; CAMADAS] = std::array::from_fn(|_| vec![0.0; FIELD_CELLS]);
             let (t_dir, _) = medir(repeticoes, || direto(em, &mut campos));
@@ -1389,6 +1412,17 @@ mod piramide {
             let ref_s = sensores(em, |i| campos[0][i]);
             let pg_max = campos[0].iter().cloned().fold(0.0f32, f32::max);
             println!("| {rotulo} | atual: gaussiana por emissora | {:.1} | 1,00× | — | — | {pg_max:.3} |", t_dir * 1000.0);
+            {
+                let mut c2: [Vec<f32>; CAMADAS] = std::array::from_fn(|_| vec![0.0; FIELD_CELLS]);
+                let (t, _) = medir(repeticoes, || nucleo_por_casa(&nucleos, em, &mut c2));
+                let s = sensores(em, |i| c2[0][i]);
+                let (mut e_c, mut e_g) = (0.0f32, 0.0f32);
+                for (p, q) in s.iter().zip(ref_s.iter()) {
+                    e_c = e_c.max((p[0] - q[0]).abs());
+                    e_g = e_g.max((p[1] - q[1]).abs()).max((p[2] - q[2]).abs());
+                }
+                println!("| {rotulo} | núcleo pronto por casa (emissora no centro da casa) | {:.1} | {:.2}× | {e_c:.3} | {e_g:.3} | |", t * 1000.0, t_dir / t);
+            }
             for (w, h, nome) in [(128usize, 72usize, "malha 128×72"), (64, 36, "pirâmide 64×36"), (32, 18, "pirâmide 32×18")] {
                 let mut m = Malha::nova(w, h);
                 let (t, _) = medir(repeticoes, || m.construir(em));
