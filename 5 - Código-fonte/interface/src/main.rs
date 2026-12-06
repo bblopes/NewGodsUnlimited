@@ -10,7 +10,7 @@ mod padrao;
 mod pressao;
 
 use engine::{
-    Engine, EngineInfo, Frame, Genetics, IndividualView, MapData, NeuralCatalog, TelemetryBatch,
+    AsciiFrame, Engine, EngineInfo, Frame, Genetics, IndividualView, MapData, NeuralCatalog, TelemetryBatch,
     UiCommand,
 };
 use tauri::{Manager, State};
@@ -46,6 +46,20 @@ async fn flow_vectors(
     rows: usize,
 ) -> Result<Vec<f32>, String> {
     Ok(engine.flow_vectors(columns, rows))
+}
+
+/// V12.0.3: janela visível em casas de caractere (só leitura do último frame).
+#[tauri::command]
+async fn ascii_frame(
+    engine: State<'_, Engine>,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    cols: usize,
+    rows: usize,
+) -> Result<AsciiFrame, String> {
+    Ok(engine.ascii_frame([x0, y0, x1, y1], cols, rows))
 }
 
 #[tauri::command]
@@ -114,6 +128,7 @@ fn main() {
             telemetry,
             map_data,
             flow_vectors,
+            ascii_frame,
             genetics,
             neural_catalog,
             individual_view,

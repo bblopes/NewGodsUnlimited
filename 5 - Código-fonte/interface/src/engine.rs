@@ -1552,6 +1552,19 @@ impl Engine {
     }
 
     /// Amostra a corrente numa grade `columns × rows`; devolve [x, y, fx, fy, ...].
+    /// V12.0.3: janela visível em casas de caractere, montada a partir do
+    /// último frame publicado. Só leitura: não toca no mundo nem no hash.
+    pub fn ascii_frame(&self, window: [f32; 4], cols: usize, rows: usize) -> AsciiFrame {
+        let started = Instant::now();
+        let frame = match self.shared.frame.lock() {
+            Ok(frame) => Arc::clone(&frame),
+            Err(_) => return AsciiFrame::default(),
+        };
+        let mut result = rasterize_ascii(&frame, window, cols, rows);
+        result.micros = started.elapsed().as_micros() as u64;
+        result
+    }
+
     pub fn flow_vectors(&self, columns: usize, rows: usize) -> Vec<f32> {
         let (seed, env) = match self.shared.flow.lock() {
             Ok(flow) => (flow.0, flow.1.clone()),
@@ -4270,4 +4283,124 @@ fn lineage_drift(world: &World, founder: &Genome, list: &[usize]) -> Vec<DriftIn
     }
     drift.sort_by(|left, right| right.0.total_cmp(&left.0));
     drift.into_iter().take(5).map(|(_, info)| info).collect()
+}
+
+// ---------------------------------------------------------------------------
+// V12.0.3: frame rasterizado para a arena ASCII (ferramenta de medição).
+
+#[derive(Clone, Default, Serialize)]
+pub struct AsciiFrame {
+    pub tick: u64,
+    pub cols: usize,
+    pub rows: usize,
+    /// Só as casas ocupadas (linha · cols + coluna), em ordem; os vetores
+    /// abaixo são paralelos a este. Casa vazia não viaja.
+    pub index: Vec<u32>,
+    /// Células por casa (satura em 255).
+    pub cells: Vec<u8>,
+    /// Cor (0xRRGGBB) da célula com mais energia na casa; 0 = nenhuma.
+    pub top_color: Vec<u32>,
+    /// Fitos por casa (satura em 255).
+    pub food: Vec<u8>,
+    /// 1 quando algum fito da casa está numa colônia com membrana.
+    pub colony: Vec<u8>,
+    /// Microssegundos gastos montando no motor.
+    pub micros: u64,
+}
+
+/// Conta células e fitos por casa numa grade `cols × rows` que cobre a janela
+/// `[x0, y0, x1, y1]` do mundo. Fora da janela não entra.
+pub fn rasterize_ascii(frame: &Frame, window: [f32; 4], cols: usize, rows: usize) -> AsciiFrame {
+    let cols = cols.clamp(1, 600);
+    let rows = rows.clamp(1, 300);
+    let [x0, y0, x1, y1] = window;
+    let width = (x1 - x0).max(1e-3);
+    let height = (y1 - y0).max(1e-3);
+    let n = cols * rows;
+    let mut out = AsciiFrame {
+        tick: frame.tick,
+        cols,
+        rows,
+        index: Vec::new(),
+        cells: vec![0; n],
+        top_color: vec![0; n],
+        food: vec![0; n],
+        colony: vec![0; n],
+        micros: 0,
+    };
+    let casa = |x: f32, y: f32| -> Option<usize> {
+        if !(x >= x0 && x < x1 && y >= y0 && y < y1) {
+            return None;
+        }
+        let column = (((x - x0) / width * cols as f32) as usize).min(cols - 1);
+        let row = (((y - y0) / height * rows as f32) as usize).min(rows - 1);
+        Some(row * cols + column)
+    };
+    let mut best = vec![f32::NEG_INFINITY; n];
+    for index in 0..frame.ids.len() {
+        let (Some(&x), Some(&y)) = (frame.xs.get(index), frame.ys.get(index)) else { continue };
+        let Some(k) = casa(x, y) else { continue };
+        out.cells[k] = out.cells[k].saturating_add(1);
+        let energy = frame.energies.get(index).copied().unwrap_or(0.0);
+        if energy > best[k] {
+            best[k] = energy;
+            out.top_color[k] = frame.colors.get(index).copied().unwrap_or(0) & 0xFF_FFFF;
+        }
+    }
+    let with_membrane: HashSet<u32> = frame
+        .food_colony
+        .iter()
+        .zip(frame.food_membrane.iter())
+        .filter(|(_, membrane)| **membrane > 0.5)
+        .map(|(colony, _)| *colony)
+        .collect();
+    for (index, pair) in frame.food.chunks_exact(2).enumerate() {
+        let Some(k) = casa(pair[0], pair[1]) else { continue };
+        out.food[k] = out.food[k].saturating_add(1);
+        if let Some(colony) = frame.food_colony.get(index) {
+            if with_membrane.contains(colony) {
+                out.colony[k] = 1;
+            }
+        }
+    }
+    // compacta: só as casas com célula ou fito
+    let mut sparse = AsciiFrame { tick: out.tick, cols, rows, ..AsciiFrame::default() };
+    for k in 0..n {
+        if out.cells[k] == 0 && out.food[k] == 0 {
+            continue;
+        }
+        sparse.index.push(k as u32);
+        sparse.cells.push(out.cells[k]);
+        sparse.top_color.push(out.top_color[k]);
+        sparse.food.push(out.food[k]);
+        sparse.colony.push(out.colony[k]);
+    }
+    sparse
+}
+
+#[cfg(test)]
+mod testes_ascii {
+    use super::*;
+
+    #[test]
+    fn rasterizar_conta_por_casa_e_ignora_fora_da_janela() {
+        let mut frame = Frame::default();
+        frame.tick = 7;
+        frame.ids = vec![1, 2, 3];
+        frame.xs = vec![5.0, 6.0, 500.0];
+        frame.ys = vec![5.0, 6.0, 5.0];
+        frame.energies = vec![100.0, 900.0, 50.0];
+        frame.colors = vec![0x11_2233, 0xAA_BBCC, 0x00_0001];
+        frame.food = vec![15.0, 5.0, 16.0, 5.0, 95.0, 95.0];
+        frame.food_colony = vec![4, 4, 0];
+        frame.food_membrane = vec![2.0, -1.0, -1.0];
+        // janela 0..100 × 0..100 em 10 × 10 casas de 10 u
+        let a = rasterize_ascii(&frame, [0.0, 0.0, 100.0, 100.0], 10, 10);
+        assert_eq!(a.tick, 7);
+        assert_eq!(a.index, vec![0, 1, 99], "só as casas ocupadas viajam");
+        assert_eq!(a.cells, vec![2, 0, 0], "a célula em x=500 está fora");
+        assert_eq!(a.top_color[0], 0xAA_BBCC);
+        assert_eq!(a.food, vec![0, 2, 1]);
+        assert_eq!(a.colony, vec![0, 1, 0]);
+    }
 }
