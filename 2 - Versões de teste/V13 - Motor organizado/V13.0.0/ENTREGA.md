@@ -11,7 +11,7 @@
 - **Registro único `RUN_VERSION_FORMATS`:** versão do `.ecosrun` (1 a 28) → formato, com uma frase sobre o que cada formato ainda não tinha. Antes essa tabela estava copiada em `app.rs` e no benchmark.
 - **Uma porta de entrada:** `World::read_checkpoint_as(leitor, formato)`. Saíram as 22 funções `read_checkpoint_pre_*` e `read_checkpoint_v1`…`v4`. As runs da V5+ (`arquivos.rs`) usam a mesma porta, com a tabela `formato_do_mundo`.
 - **Teste novo:** o registro cobre as versões 1 a 28 sem buraco, em ordem, e dá exatamente o formato que o `match` antigo dava.
-- `world.rs`: −330 linhas. Formato novo de save passa a ser: um nome antes de `Current` e uma linha no registro.
+- `world.rs`: −219 linhas (−358 +139). Formato novo de save passa a ser: um nome antes de `Current` e uma linha no registro.
 - **O que muda para você:** nada. Saves e runs antigos abrem igual.
 
 ## Medição
