@@ -3,6 +3,13 @@
 Levantamento de 21/11/2026 de tudo que os documentos marcam como pendente,
 conferido contra o código. Agrupado por tema, na ordem de dependência sugerida.
 
+## V12 — Arena ASCII (06/12/2026)
+
+- ✅ V12.0.0–V12.0.3: arena em caracteres com seletor Clássico/ASCII (tecla A), zoom em níveis, camadas, modo químico, colônias, Spotter, ferramentas de mapa e flags no grid; botão **Camadas › Medir desenho** (quadros/s Clássico × ASCII e frame × `ascii_frame`). Motor intocado.
+- Pendente: o Bruno medir no `.exe` com sessão pesada (mundo inteiro e 1×). Se o ASCII afastado pesar, desenhar o zoom afastado a partir do `ascii_frame` (só casas ocupadas).
+- Achado no teste: no Chrome de teste o custo por caractere sobe num degrau perto de 3.800 caracteres por quadro; conferir se o WebView do Windows faz o mesmo.
+- Laço do mapa (`map_sun` por pontos) existe no código mas nenhuma ferramenta o liga.
+
 ## V9 — Simbiose e genoma (30/11/2026)
 
 - ✅ V9.0.0: nó funciona só num caminho de sensor até motor (fim dos bits de ligado); fito vermelho (Doomsday Protocol); biomassa presa só com membrana; membrana de pé só abre com Queimar; A1 (24 genes mutadores móveis, camadas que multiplicam, 0 a 8×) e A4 (canais P1–P3 em região própria). Genoma de 207 bytes.
