@@ -16,6 +16,7 @@ grande mudança dela:
 | `V9 - Simbiose e genoma/` | V9.x | **simbiose e genoma**: cérebro decidido pela fiação, fito vermelho que distribui a biomassa da colônia, membrana que só abre com Queimar, genes mutadores (mutação da mutação) e o genoma maior |
 | `V10 - Linhagens e heranças/` | V10.x | **linhagens e heranças**: genealogia real (quem é filho de quem), árvore por amarração, aba Linhagens, família e herança no indivíduo, gráfico de rio |
 | `V11 - Revamp da navegação/` | V11.x | **revamp da navegação**: modos Sandbox, Placa de Petri e Viveiro, abas em cards, Seres vivos, Demografia em componentes; protótipo aprovado em 05/12 |
+| `V12 - Arena ASCII/` | V12.x | **arena ASCII**: a arena desenhada em caracteres coloridos, com zoom em níveis de detalhe e seletor Clássico/ASCII; motor intocado |
 | `V6 - Fitoplâncton e biomassa/` | V6.x | **fitoplâncton e biomassa**: fito com energia e genoma, colônias com membrana, biomassa; começa pelo livro-caixa de energia |
 
 ```text
@@ -72,6 +73,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 | `V11 - Revamp da navegação/V11.0.3/` | 🖥️ Aba Seres vivos (Célula e Colônia): observado obrigatório com halo; troca automática para um filho ou para a mais próxima | 05/12/2026 |
 | `V11 - Revamp da navegação/V11.0.4/` | 🖥️ Demografia em componentes: valores no mouse, modo Editar (arrastar, combinar, deletar, altura), adicionar, visões salvas, coleta e janela novas | 05/12/2026 |
 | `V11 - Revamp da navegação/V11.1.0/` | ✨ Biologia › Genoma e mutação: chave para desligar os genes mutadores (mutação da mutação) | 05/12/2026 |
+| `V12 - Arena ASCII/V12.0.0/` | 🖥️ Arena em ASCII: botão Clássico/ASCII, células, fito, colônia, biomassa e paredes em caracteres; zoom em níveis 0,25×–4× (1000 de energia = 6 linhas); seleção em cores invertidas | 06/12/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.4/` | Sensor de contato com membrana (Mb) e motor Queimar (Qm); Baseline já perfura; membrana segura a comida; empuxo × coesão, adesão e fagocitose pela colônia | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.7/` | Pré-aquecimento: a run abre só com fito e as células entram com 3000 fitos; abre e já roda | 29/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.6/` | Membrana só em colônia com 8+ fitos, fina (<6) não bloqueia, teto de 40; a Baseline volta a comer | 29/11/2026 |
