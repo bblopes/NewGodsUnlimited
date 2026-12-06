@@ -98,8 +98,12 @@ pub struct Retrato {
     pub origem: String,
     /// Fitos ordenados por id (como `World::food`).
     pub fitos: Vec<Fito>,
-    /// Contagem de fitos por casa da malha química, tick a tick.
-    pub contagens: Vec<Vec<u16>>,
+    /// Peso das fontes de PF por casa da malha química (1 fito = 256), tick
+    /// a tick, com uma fonte por fito.
+    pub contagens: Vec<Vec<u32>>,
+    /// Igual, mas como o motor faz (V6.0.2): uma fonte por colônia, no centro
+    /// dela, mais o cheiro da biomassa. Só no retrato do motor.
+    pub contagens_colonia: Option<Vec<Vec<u32>>>,
     pub emissoras: Vec<Emissora>,
     /// Tempo real (µs, mediana) de `PheromoneField::rebuild` só com as
     /// células, medido no motor (inclui paredes e linha de visão).
@@ -234,7 +238,7 @@ pub fn retrato_sintetico(total: usize, ticks: usize, emissoras: usize) -> Retrat
         contagens.push(contar(posicoes.iter().map(|p| (p.0, p.1))));
     }
     let emissoras = emissoras_sinteticas(emissoras, 77);
-    Retrato { origem: format!("sintético ({total} fitos em favo, {ticks} ticks)"), fitos, contagens, emissoras, feromonio_motor_us: None }
+    Retrato { origem: format!("sintético ({total} fitos em favo, {ticks} ticks)"), fitos, contagens, contagens_colonia: None, emissoras, feromonio_motor_us: None }
 }
 
 pub fn emissoras_sinteticas(n: usize, semente: u64) -> Vec<Emissora> {
@@ -259,10 +263,14 @@ pub fn casa_quimica(x: f32, y: f32) -> usize {
     cy * FIELD_WIDTH + cx
 }
 
-pub fn contar(posicoes: impl Iterator<Item = (f32, f32)>) -> Vec<u16> {
-    let mut c = vec![0u16; FIELD_CELLS];
+/// Peso de um fito nas contagens (Q8: frações de fito, como o cheiro da
+/// biomassa, viram inteiros).
+pub const PESO_FITO: u32 = 256;
+
+pub fn contar(posicoes: impl Iterator<Item = (f32, f32)>) -> Vec<u32> {
+    let mut c = vec![0u32; FIELD_CELLS];
     for (x, y) in posicoes {
-        c[casa_quimica(x, y)] += 1;
+        c[casa_quimica(x, y)] += PESO_FITO;
     }
     c
 }
@@ -1072,13 +1080,13 @@ mod pf {
     }
 
     /// Versão atual: zera e refaz o campo inteiro em f32.
-    pub fn completo_f32(n: &Nucleos, contagem: &[u16], campo: &mut [f32]) {
+    pub fn completo_f32(n: &Nucleos, contagem: &[u32], campo: &mut [f32]) {
         campo.fill(0.0);
         for (src, &c) in contagem.iter().enumerate() {
             if c == 0 {
                 continue;
             }
-            let amount = FOOD_PHEROMONE_PPM * c as f32;
+            let amount = FOOD_PHEROMONE_PPM * c as f32 / PESO_FITO as f32;
             for &(dst, w, _) in &n.lista[src] {
                 campo[dst as usize] += amount * w;
             }
@@ -1086,47 +1094,47 @@ mod pf {
     }
 
     /// Refaz inteiro, em inteiros (referência exata do incremental).
-    pub fn completo_int(n: &Nucleos, contagem: &[u16], campo: &mut [i32]) {
+    pub fn completo_int(n: &Nucleos, contagem: &[u32], campo: &mut [i64]) {
         campo.fill(0);
         for (src, &c) in contagem.iter().enumerate() {
             if c == 0 {
                 continue;
             }
             for &(dst, _, wi) in &n.lista[src] {
-                campo[dst as usize] += c as i32 * wi;
+                campo[dst as usize] += c as i64 * wi as i64;
             }
         }
     }
 
     /// Por diferença: só as casas cuja contagem mudou.
-    pub fn diferenca(n: &Nucleos, antes: &[u16], agora: &[u16], campo: &mut [i32]) -> usize {
+    pub fn diferenca(n: &Nucleos, antes: &[u32], agora: &[u32], campo: &mut [i64]) -> usize {
         let mut mudou = 0;
         for src in 0..FIELD_CELLS {
-            let d = agora[src] as i32 - antes[src] as i32;
+            let d = agora[src] as i64 - antes[src] as i64;
             if d == 0 {
                 continue;
             }
             mudou += 1;
             for &(dst, _, wi) in &n.lista[src] {
-                campo[dst as usize] += d * wi;
+                campo[dst as usize] += d * wi as i64;
             }
         }
         mudou
     }
 
-    pub fn ppm(valor: i32) -> f32 {
-        valor as f32 * FOOD_PHEROMONE_PPM / (1u32 << PESO_BITS) as f32
+    pub fn ppm(valor: i64) -> f32 {
+        (valor as f64 * FOOD_PHEROMONE_PPM as f64 / (1u64 << PESO_BITS) as f64 / PESO_FITO as f64) as f32
     }
 
-    pub fn bancada(contagens: &[Vec<u16>], repeticoes: usize) {
+    pub fn bancada(titulo: &str, contagens: &[Vec<u32>], repeticoes: usize) {
         let n = nucleos();
         let ticks = contagens.len();
-        let fitos: usize = contagens[0].iter().map(|&c| c as usize).sum();
+        let fitos: f64 = contagens[0].iter().map(|&c| c as f64).sum::<f64>() / PESO_FITO as f64;
         let ocupadas = contagens[0].iter().filter(|&&c| c > 0).count();
-        println!("\n## 3. PF por diferença ({fitos} fitos, {ocupadas} casas ocupadas, {ticks} ticks)\n");
+        println!("\n## 3. PF por diferença — {titulo} ({fitos:.0} fitos, {ocupadas} casas com fonte, {ticks} ticks)\n");
 
         let mut f32c = vec![0.0f32; FIELD_CELLS];
-        let mut intc = vec![0i32; FIELD_CELLS];
+        let mut intc = vec![0i64; FIELD_CELLS];
         let (t_f32, _) = medir(repeticoes.max(3), || {
             for c in contagens {
                 completo_f32(&n, c, &mut f32c);
@@ -1139,7 +1147,7 @@ mod pf {
         });
         let mut mudancas = 0usize;
         let (t_dif, _) = medir(repeticoes.max(3), || {
-            let mut campo = vec![0i32; FIELD_CELLS];
+            let mut campo = vec![0i64; FIELD_CELLS];
             completo_int(&n, &contagens[0], &mut campo);
             mudancas = 0;
             for k in 1..contagens.len() {
@@ -1149,7 +1157,7 @@ mod pf {
         });
         // Prova: a cada tick, incremental == completo (bit a bit), e erro em
         // ppm contra o f32.
-        let mut campo = vec![0i32; FIELD_CELLS];
+        let mut campo = vec![0i64; FIELD_CELLS];
         completo_int(&n, &contagens[0], &mut campo);
         let mut iguais = true;
         let mut erro_max = 0.0f32;
@@ -1424,12 +1432,180 @@ mod motor {
         },
     };
 
-    /// Mundo do cenário "sessao" do benchmark (população 100, anti-cramming),
-    /// sem os genomas da run validada (só Val 2): o fitoplâncton e as
-    /// colônias crescem do mesmo jeito.
-    pub fn retrato(aquecimento: u64, ticks: usize) -> Retrato {
+
+    // --- Leitura da run validada: cópia de `benchmark_simulacao.rs` (o
+    // estudo não mexe naquele arquivo). ---
+    use std::{fs::File, io::{self, BufReader, Read}, path::Path};
+    use new_gods_unlimited::simulation::genome::{
+        Genome, LEGACY_V1_GENOME_BYTES, PRE_FOOD_SENSOR_RANGE_GENOME_BYTES, PRE_MUTATOR_GENOME_BYTES,
+        PRE_NEURAL_NODE_ACTIVITY_GENOME_BYTES,
+    };
+    const RUN_MAGIC: [u8; 8] = *b"ECSRUN01";
+    const MAX_RUN_FORMAT_VERSION: u32 = 28;
+    const MAX_VALIDATED_GENOMES: usize = 20_000;
+
+fn load_founder_genomes(path: &Path) -> Result<Vec<Genome>, String> {
+    let mut reader = BufReader::new(
+        File::open(path)
+            .map_err(|error| format!("não foi possível abrir {}: {error}", path.display()))?,
+    );
+    let version = read_run_header(&mut reader).map_err(|error| error.to_string())?;
+    if !(1..=MAX_RUN_FORMAT_VERSION).contains(&version) {
+        return Err(format!(
+            "{} usa versão {version}; o benchmark lê runs entre V1 e V{MAX_RUN_FORMAT_VERSION}.",
+            path.display()
+        ));
+    }
+    skip_exact(&mut reader, 8 + 8 + 4) // id, tick e população do cabeçalho
+        .map_err(|error| error.to_string())?;
+    skip_engine_settings(&mut reader, version).map_err(|error| error.to_string())?;
+    let world = read_world_for_run_version(&mut reader, version)
+        .map_err(|error| format!("checkpoint inválido em {}: {error}", path.display()))?;
+    Ok(world
+        .organisms
+        .into_iter()
+        .map(|organism| organism.genome)
+        .collect())
+}
+
+fn skip_engine_settings(reader: &mut impl Read, version: u32) -> io::Result<()> {
+    skip_exact(reader, 8)?; // seed
+    if version >= 5 {
+        skip_exact(reader, 1)?; // modo Amadeus
+    }
+    if version >= 8 {
+        skip_exact(reader, 4)?; // configuração neural inicial
+    }
+    if version >= 7 {
+        skip_exact(reader, 4)?; // preset de corrente
+    }
+    // intensidade, anti-cramming, metabolismo, emissões, alimento,
+    // reprodução e população inicial.
+    skip_exact(reader, 4 + 1 + 4 + 4 + 4 + 4)?;
+    if version >= 4 {
+        skip_exact(reader, 4)?; // emissão da área fértil
+    }
+    // vida e energia do fito; V18 acrescentou multiplicação sob luz.
+    skip_exact(reader, 4 + 4)?;
+    if version >= 18 {
+        skip_exact(reader, 4)?;
+    }
+    skip_exact(reader, 4 + 4 + 8)?;
+    if version >= 9 {
+        let count = read_u32(reader)? as usize;
+        if count > MAX_VALIDATED_GENOMES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "lista de genomas excede o limite seguro",
+            ));
+        }
+        let bytes_per_genome = if version >= 17 {
+            PRE_MUTATOR_GENOME_BYTES
+        } else if version >= 16 {
+            PRE_NEURAL_NODE_ACTIVITY_GENOME_BYTES
+        } else if version >= 10 {
+            PRE_FOOD_SENSOR_RANGE_GENOME_BYTES
+        } else {
+            LEGACY_V1_GENOME_BYTES
+        };
+        skip_exact(reader, count * bytes_per_genome)?;
+    }
+    Ok(())
+}
+
+fn read_world_for_run_version(reader: &mut impl Read, version: u32) -> io::Result<World> {
+    match version {
+        1 => World::read_checkpoint_v1(reader),
+        2 => World::read_checkpoint_v2(reader),
+        3 => World::read_checkpoint_v3(reader),
+        4 | 5 => World::read_checkpoint_v4(reader),
+        6..=9 => World::read_checkpoint_pre_pheromone(reader),
+        10 => World::read_checkpoint_pre_donation(reader),
+        11 => World::read_checkpoint_pre_world_expansion(reader),
+        12 => World::read_checkpoint_pre_longevity(reader),
+        13 => World::read_checkpoint_pre_event_counters(reader),
+        14 => World::read_checkpoint_pre_age_counters(reader),
+        15 => World::read_checkpoint_pre_food_sensor_range(reader),
+        16 => World::read_checkpoint_pre_neural_node_activity(reader),
+        17 | 18 => World::read_checkpoint_pre_food_pheromone(reader),
+        19 => World::read_checkpoint_pre_age_sensor(reader),
+        20 => World::read_checkpoint_pre_phyto_energy(reader),
+        21 => World::read_checkpoint_pre_phyto_colony(reader),
+        22 => World::read_checkpoint_pre_phyto_membrane(reader),
+        23 => World::read_checkpoint_pre_burn_motor(reader),
+        24 => World::read_checkpoint_pre_biomass(reader),
+        25 => World::read_checkpoint_pre_fatigue(reader),
+        26 => World::read_checkpoint_pre_mutators(reader),
+        27 => World::read_checkpoint_pre_neuron_genes(reader),
+        28 => World::read_checkpoint(reader),
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "versão de checkpoint desconhecida",
+        )),
+    }
+}
+
+fn read_run_header(reader: &mut impl Read) -> io::Result<u32> {
+    let mut magic = [0; RUN_MAGIC.len()];
+    reader.read_exact(&mut magic)?;
+    let version = read_u32(reader)?;
+    if magic != RUN_MAGIC {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "não é uma run ECSRUN01",
+        ));
+    }
+    Ok(version)
+}
+
+fn read_u32(reader: &mut impl Read) -> io::Result<u32> {
+    let mut bytes = [0; 4];
+    reader.read_exact(&mut bytes)?;
+    Ok(u32::from_le_bytes(bytes))
+}
+
+fn read_u64(reader: &mut impl Read) -> io::Result<u64> {
+    let mut bytes = [0; 8];
+    reader.read_exact(&mut bytes)?;
+    Ok(u64::from_le_bytes(bytes))
+}
+
+fn skip_exact(reader: &mut impl Read, bytes: usize) -> io::Result<()> {
+    let mut discarded = vec![0; bytes];
+    reader.read_exact(&mut discarded)
+}
+
+    /// Fontes de PF como o motor (V6.0.2 e V6.1.0): uma por colônia, no centro
+    /// dela, com peso = nº de fitos; mais a biomassa com o cheiro configurado.
+    /// Pesos em Q8 (1 fito = 256).
+    fn fontes_por_colonia(world: &World) -> Vec<u32> {
+        let mut somas: std::collections::BTreeMap<u32, (f64, f64, u32)> = Default::default();
+        for p in &world.food {
+            let e = somas.entry(p.colony).or_default();
+            e.0 += p.position.x as f64;
+            e.1 += p.position.y as f64;
+            e.2 += 1;
+        }
+        let mut c = vec![0u32; FIELD_CELLS];
+        for (_, (sx, sy, n)) in somas {
+            c[casa_quimica((sx / n as f64) as f32, (sy / n as f64) as f32)] += n * PESO_FITO;
+        }
+        let cheiro = world.biomass_settings.smell;
+        if cheiro > 0.0 {
+            for b in &world.biomass {
+                c[casa_quimica(b.position.x, b.position.y)] += (cheiro * b.energy / 50.0 * PESO_FITO as f32).round() as u32;
+            }
+        }
+        c
+    }
+
+    /// Mundo do cenário "sessao" do benchmark: população 100 com os
+    /// fundadores da run validada (Val 2 + genomas da população de
+    /// referência), anti-cramming ligado, seed 42.
+    pub fn retrato(run: &str, aquecimento: u64, ticks: usize) -> Retrato {
         let seed = 42;
-        let mut world = World::new_with_initial_population(seed, 100, MapDefinition::default(), InitialNeuralConfiguration::ValidatedV2, &[]);
+        let fundadores = load_founder_genomes(Path::new(run)).expect("run validada");
+        let mut world = World::new_with_initial_population(seed, 100, MapDefinition::default(), InitialNeuralConfiguration::ValidatedV2, &fundadores);
         world.set_anti_cramming(AntiCrammingConfig { enabled: true, force: 1.0, exclusion_distance: MIN_EXCLUSION_DISTANCE });
         let flow = FlowField::new(seed).with_preset(FlowPreset::Classic).with_intensity(1.0);
         let passo = |w: &mut World| {
@@ -1474,14 +1650,23 @@ mod motor {
         let (t, _) = medir(25, || campo.rebuild(&world.organisms, &[], &mapa));
         let feromonio_us = t * 1000.0;
         let mut contagens = Vec::with_capacity(ticks);
+        let mut contagens_colonia = Vec::with_capacity(ticks);
+        let mut celulas = Vec::with_capacity(ticks);
         for _ in 0..ticks {
             passo(&mut world);
             contagens.push(contar(world.food.iter().map(|p| (p.position.x, p.position.y))));
+            contagens_colonia.push(fontes_por_colonia(&world));
+            celulas.push(world.organisms.len());
         }
+        eprintln!("células durante a gravação: {} a {}", celulas.iter().min().unwrap_or(&0), celulas.iter().max().unwrap_or(&0));
         Retrato {
-            origem: format!("motor, cenário sessão, seed {seed}, {aquecimento} ticks de aquecimento"),
+            origem: format!(
+                "motor, cenário sessão (população de referência), seed {seed}, {aquecimento} ticks de aquecimento, {} células vivas",
+                emissoras.len()
+            ),
             fitos,
             contagens,
+            contagens_colonia: Some(contagens_colonia),
             emissoras,
             feromonio_motor_us: Some(feromonio_us),
         }
@@ -1506,7 +1691,8 @@ fn main() {
     #[cfg(not(prototipo_sem_motor))]
     if tem("--motor") {
         let aquecimento: u64 = valor("--aquecimento").and_then(|v| v.parse().ok()).unwrap_or(15_000);
-        retrato = Some(motor::retrato(aquecimento, ticks));
+        let run = valor("--motor").filter(|v| !v.starts_with("--")).unwrap_or_else(|| "dados-de-teste/populacao-referencia.ecosrun".into());
+        retrato = Some(motor::retrato(&run, aquecimento, ticks));
     }
     #[cfg(prototipo_sem_motor)]
     if tem("--motor") {
@@ -1522,7 +1708,10 @@ fn main() {
     for r in &fontes {
         println!("\n---\n\n# Dados: {}", r.origem);
         molas::bancada(&r.fitos, repeticoes, threads_max);
-        pf::bancada(&r.contagens, repeticoes.min(7));
+        pf::bancada("uma fonte por fito", &r.contagens, repeticoes.min(7));
+        if let Some(c) = &r.contagens_colonia {
+            pf::bancada("uma fonte por colônia + biomassa (como o motor)", c, repeticoes.min(7));
+        }
     }
     piramide::bancada(retrato.as_ref().map(|r| r.emissoras.as_slice()), retrato.as_ref().and_then(|r| r.feromonio_motor_us), repeticoes);
 }
@@ -1575,8 +1764,8 @@ mod testes {
     fn pf_por_diferenca_identico_ao_completo() {
         let r = pequeno();
         let n = pf::nucleos();
-        let mut campo = vec![0i32; FIELD_CELLS];
-        let mut completo = vec![0i32; FIELD_CELLS];
+        let mut campo = vec![0i64; FIELD_CELLS];
+        let mut completo = vec![0i64; FIELD_CELLS];
         pf::completo_int(&n, &r.contagens[0], &mut campo);
         for k in 1..r.contagens.len() {
             pf::diferenca(&n, &r.contagens[k - 1], &r.contagens[k], &mut campo);
