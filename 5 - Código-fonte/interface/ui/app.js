@@ -75,6 +75,7 @@ const S = {
   cellsView: 'ind', genView: 'resumo', linSel: null, linOpen: {}, linExt: false, linHl: null, circView: 'con', demoWin: '30k', demoFull: false, pressFull: false, pressWin: 'ult',
   cellGroups: { resumo: true, familia: true, corpo: false, sensores: false, rede: true, genoma: false }, showRecords: false,
   layers: { flow: false, cones: false, conflicts: false, sun: true, chem: false, chemSel: 'PF', biomass: true },
+  visual: (() => { try { return localStorage.getItem('ngu-visual') === 'ascii' ? 'ascii' : 'classico'; } catch { return 'classico'; } })(),
   sections: {}, mapTool: 'none', brush: 3,
   drawer: null, modal: null,
   init: null, initApplied: null, env: null, envApplied: null,
@@ -1540,7 +1541,7 @@ function renderStage() {
   else if (editingMap()) b = `<div class="banner wa">${ic(S.mapTool === 'shade' ? 'sun' : S.mapTool)}<span>Editando mapa · ${{ wall: 'Parede', eraser: 'Borracha', sun: 'Pincel de luz', shade: 'Sombra' }[S.mapTool]}${SUN_TOOLS.includes(S.mapTool) ? ` · raio ${fmt(SUNB.radius)} u · pico ${fmt(SUNB.peak * 100)}% · força ${fmt(SUNB.hardness * 100)}%` : ' · raio ' + S.brush}</span>${F?.map_dirty ? '<button class="btn sm warn" data-act="mapApply">Aplicar mapa</button>' : ''}<button class="btn sm ghost" data-act="tool" data-v="none">Sair</button></div>`;
   $('#stageBanner').innerHTML = b;
   renderChips();
-  $('#camCtl').innerHTML = `<button class="btn sm ${S.follow ? 'pri' : ''}" data-act="follow" title="Seguir célula selecionada">${ic('target')}Seguir</button><button class="btn sm" data-act="fit">${ic('fit')}Encaixar</button><span class="pill mono" style="height:26px;background:var(--ov)">${Math.round(cam.zoom * 100)}%</span>`;
+  $('#camCtl').innerHTML = `<button class="btn sm ${S.follow ? 'pri' : ''}" data-act="follow" title="Seguir célula selecionada">${ic('target')}Seguir</button><button class="btn sm" data-act="fit">${ic('fit')}Encaixar</button><button class="btn sm" data-act="visual" style="${isAscii() ? 'color:var(--ac);border-color:var(--ac)' : ''}" title="Desenho da arena: clássico ou ASCII (V12)"><span class="mono">${isAscii() ? 'ASCII' : 'Clássico'}</span></button><span class="pill mono" style="height:26px;background:var(--ov)">${isAscii() ? NGU_ASCII.levelName(asciiScale()) : Math.round(cam.zoom * 100) + '%'}</span>`;
 }
 function renderChips() {
   const L = S.layers, chips = [];
@@ -1685,6 +1686,7 @@ const ACT = {
     selectCell(F.ids[(i + (+v) + F.ids.length) % F.ids.length]);
   },
   follow() { S.follow = !S.follow; if (S.follow && S.selected == null && F?.ids.length) selectCell(F.ids[0]); renderStage(); if (isCel()) renderPanel(); },
+  visual() { S.visual = isAscii() ? 'classico' : 'ascii'; try { localStorage.setItem('ngu-visual', S.visual); } catch { } if (!isAscii() && cam.zoom > 40) cam.zoom = 40; renderStage(); },
   fit() { cam.zoom = 1; cam.cx = INFO.world_width / 2; cam.cy = INFO.world_height / 2; S.follow = false; renderStage(); },
   openRep(v) { selectCell(+v); S.cellsView = 'ind'; renderPanel(); },
   linSel(v) { S.linSel = +v; if (S.linHl != null) { S.linHl = +v; send({ type: 'lineage_highlight', node: +v }); } renderPanel(); },
@@ -1839,6 +1841,9 @@ function resize() {
 window.addEventListener('resize', resize);
 if (window.ResizeObserver) new ResizeObserver(resize).observe(cv);
 function cellIndex(id) { return F ? F.ids.indexOf(id) : -1; }
+function isAscii() { return S.visual === 'ascii' && !!window.NGU_ASCII; }
+// Escala (px por unidade do mundo) que o próximo quadro vai usar; a etiqueta do zoom não fica um passo atrasada.
+function asciiScale() { const d = window.devicePixelRatio || 1, cw = cv.width / d, ch = cv.height / d; return Math.min((cw - 48) / INFO.world_width, (ch - 48) / INFO.world_height) * cam.zoom; }
 function computeView() {
   const d = window.devicePixelRatio || 1, cw = cv.width / d, ch = cv.height / d, pad = 24;
   const W = INFO.world_width, H = INFO.world_height;
@@ -1870,6 +1875,10 @@ function draw() {
   const [x0, y0] = toScreen(0, 0), ww = W * view.s, hh = H * view.s;
   ctx.fillStyle = ARENA.bg; ctx.fillRect(x0, y0, ww, hh);
   ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, ww, hh); ctx.clip();
+  // V12.0.0: arena ASCII (ascii.js). Mesma câmera; as camadas e ferramentas abaixo continuam por cima.
+  const ascii = isAscii();
+  if (ascii) NGU_ASCII.draw({ ctx, cw, ch, F, view, W, H, isWallAt: MAP ? isWallAt : null, selected: S.selected, layers: S.layers, detail: F.detail });
+  else {
   ctx.strokeStyle = ARENA.grid; ctx.lineWidth = 1;
   const g = 800;
   for (let gx = 0; gx <= W; gx += g) { const [sx] = toScreen(gx, 0); ctx.beginPath(); ctx.moveTo(sx, y0); ctx.lineTo(sx, y0 + hh); ctx.stroke(); }
@@ -1972,6 +1981,7 @@ function draw() {
     if (isCel()) { const k = (Math.sin(performance.now() / 260) + 1) / 2; ctx.save(); ctx.shadowColor = '#5aa9e6'; ctx.shadowBlur = 14 + 10 * k; ctx.strokeStyle = `rgba(90,169,230,${0.55 + 0.4 * k})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(sx, sy, r + 14 + 6 * k, 0, 6.283); ctx.stroke(); ctx.restore(); }
     if (S.layers.cones) { ctx.setLineDash([3, 4]); ctx.strokeStyle = 'rgba(255,255,255,.4)'; const R = F.ranges[selIdx] * view.s; for (let k = 0; k < 4; k++) { const a = Math.PI / 4 + k * Math.PI / 2; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(a) * R, sy + Math.sin(a) * R); ctx.stroke(); } ctx.setLineDash([]); }
   }
+  } // fim do desenho clássico
   // hover
   const tip = $('#tip');
   // V9.4.0: flags com lugar
@@ -2025,7 +2035,7 @@ function draw() {
   drawSpotter();
   ctx.restore();
   ctx.strokeStyle = ARENA.bd; ctx.lineWidth = 1; ctx.strokeRect(x0 + .5, y0 + .5, ww - 1, hh - 1);
-  if (MAP && (S.layers.sun || (S.tab === 'mundo' && (S.sub || {}).mundo === 'a-sol' && SUN_TOOLS.includes(S.mapTool)))) drawLightLegend(cw, ch);
+  if (!ascii && MAP && (S.layers.sun || (S.tab === 'mundo' && (S.sub || {}).mundo === 'a-sol' && SUN_TOOLS.includes(S.mapTool)))) drawLightLegend(cw, ch);
 }
 function drawChem(x0, y0, ww, hh) {
   const c = F.chem; chemCv.width = c.width; chemCv.height = c.height;
@@ -2091,7 +2101,8 @@ cv.addEventListener('mouseup', e => {
 });
 cv.addEventListener('wheel', e => {
   e.preventDefault(); const [wx, wy] = toWorld(mouse.x, mouse.y);
-  cam.zoom = clamp(cam.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), 1, 40);
+  if (isAscii()) cam.zoom = NGU_ASCII.nextZoom(cam.zoom, asciiScale() / cam.zoom, e.deltaY < 0 ? 1 : -1);
+  else cam.zoom = clamp(cam.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), 1, 40);
   const d = window.devicePixelRatio || 1, cw = cv.width / d, ch = cv.height / d, fit = Math.min((cw - 48) / INFO.world_width, (ch - 48) / INFO.world_height), s = fit * cam.zoom;
   cam.cx = wx - (mouse.x - cw / 2) / s; cam.cy = wy - (mouse.y - ch / 2) / s;
   if (cam.zoom === 1) { cam.cx = INFO.world_width / 2; cam.cy = INFO.world_height / 2; }
