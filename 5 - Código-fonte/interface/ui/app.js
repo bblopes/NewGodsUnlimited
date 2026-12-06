@@ -248,6 +248,7 @@ function renderTop() {
     <div class="grow"></div>
     <button class="btn ${paused ? 'pri' : ''}" data-act="pause" title="Espaço">${ic(paused ? 'play' : 'pause')}${paused ? 'Iniciar' : 'Pausar'}</button>
     <button class="btn ${F?.headless ? 'warn' : ''}" data-act="drawToggle" aria-pressed="${!F?.headless}" title="Desligado: a simulação calcula sem desenhar a arena (headless)">${ic('eye')}${F?.headless ? 'Desenho desligado' : 'Desenho ligado'}</button>
+    <div class="seg" style="width:auto" title="Visual da arena (tecla A)"><button style="flex:0 0 auto;padding:0 10px" class="${isAscii() ? '' : 'on'}" data-act="visual" data-v="classico">Clássico</button><button style="flex:0 0 auto;padding:0 10px" class="${isAscii() ? 'on' : ''}" data-act="visual" data-v="ascii">ASCII</button></div>
     <div class="speed"><button class="btn" data-act="speedMenu" title="Teclas 1–7"><span class="mono">${SPEEDS[F?.speed ?? 0]}</span>${ic('chev')}</button>
       ${S.speedMenu ? `<div class="menu">${SPEEDS.map((s, i) => `<button class="${i === F?.speed ? 'on' : ''}" data-act="speed" data-v="${i}"><span class="mono">${s}</span><span class="kbd">${i + 1}</span></button>`).join('')}</div>` : ''}</div>
     <button class="btn icon ghost" data-act="theme" title="${S.theme === 'light' ? 'Modo noturno' : 'Modo dia'}">${ic(S.theme === 'light' ? 'moon' : 'sun')}</button>
@@ -1439,8 +1440,12 @@ function drawSpotter() {
 }
 
 function tabCamadas() {
-  const chemOpts = ['PG', 'PF', 'C0', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'Todos'];
+  const chemOpts = ['PG', 'PF', 'C0', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7'].concat(isAscii() ? [] : ['Todos']);
   const body = `
+    ${section('l-visual', 'Visual da arena', `
+      <div class="seg"><button class="${isAscii() ? '' : 'on'}" data-act="visual" data-v="classico">Clássico</button><button class="${isAscii() ? 'on' : ''}" data-act="visual" data-v="ascii">ASCII</button></div>
+      <div class="hint">Tecla A alterna. No ASCII, o mapa químico vira um modo: um químico por vez, fundo na cor dele e células em cor de contraste. No PG, o matiz é a assinatura e a força da cor é a intensidade.</div>
+    `)}
     ${section('l-world', 'Mundo', `
       ${toggle('flow', 'Vetores da corrente', 'Direção do fluxo; tamanho visual fixo', true)}
       ${toggle('sun', 'Intensidade da luz', 'Escala de cores da luz efetiva, com o valor sob o mouse', true)}
@@ -1686,7 +1691,7 @@ const ACT = {
     selectCell(F.ids[(i + (+v) + F.ids.length) % F.ids.length]);
   },
   follow() { S.follow = !S.follow; if (S.follow && S.selected == null && F?.ids.length) selectCell(F.ids[0]); renderStage(); if (isCel()) renderPanel(); },
-  visual() { S.visual = isAscii() ? 'classico' : 'ascii'; try { localStorage.setItem('ngu-visual', S.visual); } catch { } if (!isAscii() && cam.zoom > 40) cam.zoom = 40; renderStage(); },
+  visual(v) { S.visual = v === 'ascii' || v === 'classico' ? v : (isAscii() ? 'classico' : 'ascii'); if (S.visual === 'ascii' && S.layers.chemSel === 'Todos') ACT.chemSel('PF'); try { localStorage.setItem('ngu-visual', S.visual); } catch { } if (!isAscii() && cam.zoom > 40) cam.zoom = 40; renderTop(); renderStage(); if (S.tab === 'camadas') renderPanel(); },
   fit() { cam.zoom = 1; cam.cx = INFO.world_width / 2; cam.cy = INFO.world_height / 2; S.follow = false; renderStage(); },
   openRep(v) { selectCell(+v); S.cellsView = 'ind'; renderPanel(); },
   linSel(v) { S.linSel = +v; if (S.linHl != null) { S.linHl = +v; send({ type: 'lineage_highlight', node: +v }); } renderPanel(); },
@@ -1791,6 +1796,7 @@ document.addEventListener('keydown', e => {
   else if (/^[1-7]$/.test(e.key)) ACT.speed(+e.key - 1);
   else if (e.key === '[') ACT.cellNav(-1);
   else if (e.key === ']') ACT.cellNav(1);
+  else if (e.key === 'a' || e.key === 'A') ACT.visual();
 });
 (function resizer() {
   const r = $('#resizer'); let drag = false;
@@ -1877,7 +1883,12 @@ function draw() {
   ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, ww, hh); ctx.clip();
   // V12.0.0: arena ASCII (ascii.js). Mesma câmera; as camadas e ferramentas abaixo continuam por cima.
   const ascii = isAscii();
-  if (ascii) NGU_ASCII.draw({ ctx, cw, ch, F, view, W, H, isWallAt: MAP ? isWallAt : null, selected: S.selected, layers: S.layers, detail: F.detail });
+  if (ascii) {
+    const sunOn = MAP && (S.layers.sun || (S.tab === 'mundo' && (S.sub || {}).mundo === 'a-sol' && SUN_TOOLS.includes(S.mapTool)));
+    NGU_ASCII.draw({ ctx, cw, ch, F, view, W, H, isWallAt: MAP ? isWallAt : null, selected: S.selected, layers: S.layers, detail: F.detail, arenaBg: ARENA.bg,
+      light: sunOn ? (wx, wy) => heatColor(lightAt(wx, wy)) : null, flow: S.layers.flow ? flowData() : null,
+      chem: S.layers.chem && F.chem ? { layer: F.chem, sel: S.layers.chemSel } : null });
+  }
   else {
   ctx.strokeStyle = ARENA.grid; ctx.lineWidth = 1;
   const g = 800;
@@ -2035,7 +2046,7 @@ function draw() {
   drawSpotter();
   ctx.restore();
   ctx.strokeStyle = ARENA.bd; ctx.lineWidth = 1; ctx.strokeRect(x0 + .5, y0 + .5, ww - 1, hh - 1);
-  if (!ascii && MAP && (S.layers.sun || (S.tab === 'mundo' && (S.sub || {}).mundo === 'a-sol' && SUN_TOOLS.includes(S.mapTool)))) drawLightLegend(cw, ch);
+  if (MAP && (S.layers.sun || (S.tab === 'mundo' && (S.sub || {}).mundo === 'a-sol' && SUN_TOOLS.includes(S.mapTool)))) drawLightLegend(cw, ch);
 }
 function drawChem(x0, y0, ww, hh) {
   const c = F.chem; chemCv.width = c.width; chemCv.height = c.height;
@@ -2044,13 +2055,16 @@ function drawChem(x0, y0, ww, hh) {
   for (let i = 0; i < c.values.length; i++) { img.data[i * 4] = col[0]; img.data[i * 4 + 1] = col[1]; img.data[i * 4 + 2] = col[2]; img.data[i * 4 + 3] = Math.floor(c.values[i] * 0.55); }
   g.putImageData(img, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(chemCv, x0, y0, ww, hh);
 }
-function drawFlow() {
+function flowData() {
   const key = `${S.envApplied.flow_preset}|${S.envApplied.flow_intensity}|${S.envApplied.flow_on}|${F.map_version}`;
   if (FLOW.key !== key && !FLOW.loading) {
     FLOW.loading = true;
     invoke('flow_vectors', { columns: 48, rows: 27 }).then(v => { FLOW = { key, data: v }; }).catch(() => { FLOW.loading = false; });
   }
-  const v = FLOW.data; ctx.fillStyle = 'rgba(160,175,190,.38)';
+  return FLOW.data;
+}
+function drawFlow() {
+  const v = flowData(); ctx.fillStyle = 'rgba(160,175,190,.38)';
   for (let i = 0; i < v.length; i += 4) {
     const m = Math.hypot(v[i + 2], v[i + 3]); if (m < 0.05) continue;
     const [sx, sy] = toScreen(v[i], v[i + 1]), a = Math.atan2(v[i + 3], v[i + 2]), L = 8;

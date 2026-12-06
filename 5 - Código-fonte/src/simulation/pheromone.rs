@@ -393,6 +393,14 @@ impl PheromoneField {
         }
     }
 
+    /// Momento da assinatura genética do PG numa casa do campo (soma das
+    /// assinaturas pesadas pela quantidade emitida). Só leitura: a arena ASCII
+    /// usa a direção como matiz (V12.0.1).
+    pub fn pg_signature_moment(&self, x: usize, y: usize) -> Vec2 {
+        let index = self.index(x.min(FIELD_WIDTH - 1), y.min(FIELD_HEIGHT - 1));
+        vec2(self.pg_signature_x[index], self.pg_signature_y[index])
+    }
+
     pub fn display_max(&self, display: PheromoneDisplay) -> f32 {
         (0..FIELD_HEIGHT)
             .flat_map(|y| (0..FIELD_WIDTH).map(move |x| self.display_value(display, x, y)))

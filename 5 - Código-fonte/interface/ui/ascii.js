@@ -14,6 +14,10 @@
     { max: 18, name: '2×' }, { max: Infinity, name: '4×' },
   ];
   const WALL = 0x6b7178, FITO = 0x8cd28c, COLONY = 0x5ea83a, BIO = 0xa6703c, BIO_T = 0x7a4e28, DIM = 0x4a4f55, RED = 0xe5686b;
+  const FLOWC = 0x7d8894;
+  // Modo químico (V12.0.1): cor do químico no fundo e cor de contraste nas células.
+  const CHEM_RGB = { PF: [110, 205, 120] }, CHEM_OTHER = [190, 140, 240];
+  const CONTRAST = { PG: 0xffffff, PF: 0xff4fd8 }, CONTRAST_OTHER = 0xffd23f, CHEM_FITO = 0x9aa3ab, CHEM_BIO = 0x8f8478;
   const C = s => s.charCodeAt(0);
   const G_BLOCK = 0x2588, G_SPACE = 32;
 
@@ -88,6 +92,31 @@
     }
   }
 
+  const parseHex = h => { const m = /^#?([0-9a-f]{6})$/i.exec((h || '').trim()); const v = m ? parseInt(m[1], 16) : 0x121518; return [v >> 16 & 255, v >> 8 & 255, v & 255]; };
+  // Mistura e arredonda (passos de 4) para o fundo formar faixas de cor iguais.
+  const mix = (a, b, t) => { const r = (a[0] + (b[0] - a[0]) * t) & ~3, g = (a[1] + (b[1] - a[1]) * t) & ~3, c = (a[2] + (b[2] - a[2]) * t) & ~3; return r << 16 | g << 8 | c; };
+  function hueRgb(h) {
+    const f = n => { const k = (n + h * 12) % 12; return Math.round(255 * (0.5 - 0.5 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
+    return [f(0), f(8), f(4)];
+  }
+  function chemValue(L, wx, wy, W, H) {
+    const fx = Math.max(0, Math.min(L.width - 1.001, wx / W * L.width - 0.5)), fy = Math.max(0, Math.min(L.height - 1.001, wy / H * L.height - 0.5));
+    const x0 = fx | 0, y0 = fy | 0, tx = fx - x0, ty = fy - y0, v = L.values, w = L.width;
+    const a = v[y0 * w + x0], b = v[y0 * w + x0 + 1], c = v[(y0 + 1) * w + x0], d = v[(y0 + 1) * w + x0 + 1];
+    return ((a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty) / 255;
+  }
+  let flowRef = null, flowGrid = null;
+  const FCOLS = 48, FROWS = 27;
+  function flowLookup(v, W, H) {
+    if (v === flowRef) return flowGrid;
+    const g = new Float32Array(FCOLS * FROWS * 2).fill(NaN);
+    for (let i = 0; i + 3 < v.length; i += 4) {
+      const c = Math.min(FCOLS - 1, Math.floor(v[i] / W * FCOLS)), r = Math.min(FROWS - 1, Math.floor(v[i + 1] / H * FROWS));
+      g[(r * FCOLS + c) * 2] = v[i + 2]; g[(r * FCOLS + c) * 2 + 1] = v[i + 3];
+    }
+    flowRef = v; flowGrid = g; return g;
+  }
+
   function levelOf(s) {
     const ry = REF_R * s / LH;
     for (let n = 0; n < LEVELS.length; n++) if (ry < LEVELS[n].max) return n;
@@ -118,6 +147,30 @@
     const blink = (performance.now() / 450 | 0) % 2 === 0;
     const sxOf = x => ox + x * s, syOf = y => oy + y * s;
 
+    const chemL = o.chem && o.chem.layer && o.chem.layer.values && o.chem.layer.values.length ? o.chem.layer : null;
+    const chemSel = chemL ? o.chem.sel : null;
+    const contrast = chemL ? (CONTRAST[chemSel] ?? CONTRAST_OTHER) : 0;
+    // fundo de cada caractere: modo químico ou intensidade da luz
+    if (chemL || o.light) {
+      const arena = parseHex(o.arenaBg), base = chemL ? (chemSel === 'PG' ? null : CHEM_RGB[chemSel] || CHEM_OTHER) : null;
+      const hue = chemL && chemL.hue && chemL.hue.length === chemL.values.length ? chemL.hue : null;
+      const ja = Math.max(0, Math.floor(oy / CH)), jb = Math.min(rows - 1, Math.floor((oy + o.H * s) / CH));
+      const ia = Math.max(0, Math.floor(ox / CW)), ib = Math.min(cols - 1, Math.floor((ox + o.W * s) / CW));
+      for (let j = ja; j <= jb; j++) {
+        const wy = ((j + 0.5) * CH - oy) / s; if (wy < 0 || wy > o.H) continue;
+        for (let i = ia; i <= ib; i++) {
+          const wx = ((i + 0.5) * CW - ox) / s; if (wx < 0 || wx > o.W) continue;
+          const k = j * cols + i;
+          if (chemL) {
+            const v = chemValue(chemL, wx, wy, o.W, o.H); if (v < 0.02) continue;
+            let col = base;
+            if (!col) { const hx = Math.min(chemL.width - 1, wx / o.W * chemL.width | 0), hy = Math.min(chemL.height - 1, wy / o.H * chemL.height | 0); col = hue ? hueRgb(hue[hy * chemL.width + hx] / 255) : [90, 169, 230]; }
+            bg[k] = mix(arena, col, Math.min(1, v) * 0.55);
+          } else bg[k] = mix(arena, o.light(wx, wy), 0.35);
+        }
+      }
+    }
+
     // paredes
     if (o.isWallAt) {
       const ja = Math.max(0, Math.floor(oy / CH)), jb = Math.min(rows - 1, Math.floor((oy + o.H * s) / CH));
@@ -127,6 +180,21 @@
         for (let i = ia; i <= ib; i++) {
           const wx = ((i + 0.5) * CW - ox) / s; if (wx < 0 || wx > o.W) continue;
           if (o.isWallAt(wx, wy)) { const k = j * cols + i; glyph[k] = G_BLOCK; fg[k] = WALL; }
+        }
+      }
+    }
+
+    // corrente: setas em grade esparsa, tamanho visual fixo
+    if (o.flow && o.flow.length) {
+      const g = flowLookup(o.flow, o.W, o.H);
+      for (let j = 1; j < rows; j += 3) {
+        const wy = ((j + 0.5) * CH - oy) / s; if (wy < 0 || wy >= o.H) continue;
+        for (let i = 3; i < cols; i += 6) {
+          const wx = ((i + 0.5) * CW - ox) / s; if (wx < 0 || wx >= o.W) continue;
+          const k = j * cols + i; if (glyph[k] !== G_SPACE) continue;
+          const q = (Math.min(FROWS - 1, wy / o.H * FROWS | 0) * FCOLS + Math.min(FCOLS - 1, wx / o.W * FCOLS | 0)) * 2;
+          const vx = g[q], vy = g[q + 1]; if (!(vx * vx + vy * vy > 0.0025)) continue;
+          glyph[k] = arrow(Math.atan2(vy, vx)); fg[k] = FLOWC;
         }
       }
     }
@@ -143,7 +211,7 @@
         cnt[k]++;
         const inCol = fcol && fcol.length && fcol[m];
         if (inCol) colf[k] = 1;
-        fg[k] = style && style.length ? (style[m] & 0xFFFFFF) : (inCol ? COLONY : FITO);
+        fg[k] = chemL ? CHEM_FITO : style && style.length ? (style[m] & 0xFFFFFF) : (inCol ? COLONY : FITO);
       }
       for (let k = 0; k < N; k++) {
         const n = cnt[k]; if (!n) continue;
@@ -154,7 +222,7 @@
         const sx = sxOf(food[n]), sy = syOf(food[n + 1]);
         if (sx < -rfPx || sy < -rfPx || sx > o.cw + rfPx || sy > o.ch + rfPx) continue;
         const inCol = fcol && fcol.length && fcol[m];
-        disc(sx, sy, rfPx, style && style.length ? (style[m] & 0xFFFFFF) : (inCol ? COLONY : FITO), undefined, 2);
+        disc(sx, sy, rfPx, chemL ? CHEM_FITO : style && style.length ? (style[m] & 0xFFFFFF) : (inCol ? COLONY : FITO), undefined, 2);
       }
     }
 
@@ -163,10 +231,35 @@
     if (bio && bio.length && (!o.layers || o.layers.biomass !== false)) {
       const trapped = F.biomass_trapped || [];
       for (let k = 0, n = 0; k < bio.length; k += 3, n++) {
-        const sx = sxOf(bio[k]), sy = syOf(bio[k + 1]), r = bio[k + 2] * s, c = trapped[n] ? BIO_T : BIO;
+        const sx = sxOf(bio[k]), sy = syOf(bio[k + 1]), r = bio[k + 2] * s, c = chemL ? CHEM_BIO : trapped[n] ? BIO_T : BIO;
         if (sx < -r || sy < -r || sx > o.cw + r || sy > o.ch + r) continue;
         if (r / CH < 1.3) put(Math.floor(sx / CW), Math.floor(sy / CH), 111, c);
         else disc(sx, sy, r, c, undefined, 3);
+      }
+    }
+
+    // cones dos sensores: anel pontilhado no alcance (no selecionado, mais forte e com raios)
+    if (o.layers && o.layers.cones && F.ranges) {
+      for (let i = 0; i < F.ids.length; i++) {
+        const R = F.ranges[i] * s; if (R < CW * 2) continue;
+        const sx = sxOf(F.xs[i]), sy = syOf(F.ys[i]);
+        if (sx < -R || sy < -R || sx > o.cw + R || sy > o.ch + R) continue;
+        const isSel = F.ids[i] === o.selected;
+        const col = chemL ? contrast : (F.lineage_mask && F.lineage_mask.length === F.ids.length && !F.lineage_mask[i] ? DIM : (F.colors[i] & 0xFFFFFF));
+        const n = Math.max(12, Math.min(720, Math.round(6.2832 * R / (CW * (isSel ? 1.5 : 3)))));
+        for (let t = 0; t < n; t++) {
+          const a = t / n * 6.2832, ii = Math.floor((sx + Math.cos(a) * R) / CW), jj = Math.floor((sy + Math.sin(a) * R) / CH);
+          if (ii < 0 || jj < 0 || ii >= cols || jj >= rows) continue;
+          const k = jj * cols + ii; if (glyph[k] === G_SPACE) { glyph[k] = 0xb7; fg[k] = col; }
+        }
+        if (isSel) for (let q = 0; q < 4; q++) {
+          const a = 0.7854 + q * 1.5708, steps = Math.round(R / (CH * 0.9));
+          for (let t = 2; t < steps; t += 2) {
+            const ii = Math.floor((sx + Math.cos(a) * t * CH * 0.9) / CW), jj = Math.floor((sy + Math.sin(a) * t * CH * 0.9) / CH);
+            if (ii < 0 || jj < 0 || ii >= cols || jj >= rows) continue;
+            const k = jj * cols + ii; if (glyph[k] === G_SPACE) { glyph[k] = 58; fg[k] = col; }
+          }
+        }
       }
     }
 
@@ -179,7 +272,7 @@
       const sx = sxOf(F.xs[i]), sy = syOf(F.ys[i]), r = F.radii[i] * s;
       if (sx < -r - 40 || sy < -r - 40 || sx > o.cw + r + 40 || sy > o.ch + r + 40) continue;
       const id = F.ids[i], isSel = id === o.selected;
-      const col = mask && !mask[i] ? DIM : (F.colors[i] & 0xFFFFFF);
+      const col = chemL ? contrast : mask && !mask[i] ? DIM : (F.colors[i] & 0xFFFFFF);
       const f = isSel ? darken(col) : col, b = isSel ? col : undefined;
       const ci = Math.floor(sx / CW), cj = Math.floor(sy / CH), ry = r / CH, rx = r / CW;
       if (ry < 1.3) {
