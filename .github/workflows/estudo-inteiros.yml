@@ -1,0 +1,68 @@
+# Estudo "Determinismo forte e inteiros" (Conversa 3 do paralelo de 06/12).
+#
+# Roda a bancada isolada `prototipo_inteiros`: testes (sorteio por contador,
+# ponto fixo, molas em qualquer ordem e número de threads, PF por diferença
+# idêntico ao recálculo) e as medições. No Windows usa o retrato real do motor
+# (cenário sessão); no Linux compila só a parte std com `rustc`, sem
+# dependências, para conferir que os hashes inteiros saem iguais em outra
+# máquina e outro sistema.
+name: Estudo inteiros
+
+on:
+  workflow_dispatch:
+    inputs:
+      aquecimento:
+        description: 'Ticks de aquecimento do retrato do motor'
+        default: '15000'
+  push:
+    branches: ['estudo-inteiros**']
+    paths:
+      - '5 - Código-fonte/src/simulation/rng.rs'
+      - '5 - Código-fonte/src/simulation/fixed.rs'
+      - '5 - Código-fonte/src/bin/prototipo_inteiros.rs'
+      - '.github/workflows/estudo-inteiros.yml'
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: '5 - Código-fonte'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            5 - Código-fonte/target
+          key: estudo-${{ hashFiles('5 - Código-fonte/Cargo.lock') }}
+      - name: Testes da bancada
+        run: cargo test --release --bin prototipo_inteiros
+      - name: Bancada com o retrato do motor
+        env:
+          AQUECIMENTO: ${{ inputs.aquecimento || '15000' }}
+        run: |
+          cargo run --release --bin prototipo_inteiros -- --motor --aquecimento $env:AQUECIMENTO --repeticoes 21 --threads 4 | Tee-Object -FilePath bancada.md
+          Write-Host "INICIO_LOCK"; git diff -- Cargo.lock; Write-Host "FIM_LOCK"
+      - name: Resumo
+        run: Get-Content bancada.md | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+
+  linux:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: '5 - Código-fonte'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testes (só std, sem o motor)
+        run: |
+          rustc -O --edition 2024 --test --cfg prototipo_sem_motor src/bin/prototipo_inteiros.rs -o testes
+          ./testes
+      - name: Bancada sintética (hashes para comparar com o Windows)
+        run: |
+          rustc -O --edition 2024 --cfg prototipo_sem_motor src/bin/prototipo_inteiros.rs -o bancada
+          ./bancada --repeticoes 21 --threads 4 | tee bancada.md
+          cat bancada.md >> "$GITHUB_STEP_SUMMARY"
