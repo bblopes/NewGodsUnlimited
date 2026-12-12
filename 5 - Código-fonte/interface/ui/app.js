@@ -2164,6 +2164,7 @@ cv.addEventListener('mousemove', e => {
   const r = cv.getBoundingClientRect(); mouse.x = e.clientX - r.left; mouse.y = e.clientY - r.top; mouse.inside = true;
   if (!mouse.down) return;
   if (Math.abs(mouse.x - mouse.sx) + Math.abs(mouse.y - mouse.sy) > 4) mouse.moved = true;
+  if (S.mode === 'petri') { if (mouse.moved) petriPan(e.movementX, e.movementY); return; }
   const editing = editingMap() && mouse.btn === 0;
   if (editing) { const [wx, wy] = toWorld(mouse.x, mouse.y); stroke(wx, wy); }
   else if (mouse.moved) { cam.cx -= e.movementX / view.s; cam.cy -= e.movementY / view.s; S.follow = false; }
@@ -2177,6 +2178,8 @@ cv.addEventListener('mousedown', e => {
 });
 function finishLasso() { if (mouse.lasso.length >= 3) send({ type: 'map_sun', points: mouse.lasso }); mouse.lasso = []; }
 cv.addEventListener('contextmenu', e => e.preventDefault());
+// V13.4.1: duplo clique numa placa enquadra só ela.
+cv.addEventListener('dblclick', e => { if (S.mode !== 'petri') return; const r = cv.getBoundingClientRect(); petriFocus(e.clientX - r.left, e.clientY - r.top); });
 cv.addEventListener('mouseup', e => {
   const click = mouse.down && !mouse.moved; mouse.down = false;
   if (S.mode === 'petri') { if (click && e.button === 0) petriClick(mouse.x, mouse.y); return; }
@@ -2200,7 +2203,7 @@ cv.addEventListener('mouseup', e => {
   const col = colonyAt(wx, wy); if (col) openColony(col.id);
 });
 cv.addEventListener('wheel', e => {
-  e.preventDefault(); if (S.mode === 'petri') return; const [wx, wy] = toWorld(mouse.x, mouse.y);
+  e.preventDefault(); if (S.mode === 'petri') { petriZoomAt(mouse.x, mouse.y, e.deltaY < 0 ? 1.15 : 1 / 1.15); return; } const [wx, wy] = toWorld(mouse.x, mouse.y);
   if (isAscii()) cam.zoom = NGU_ASCII.nextZoom(cam.zoom, asciiScale() / cam.zoom, e.deltaY < 0 ? 1 : -1);
   else cam.zoom = clamp(cam.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), 1, 40);
   const d = window.devicePixelRatio || 1, cw = cv.width / d, ch = cv.height / d, fit = Math.min((cw - 48) / INFO.world_width, (ch - 48) / INFO.world_height), s = fit * cam.zoom;
