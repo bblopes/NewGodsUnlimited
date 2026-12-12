@@ -46,6 +46,10 @@ pub struct Experimento {
     /// V13.4.2: lado de cada placa (padrão 300).
     #[serde(default = "lado_padrao")]
     pub lado: f32,
+    /// V13.4.2: pré-aquecimento (fitos que a placa precisa ter antes de as
+    /// fundadoras entrarem). 0 = desligado.
+    #[serde(default)]
+    pub aquecer: usize,
 }
 
 fn lado_padrao() -> f32 {
@@ -163,12 +167,13 @@ impl Bateria {
         let fitos = self.experimento.fitos;
         let celulas = self.experimento.celulas;
         let lado = self.experimento.lado;
+        let aquecer = self.experimento.aquecer;
         let intervalo = self.amostra_a_cada.max(1);
         self.experimento
             .placas
             .clone()
             .into_par_iter()
-            .map(|spec| Placa::nova_com_lado(spec, genoma, fitos, celulas, intervalo, lado))
+            .map(|spec| Placa::nova_com_lado(spec, genoma, fitos, celulas, intervalo, lado, aquecer))
             .collect()
     }
 }
@@ -248,6 +253,7 @@ pub fn exemplo() -> Bateria {
             fitos: 1,
             celulas: 1,
             lado: lado_padrao(),
+            aquecer: 0,
         },
         conclusao: Conclusao { ate_tick: Some(20_000) },
         amostra_a_cada: 1_000,

@@ -87,6 +87,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 | `V13 - Placa de Petri/V13.3.2/` | 🐛 Mesmo resultado em qualquer máquina: funções matemáticas do `libm` (hash muda uma vez), pânico da membrana grande na Placa corrigido, várias células fundadoras por placa | 12/12/2026 |
 | `V13 - Placa de Petri/V13.4.0/` | ✨ Baterias da Placa de Petri: preset de execução com id BAT-0001, etiquetas do Claude e minha, variação, apagar, carrega pausada, trava ao rodar, ponto de conclusão e Encerrar experimento com log | 12/12/2026 |
 | `V13 - Placa de Petri/V13.4.1/` | ✨ Zoom e arrastar na Placa de Petri: roda do mouse, arrastar, duplo clique enquadra a placa, Encaixar | 12/12/2026 |
+| `V13 - Placa de Petri/V13.4.2/` | ✨ Placa de tamanho ajustável: lado por bateria, pré-aquecimento, fito espalhado; BAT-0001 do Claude para calibrar a placa grande | 12/12/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.4/` | Sensor de contato com membrana (Mb) e motor Queimar (Qm); Baseline já perfura; membrana segura a comida; empuxo × coesão, adesão e fagocitose pela colônia | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.7/` | Pré-aquecimento: a run abre só com fito e as células entram com 3000 fitos; abre e já roda | 29/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.6/` | Membrana só em colônia com 8+ fitos, fina (<6) não bloqueia, teto de 40; a Baseline volta a comer | 29/11/2026 |
