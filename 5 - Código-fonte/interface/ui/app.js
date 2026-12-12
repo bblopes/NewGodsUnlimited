@@ -288,13 +288,15 @@ function renderPanel() {
   $('#sideInner').innerHTML = S.mode === 'petri' ? petriScope(fn()) : fn();
   const sb = $('.side-body'); if (sb && renderPanel.lastTab === S.tab) sb.scrollTop = keep;
   renderPanel.lastTab = S.tab;
+  if (S.drawer === 'global') renderLayer();
 }
 
 /* V11.0.1: população inicial numa lista só, com busca, arquivar e apagar. */
 const ARCH = { set: new Set((() => { try { return JSON.parse(localStorage.getItem('ngu-arquivados') || '[]'); } catch { return []; } })()) };
 function archSave() { try { localStorage.setItem('ngu-arquivados', JSON.stringify([...ARCH.set])); } catch { } }
 function popBlock() {
-  const cur = neuralOption(S.init.neural), open = S.popOpen !== false, showArch = !!S.popArch;
+  const cur = neuralOption(S.init.neural), open = S.popOpen === true, showArch = !!S.popArch;
+  const def = popDefaultKey(), isDef = S.init.neural === def;
   const list = CATALOG.options.filter(o => ARCH.set.has(o.key) === showArch);
   const nArch = CATALOG.options.filter(o => ARCH.set.has(o.key)).length;
   const q = (S.popQuery || '').toLowerCase();
@@ -304,9 +306,11 @@ function popBlock() {
       <button class="btn icon ghost" style="height:auto;width:34px;border-radius:0 ${showArch && o.saved ? '0 0' : '8px 8px'} 0" data-act="popArchive" data-v="${esc(o.key)}" title="${showArch ? 'Reativar' : 'Arquivar'}">${ic(showArch ? 'undo' : 'x')}</button>
       ${showArch && o.saved ? `<button class="btn sm ghost danger" style="height:auto;border-radius:0 8px 8px 0" data-act="popDelete" data-v="${esc(o.key)}">${S.delArm === 'ind:' + o.key ? 'Confirmar' : 'Apagar'}</button>` : ''}</div>`;
   return `<div class="field" style="border:1px solid var(--bd2);border-radius:8px;overflow:hidden;gap:0">
-    <button class="sec-h" style="padding:9px 10px;background:var(--s2)" data-act="popToggle"><span class="chev" style="display:inline-flex;transform:${open ? 'none' : 'rotate(-90deg)'}">${ic('chev')}</span>População inicial<span class="meta">${cur.color ? `<span class="sw-c" style="background:${esc(cur.color)}"></span>` : ''}${esc(cur.name)}</span></button>
+    <button class="sec-h" style="padding:9px 10px;background:var(--s2)" data-act="popToggle"><span class="chev" style="display:inline-flex;transform:${open ? 'none' : 'rotate(-90deg)'}">${ic('chev')}</span>População inicial<span class="meta">${cur.color ? `<span class="sw-c" style="background:${esc(cur.color)}"></span>` : ''}${esc(cur.name)}${isDef ? '' : ' <span class="alt">● fora do padrão</span>'}</span></button>
     ${open ? `<div style="padding:8px;display:flex;flex-direction:column;gap:6px">
       <div class="hint">As células iniciais são cópias deste indivíduo, cada uma com uma rodada de mutação.</div>
+      ${isDef ? `<div class="defbox ok">${ic('flag')}<span style="flex:1;min-width:0"><b>É o padrão</b><br><small class="muted">Salvo no preset global “${esc(LIB.cur.simulacao || FAB)}”.</small></span></div>`
+        : `<div class="defbox">${ic('flag')}<span style="flex:1;min-width:0"><b class="alt" style="font-size:12.5px">● Alterado</b><br><small class="muted">O padrão é ${esc(neuralOption(def).name)}.</small></span><button class="btn sm pri" data-act="popDefault">Definir como padrão</button></div>`}
       <input class="txt" data-g="popQuery" placeholder="Buscar indivíduo" value="${esc(S.popQuery || '')}">
       ${showArch ? '<div class="hint" style="color:var(--wa)">Arquivados: não aparecem na lista. Reative ou apague de vez (só os salvos).</div>' : ''}
       <div class="choices">${list.length ? list.map(row).join('') : `<div class="hint">${showArch ? 'Nenhum arquivado.' : 'Nada aqui.'}</div>`}</div>
@@ -323,7 +327,6 @@ function tabSessao() {
       <button class="choice" style="border:0;background:none;flex:1" data-act="neural" data-v="${esc(o.key)}" ${o.compatible ? '' : 'disabled'}><span class="rd"></span>${o.color ? `<span class="sw-c" style="background:${esc(o.color)};margin-top:1px"></span>` : ''}<span><b>${esc(o.name)}</b><small>${esc(o.description)}</small></span></button>
       <button class="btn icon ghost" style="height:auto;width:38px;border-radius:0 8px 8px 0" data-act="viewInd" data-v="${esc(o.key)}" title="Ver o indivíduo">${ic('eye')}</button></div>`;
   const body = `
-    ${section('s-sim', 'Simulação · preset global', libGlobalBox())}
     ${section('s-exec', 'Execução', `
       <div class="readouts">${ro('Tick', fmt(F?.tick), '', 'tick')}${ro('Células vivas', fmt(F?.population), '', 'cells')}${ro('Ticks/s', fmt(F?.tps), '', 'tps')}${ro('Publicação', fmt(F?.publish_hz) + ' Hz', '', 'pub')}${ro('Teto de cálculo (sem limitador)', fmt(F?.capacity_tps) + ' ticks/s', 'wide', 'cap')}</div>
       <div class="hint">Ticks/s é a velocidade real da sessão (1× ≈ 10 ticks/s). O teto é quanto o motor conseguiria sem o limitador de velocidade.</div>
@@ -342,13 +345,8 @@ function tabSessao() {
       ${toggle('init.amadeus', 'Modo Amadeus', 'Uma única célula central; descendentes ainda mutam')}
       <button class="btn ${ip ? 'warn' : ''} block" data-act="askRestart">${ic('restart')}Reiniciar com estas condições</button>
     `, `<span class="tag ${ip ? 'wa' : ''}">ao reiniciar</span>`)}
-    ${section('s-insert', 'Inserir', `
-      <div class="seg"><button class="${S.insertKind !== 'fito' ? 'on' : ''}" data-act="insertKind" data-v="cel">Célula</button><button class="${S.insertKind === 'fito' ? 'on' : ''}" data-act="insertKind" data-v="fito">Fitoplâncton</button></div>
-      <div class="hint">${S.insertKind === 'fito' ? 'Um fito por clique, com colônia própria. Mais controle (corpo, quantidade) vem na Placa de Petri.' : `Uma cópia exata de <b>${esc(neural.name)}</b> (o selecionado na população inicial) por clique.`}</div>
-      <button class="btn ${S.insert ? 'pri' : ''} block" data-act="insert">${ic(S.insert ? 'x' : 'plus')}${S.insert ? `Sair do modo de inserção · ${fmt(S.insertCount || 0)} inseridas` : 'Inserir no mapa'}</button>
-      <div class="hint">O modo fica ligado até você sair: Esc, clique direito ou este botão.</div>
-    `, '<span class="tag">sem reiniciar</span>')}
-    ${section('s-persist', 'Runs salvas', runsBlock())}`;
+    ${section('s-persist', 'Runs salvas', runsBlock())}
+    <div class="sec-b" style="padding-top:12px"><div class="hint">O preset global da simulação abre pelo chip no topo. Inserir células e fitoplâncton fica em <a href="#" data-act="goInsert" style="color:var(--ac)">Seres vivos</a>.</div></div>`;
   return head('Execução', `run #${String(F?.run_id ?? '').slice(-7)}`) + `<div class="side-body">${body}</div>`;
 }
 
@@ -572,7 +570,7 @@ function colonyAt(wx, wy) {
   const id = F.food_colony[best]; let n = 0; for (const c of F.food_colony) if (c === id) n++;
   return n >= 2 ? { id, n } : null;
 }
-function sendColonyPanel() { send({ type: 'colony_panel', open: isCol() && !S.collapsed, id: S.colonySel ?? null }); }
+function sendColonyPanel() { send({ type: 'colony_panel', open: isCol() && !S.collapsed, id: S.colonySel ?? null }); sendPhytoPanel(); }
 // V9.5.1: ordena por qualquer coluna (clique no cabeçalho; clicar de novo inverte).
 function colonyOrder() {
   const list = (F?.colonies || []).slice(), k = S.colSort || 'size', dir = S.colDesc === false ? 1 : -1;
@@ -586,7 +584,7 @@ function openColony(id) {
   let sx = 0, sy = 0, n = 0; const fc = F?.food_colony || [];
   for (let i = 0; i < fc.length; i++) if (fc[i] === id) { sx += F.food[i * 2]; sy += F.food[i * 2 + 1]; n++; }
   if (n) { cam.cx = sx / n; cam.cy = sy / n; }
-  if (!isCol() || S.collapsed) { S.tab = 'seres'; S.sub = S.sub || {}; S.sub.seres = 'col'; S.collapsed = false; renderRail(); }
+  if (!isCol() || S.collapsed) { S.tab = 'seres'; S.sub = S.sub || {}; S.sub.seres = 'fito'; S.fitoView = 'col'; S.collapsed = false; renderRail(); }
   sendColonyPanel(); renderPanel(); renderStage();
 }
 const ageText = a => a == null ? 'antes da abertura' : fmt(a) + ' ticks';
@@ -636,21 +634,34 @@ function colonyBody() {
 }
 /* V11.0.3: Seres vivos (Célula e Colônia). Sempre há um ser observado, com halo na arena. */
 function isCel() { return S.tab === 'seres' && (S.sub || {}).seres === 'cel'; }
-function isCol() { return S.tab === 'seres' && (S.sub || {}).seres === 'col'; }
+function isCol() { return S.tab === 'seres' && (S.sub || {}).seres === 'fito' && S.fitoView === 'col'; }
+// V13.3.0: Seres vivos › Fitoplâncton (o resto fica em seres.js).
+function isFito() { return S.tab === 'seres' && (S.sub || {}).seres === 'fito'; }
+function isFitoInd() { return isFito() && S.fitoView !== 'col'; }
+
+/* Painel do fito no motor: aberto só com Fitoplâncton › Indivíduo na tela. */
+function sendPhytoPanel(point) {
+  const open = isFitoInd() && !S.collapsed;
+  const msg = { type: 'phyto_panel', open };
+  if (open && point) { msg.x = point[0]; msg.y = point[1]; }
+  send(msg);
+}
+
 function colonyCenters() { const m = new Map(), fc = F?.food_colony || []; for (let i = 0; i < fc.length; i++) { const id = fc[i]; if (!id) continue; const c = m.get(id) || { x: 0, y: 0, n: 0 }; c.x += F.food[i * 2]; c.y += F.food[i * 2 + 1]; c.n++; m.set(id, c); } m.forEach(c => { c.x /= c.n; c.y /= c.n; }); return m; }
 function nearestCell(x, y, skip) { let best = -1, bd = Infinity; if (!F) return null; for (let i = 0; i < F.ids.length; i++) { if (F.ids[i] === skip) continue; const d = (F.xs[i] - x) ** 2 + (F.ys[i] - y) ** 2; if (d < bd) { bd = d; best = i; } } return best >= 0 ? F.ids[best] : null; }
 function ensureObservedCell() { if (!F || !F.ids.length) return; if (S.selected != null && cellIndex(S.selected) >= 0) return; const id = nearestCell(cam.cx, cam.cy); if (id != null) { S.selected = id; send({ type: 'select', id }); pendingDetailRender = true; } }
 function tabSeres() {
   const sub = (S.sub || {}).seres;
-  if (sub === 'cel' || sub === 'col') {
-    const crumb = `<div class="crumbbar"><button class="btn sm ghost" data-act="subBack">${ic('left')}Seres vivos</button><span class="pill ac">observando</span></div>`;
-    return crumb + (sub === 'cel' ? tabCelulas() : tabColonia());
+  if (sub === 'col') { S.sub.seres = 'fito'; S.fitoView = 'col'; }
+  if (sub === 'cel' || sub === 'fito' || sub === 'col') {
+    const crumb = `<div class="crumbbar"><button class="btn sm ghost" data-act="subBack">${ic('left')}Seres vivos</button><span class="pill ac">${sub === 'cel' ? 'célula' : 'fitoplâncton'}</span></div>`;
+    return crumb + (sub === 'cel' ? tabCelulas() : tabFitoplancton());
   }
   const nCol = S.colCount ?? '—';
-  return head('Seres vivos', 'escolha o que observar') + `<div class="side-body"><div class="sec-b" style="padding-top:12px">
-    <button class="choice bigcard" data-act="subOpen" data-v="cel"><span class="cdot" style="background:var(--ac)"></span><span><b>Célula</b><small>${fmt(F?.population)} vivas · segue uma célula e, se ela morrer, um filho</small></span></button>
-    <button class="choice bigcard" data-act="subOpen" data-v="col"><span class="cdot" style="background:transparent;box-shadow:inset 0 0 0 3px var(--ok)"></span><span><b>Colônia</b><small>${nCol} colônias · segue uma colônia; se ela acabar, a mais próxima</small></span></button>
-    <div class="hint">Dentro de Célula ou Colônia sempre tem um ser selecionado, com destaque na arena. Clicar na arena troca o observado; o botão voltar do mouse volta para cá.</div></div></div>`;
+  return head('Seres vivos', 'observar e inserir') + `<div class="side-body"><div class="sec-b" style="padding-top:12px">
+    <button class="choice bigcard" data-act="seresOpen" data-v="cel"><span class="cdot" style="background:var(--ac)"></span><span><b>Célula</b><small>${fmt(F?.population)} vivas · acompanhar, genética e inserir</small></span></button>
+    <button class="choice bigcard" data-act="seresOpen" data-v="fito"><span class="cdot" style="background:transparent;box-shadow:inset 0 0 0 3px var(--ok)"></span><span><b>Fitoplâncton</b><small>${fmt(F?.food_count)} fitos · ${nCol} colônias · indivíduo (observar e inserir) e colônia</small></span></button>
+    <div class="hint">Dentro de Célula ou Fitoplâncton sempre tem um ser observado, com destaque na arena. Clicar na arena troca o observado; o botão voltar do mouse volta para cá.</div></div></div>`;
 }
 function tabColonia() {
   const sub = S.colonySel != null ? `colônia #${S.colonySel}` : `${fmt((F?.colonies || []).length)} colônias com 2+ fitos`;
@@ -658,7 +669,8 @@ function tabColonia() {
 }
 
 function tabCelulas() {
-  const top = `<div class="subnav">${segUI('cellsView', [['ind', 'Indivíduo'], ['gen', 'Genética']], S.cellsView)}</div>`;
+  const top = `<div class="subnav"><div class="seg">${[['ind', 'Acompanhar'], ['gen', 'Genética'], ['ins', 'Inserir célula']].map(([id, l]) => `<button class="${id === S.cellsView ? 'on' : ''}" data-act="celView" data-v="${id}">${l}</button>`).join('')}</div></div>`;
+  if (S.cellsView === 'ins') return head('Inserir célula', 'cópias exatas, uma por clique na arena') + top + `<div class="side-body">${insertCellView()}</div>`;
   if (S.cellsView === 'gen') return head('Células', `${fmt(F?.population)} vivas · relatório a cada ~1,5 s`) + top + `<div class="side-body">${genetics()}</div>`;
   const d = F?.detail;
   if (!d) return head('Células', `${fmt(F?.population)} vivas`) + top + `<div class="empty">Clique numa célula na arena<br>ou use <span class="kbd">[</span> <span class="kbd">]</span> para navegar.</div>`;
@@ -1497,9 +1509,16 @@ function tabCamadas() {
 /* ------------------------------ Gavetas e modais ------------------------------ */
 function renderLayer() {
   const L = $('#layer');
-  if (S.drawer) { L.innerHTML = `<div class="scrim" data-act="closeLayer">${drawerContent(S.drawer)}</div>`; return; }
-  if (S.modal) { L.innerHTML = `<div class="scrim" data-act="closeLayer">${modalContent(S.modal)}</div>`; return; }
-  L.innerHTML = '';
+  // V13.3.0: a gaveta do preset global pode ter um modal por cima; redesenhar
+  // a mesma camada não refaz a animação nem perde a rolagem.
+  const key = `${S.drawer || ''}|${S.modal || ''}`, same = renderLayer.last === key, sameDrawer = (renderLayer.last || '').split('|')[0] === (S.drawer || '');
+  const keep = L.querySelector('.drawer-b')?.scrollTop || 0;
+  let h = '';
+  if (S.drawer) h += `<div class="scrim ${sameDrawer ? 'noanim' : ''}" data-act="closeLayer">${drawerContent(S.drawer)}</div>`;
+  if (S.modal && (!S.drawer || S.drawer === 'global')) h += `<div class="scrim ${same ? 'noanim' : ''}" data-act="closeLayer">${modalContent(S.modal)}</div>`;
+  L.innerHTML = h;
+  renderLayer.last = key;
+  const db = L.querySelector('.drawer-b'); if (db && sameDrawer) db.scrollTop = keep;
 }
 function individualDrawer() {
   const v = VIEW;
@@ -1519,6 +1538,7 @@ function individualDrawer() {
 }
 function drawerContent(d) {
   if (d === 'individual') return individualDrawer();
+  if (d === 'global') return libGlobalDrawer();
   if (d === 'runs') return `<div class="drawer" data-stop="1"><div class="drawer-h"><div style="flex:1"><h3>Estado da sessão</h3><p>Salvar e carregar runs completas (.ngurun).</p></div><button class="btn icon ghost" data-act="closeLayer">${ic('x')}</button></div>
     <div class="drawer-b">${runsBlock()}</div>
     <div class="drawer-f"><button class="btn" data-act="closeLayer">Fechar</button></div></div>`;
@@ -1526,6 +1546,7 @@ function drawerContent(d) {
 }
 function modalContent(m) {
   if (m === 'lib') return libModal();
+  if (m === 'phytoIns') return phytoModal();
   const shell = (t, p, f) => `<div class="modal" data-stop="1"><div class="modal-b"><h3>${t}</h3>${p}</div><div class="modal-f">${f}</div></div>`;
   if (m === 'restart') return shell('Reiniciar a sessão?', `<p>A run atual (tick ${fmt(F?.tick)}) será descartada e uma nova começa com as condições iniciais${initPending().length ? ' editadas' : ''} e o mapa do editor.</p><p>Nesta versão ainda não dá para salvar a run antes.</p>`, `<button class="btn ghost" data-act="closeLayer">Cancelar</button><button class="btn pri" data-act="restart">Reiniciar</button>`);
   if (m === 'saveInd') {
@@ -1575,8 +1596,7 @@ function renderStage() {
       <div class="demogrid">${demoKpis()}${demoCharts(true)}</div></div>`;
   } else ov.innerHTML = '';
   let b = '';
-  const neural = neuralOption(S.init.neural);
-  if (S.insert) b = `<div class="banner">${ic('plus')}<span>Inserindo <b>${S.insertKind === 'fito' ? 'fitoplâncton' : 'célula ' + esc(neural.name)}</b> · cada clique insere um · clique direito sai</span><span class="pill ac">${fmt(S.insertCount || 0)} inseridas</span><span class="kbd">Esc</span><button class="btn sm ghost" data-act="insert">Sair</button></div>`;
+  if (S.insert) b = `<div class="banner">${ic('plus')}<span>Inserindo <b>${S.insertKind === 'fito' ? 'fitoplâncton' : 'célula ' + esc(insName())}</b> · cada clique insere um · clique direito sai</span><span class="pill ac">${fmt(S.insertCount || 0)} inseridas</span><span class="kbd">Esc</span><button class="btn sm ghost" data-act="insert">Sair</button></div>`;
   else if (editingMap()) b = `<div class="banner wa">${ic(S.mapTool === 'shade' ? 'sun' : S.mapTool)}<span>Editando mapa · ${{ wall: 'Parede', eraser: 'Borracha', sun: 'Pincel de luz', shade: 'Sombra' }[S.mapTool]}${SUN_TOOLS.includes(S.mapTool) ? ` · raio ${fmt(SUNB.radius)} u · pico ${fmt(SUNB.peak * 100)}% · força ${fmt(SUNB.hardness * 100)}%` : ' · raio ' + S.brush}</span>${F?.map_dirty ? '<button class="btn sm warn" data-act="mapApply">Aplicar mapa</button>' : ''}<button class="btn sm ghost" data-act="tool" data-v="none">Sair</button></div>`;
   $('#stageBanner').innerHTML = b;
   renderChips();
@@ -1630,7 +1650,7 @@ const ACT = {
   presetOpening(sec) { sec = sec || 'simulacao'; const file = ACT.presetPicked(sec); if (file) { send({ type: 'opening_preset', secao: sec, file }); setTimeout(refreshStorage, 500); } },
   presetOpeningClear(sec) { send({ type: 'opening_preset', secao: sec || 'simulacao', file: null }); setTimeout(refreshStorage, 500); },
   mode(v) { S.mode = v; S.speedMenu = false; S.demoFull = false; S.pressFull = false; renderAll(); },
-  tab(v) { if (S.tab === v && !S.collapsed) S.collapsed = true; else { if (S.tab !== v) { S.navHist = (S.navHist || []).concat(S.tab).slice(-20); if (v === 'biologia' || v === 'mundo') { S.sub = S.sub || {}; S.sub[v] = null; } } S.tab = v; S.collapsed = false; } S.libPop = null; S.mapTool = 'none'; sendColonyPanel(); renderRail(); renderPanel(); renderStage(); },
+  tab(v) { if (S.tab === v && !S.collapsed) S.collapsed = true; else { if (S.tab !== v) { S.navHist = (S.navHist || []).concat(S.tab).slice(-20); S.sub = S.sub || {}; S.sub[v] = null; if (S.insert) { S.insert = false; renderStatus(); } } S.tab = v; S.collapsed = false; } S.libPop = null; S.mapTool = 'none'; sendColonyPanel(); renderRail(); renderPanel(); renderStage(); },
   // V9.5.0: painel da colônia
   colOpen(id) { openColony(+id); },
   colList() { S.colonySel = null; S.colFollow = false; sendColonyPanel(); renderPanel(); },
@@ -1683,7 +1703,7 @@ const ACT = {
   demoPresetSave() { const name = (S.demoPresetName || '').trim(); if (!name) { say('Dê um nome à visão', false); return; } DEMO.presets[name] = demoLayout(); S.demoPreset = name; demoSave(); say(`Visão "${name}" salva`); demoRender(); },
   demoPresetDel() { delete DEMO.presets[S.demoPreset]; S.demoPreset = ''; demoSave(); demoRender(); },
   demoFollow(v, el) { S.demoFollow = el.checked; demoRender(); },
-  popToggle() { S.popOpen = S.popOpen === false; renderPanel(); },
+  popToggle() { S.popOpen = !S.popOpen; renderPanel(); },
   popArchToggle() { S.popArch = !S.popArch; renderPanel(); },
   popArchive(k) { const o = neuralOption(k); if (ARCH.set.has(k)) { ARCH.set.delete(k); say(`${o.name} voltou para a lista`); } else { if (S.init.neural === k) { say('Escolha outro indivíduo antes de arquivar o selecionado', false); return; } ARCH.set.add(k); say(`${o.name} arquivado`); } archSave(); renderPanel(); },
   popDelete(k) { if (S.delArm !== 'ind:' + k) { S.delArm = 'ind:' + k; renderPanel(); return; } S.delArm = null; ARCH.set.delete(k); archSave(); send({ type: 'delete_individual', key: k }); say('Indivíduo apagado do banco'); },
@@ -1695,7 +1715,7 @@ const ACT = {
   ui(v, t) { S[t.dataset.k] = v; renderPanel(); if (S.demoFull) renderStage(); if (t.dataset.k === 'cellsView' && v === 'gen') pollGenetics(true); },
   drawer(v) { S.drawer = v; S.modal = null; renderLayer(); },
   modal(v) { S.modal = v; S.drawer = null; renderLayer(); },
-  closeLayer(v, t, e) { if (t.classList.contains('scrim') && e.target.closest('[data-stop]')) return; S.drawer = null; S.modal = null; renderLayer(); },
+  closeLayer(v, t, e) { if (t.classList.contains('scrim') && e.target.closest('[data-stop]')) return; if (S.modal && S.drawer === 'global') S.modal = null; else { if (S.drawer === 'global') S.libPop = null; S.drawer = null; S.modal = null; } renderLayer(); },
   headlessOn() { S.modal = null; renderLayer(); send({ type: 'headless', value: true }); },
   headlessOff() { send({ type: 'headless', value: false }); },
   runSave() { const name = (S.runName || '').trim() || `run ${new Date().toLocaleString('pt-BR').replace(/[/:]/g, '-')}`; send({ type: 'run_save', name }); setTimeout(refreshStorage, 800); },
@@ -1745,7 +1765,7 @@ const ACT = {
   askSave() { S.modal = 'saveInd'; S.drawer = null; renderLayer(); setTimeout(() => { const i = $('#saveName'); if (i) { i.focus(); i.select(); } }, 30); },
   saveInd(v) { const name = $('#saveName')?.value || ''; S.modal = null; renderLayer(); send({ type: 'save_individual', id: +v, name }); },
   async viewInd(v) { VIEW = null; S.drawer = 'individual'; S.modal = null; renderLayer(); try { VIEW = await invoke('individual_view', { key: v }); } catch (err) { console.error(err); } if (!VIEW) { S.drawer = null; say('Não foi possível abrir este indivíduo', false); } renderLayer(); },
-  useInd(v) { S.init.neural = v; S.drawer = null; renderLayer(); renderAll(); say('Indivíduo escolhido; vale ao reiniciar (ou ao inserir célula)'); },
+  useInd(v) { S.init.neural = v; S.drawer = null; renderLayer(); renderAll(); say('Indivíduo escolhido para a população inicial; vale ao reiniciar'); },
   addUrgency(v) { S.drawer = null; renderLayer(); send({ type: 'add_last_hour_reproduction', key: v }); },
   askDelete() { S.modal = 'delInd'; S.drawer = null; renderLayer(); },
   deleteInd(v) { S.modal = null; renderLayer(); send({ type: 'delete_individual', key: v }); say('Indivíduo apagado do banco'); },
@@ -1823,7 +1843,7 @@ document.addEventListener('keydown', e => {
   if (e.target.dataset?.g === 'cellSearch' && e.key === 'Enter') { const id = +e.target.value; if (F?.ids.includes(id)) selectCell(id); else say('Nenhuma célula viva com esse id', false); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (S.mode !== 'lab') ACT.drawer('runs'); return; }
   if (e.key === 'Escape') {
-    if (S.drawer || S.modal) { S.drawer = null; S.modal = null; renderLayer(); return; }
+    if (S.drawer || S.modal) { if (S.modal && S.drawer === 'global') S.modal = null; else { if (S.drawer === 'global') S.libPop = null; S.drawer = null; S.modal = null; } renderLayer(); return; }
     if (S.libPop) { S.libPop = null; renderPanel(); return; }
     if (F?.headless) { ACT.headlessOff(); return; }
     if (S.flagPlacing) { say(`Flag ${S.flagPlacing} fica só com o momento (sem lugar)`, true); S.flagPlacing = null; renderStage(); return; }
@@ -2047,6 +2067,12 @@ function draw() {
     if (isCel()) { const k = (Math.sin(performance.now() / 260) + 1) / 2; ctx.save(); ctx.shadowColor = '#5aa9e6'; ctx.shadowBlur = 14 + 10 * k; ctx.strokeStyle = `rgba(90,169,230,${0.55 + 0.4 * k})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(sx, sy, r + 14 + 6 * k, 0, 6.283); ctx.stroke(); ctx.restore(); }
     if (S.layers.cones) { ctx.setLineDash([3, 4]); ctx.strokeStyle = 'rgba(255,255,255,.4)'; const R = F.ranges[selIdx] * view.s; for (let k = 0; k < 4; k++) { const a = Math.PI / 4 + k * Math.PI / 2; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(a) * R, sy + Math.sin(a) * R); ctx.stroke(); } ctx.setLineDash([]); }
   }
+    // V13.3.0: fito observado (Seres vivos › Fitoplâncton › Indivíduo).
+    if (isFitoInd() && !S.collapsed && F.phyto) {
+      const [px, py] = toScreen(F.phyto.x, F.phyto.y), k = (Math.sin(performance.now() / 260) + 1) / 2, pr = Math.max(6, 7 * view.s);
+      ctx.save(); ctx.shadowColor = '#5fbf86'; ctx.shadowBlur = 10 + 8 * k; ctx.strokeStyle = `rgba(95,191,134,${0.6 + 0.4 * k})`; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(px, py, pr, 0, 6.283); ctx.stroke(); ctx.restore();
+    }
   } // fim do desenho clássico
   // hover
   const tip = $('#tip');
@@ -2162,11 +2188,12 @@ cv.addEventListener('mouseup', e => {
     send({ type: 'record_mark', text: '', numero, x: wx, y: wy }); renderStage(); return;
   }
   if (S.insert) {
-    if (S.insertKind === 'fito') { send({ type: 'insert_phyto', x: wx, y: wy }); }
-    else { if (!S.insertOk) { say('Posição inválida: parede, borda ou célula no lugar', false); return; } send({ type: 'insert', x: wx, y: wy, neural: S.init.neural }); }
+    if (S.insertKind === 'fito') { send({ type: 'insert_phyto', x: wx, y: wy, genes: S.insertGenes || null }); }
+    else { if (!S.insertOk) { say('Posição inválida: parede, borda ou célula no lugar', false); return; } send({ type: 'insert', x: wx, y: wy, neural: S.insKey || S.init.neural }); }
     S.insertCount = (S.insertCount || 0) + 1; renderPanel(); renderStage(); return;
   }
   if (editingMap()) return;
+  if (isFitoInd()) { sendPhytoPanel([wx, wy]); return; }
   const h = cellAt(wx, wy); if (h >= 0) { selectCell(F.ids[h]); return; }
   // V9.5.1: procura a colônia na hora do clique (enquanto o botão está
   // apertado o hover fica desligado, e por isso o clique não abria nada).
@@ -2218,9 +2245,10 @@ async function pollTelemetry() {
 }
 async function pollGenetics(force) {
   if (!force && !(isCel() && S.cellsView === 'gen' && !S.collapsed && S.mode === 'sessao')) return;
-  try { const g = await invoke('genetics'); if (g) { GEN = g; if (isCel() && S.cellsView === 'gen') renderPanel(); } } catch (err) { console.error(err); }
+  try { const g = await invoke('genetics'); if (g) { GEN = g; if (isCel() && (S.cellsView === 'gen' || S.cellsView === 'ins')) renderPanel(); } } catch (err) { console.error(err); }
 }
 function updateLive() {
+  if (typeof updatePhytoLive === 'function') updatePhytoLive();
   if (!F) return;
   drawMoveChart();
   spotUpdate();

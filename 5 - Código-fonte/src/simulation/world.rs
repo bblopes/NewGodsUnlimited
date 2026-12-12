@@ -716,6 +716,15 @@ pub struct Phytoplankton {
     /// V9.4.0: fração de tick do relógio biológico (no sol ele anda menos
     /// que 1 por tick). Não vai no checkpoint.
     age_carry: f32,
+    /// V13.3.0: vida projetada (em ticks reais) no primeiro tick de vida,
+    /// pelo gene de longevidade e pela luz de onde nasceu (0 = ainda não).
+    /// Só observação: não entra em nenhuma conta nem no checkpoint.
+    pub projected_life: f32,
+    /// V13.3.0: tick em que a projeção foi feita (o nascimento).
+    pub born_tick: u64,
+    /// V13.3.0: veio de um save (nascimento desconhecido): fica fora do
+    /// projetado × vivido.
+    pub untracked: bool,
 }
 
 impl Phytoplankton {
@@ -744,6 +753,9 @@ impl Phytoplankton {
             breached: false,
             colony_membrane: 0.0,
             age_carry: 0.0,
+            projected_life: 0.0,
+            born_tick: 0,
+            untracked: false,
         }
     }
 
@@ -1048,6 +1060,53 @@ struct PhytoLite {
     colony: u32,
     cohesion: f32,
     pin: f32,
+}
+
+/// V13.3.0: projetado × vivido dos fitos mortos. Causa (0 idade, 1 comido,
+/// 2 fome) × tamanho da colônia na morte (1, 2–9, 10–29, 30+).
+#[derive(Clone, Default, Debug)]
+pub struct PhytoLifeStats {
+    /// [mortes, soma da vida projetada, soma da vida vivida]
+    pub cells: [[[f64; 3]; 4]; 3],
+}
+
+impl PhytoLifeStats {
+    pub fn bucket(size: u32) -> usize {
+        match size {
+            0..=1 => 0,
+            2..=9 => 1,
+            10..=29 => 2,
+            _ => 3,
+        }
+    }
+
+    pub fn add(&mut self, cause: usize, bucket: usize, projected: f64, lived: f64) {
+        let cell = &mut self.cells[cause.min(2)][bucket.min(3)];
+        cell[0] += 1.0;
+        cell[1] += projected;
+        cell[2] += lived;
+    }
+}
+
+/// V13.3.0: ficha de um fito.
+#[derive(Clone, Debug)]
+pub struct PhytoReport {
+    pub id: u32,
+    pub position: Vec2,
+    pub age_ticks: u32,
+    pub lived: Option<u64>,
+    pub projected_life: f32,
+    pub projected_here: f32,
+    pub stock: f32,
+    pub stock_limit: f32,
+    pub genome: u32,
+    pub genes: [u8; 4],
+    pub fractions: [f32; 3],
+    pub light: f32,
+    pub own_energy: f32,
+    pub colony: u32,
+    pub colony_size: u32,
+    pub red: bool,
 }
 
 #[derive(Clone, Default)]
@@ -1558,6 +1617,8 @@ pub struct World {
     colony_slots: u32,
     /// V6.0.2: memória reaproveitada entre ticks (não vai no checkpoint).
     phyto_scratch: PhytoScratch,
+    /// V13.3.0: projetado × vivido dos fitos mortos (não vai no checkpoint).
+    pub phyto_life: PhytoLifeStats,
     /// V6.0.3: controles da membrana (não vão no checkpoint).
     pub membrane_knee: f32,
     pub membrane_decay: f32,
@@ -1663,6 +1724,7 @@ impl World {
             phagocytosis_pulls: Vec::new(),
             sun: SunSettings::default(),
             light_table: LightTable::default(),
+            phyto_life: PhytoLifeStats::default(),
             reproduction_minimum: MAX_ENERGY,
             phytoplankton_reproduction_rate: DEFAULT_PHYTOPLANKTON_GENERATION,
             phytoplankton_stock_limit: DEFAULT_PHYTOPLANKTON_STOCK_LIMIT,
@@ -1958,6 +2020,7 @@ impl World {
         let light_table = &self.light_table;
         let clearance = self.pheromones.wall_clearance();
         let stock_limit = self.phytoplankton_stock_limit;
+        let tick_now = self.tick;
         let mut food_expired: Vec<bool> = map_mut(&mut self.food, 2_048, 1_024, |particle| {
             let previous_position = particle.position;
             // V6.0.1: fito gordo (perto de se dividir) anda um pouco mais devagar.
@@ -1988,6 +2051,11 @@ impl World {
             let whole = particle.age_carry.floor();
             particle.age_carry -= whole;
             particle.age_ticks = particle.age_ticks.saturating_add(whole as u32);
+            // V13.3.0: projeção de vida no primeiro tick (só observação).
+            if particle.projected_life == 0.0 {
+                particle.projected_life = light_table.projected_life(map, particle);
+                particle.born_tick = tick_now;
+            }
             light_table.expired(map, particle)
         });
         observer.end(TickPhase::FoodMovement);
@@ -2280,6 +2348,27 @@ impl World {
                 );
             }
             self.biomass_grid = grid;
+        }
+        // V13.3.0: projetado × vivido de quem morre agora, por causa e pelo
+        // tamanho da colônia (só observação).
+        {
+            let counts = &self.phyto_scratch.slot_count;
+            let tick = self.tick;
+            let stats = &mut self.phyto_life;
+            for (((particle, winner), expired), starved) in
+                self.food.iter().zip(winners.iter()).zip(food_expired.iter()).zip(food_starved.iter())
+            {
+                if winner.is_none() && !*expired {
+                    continue;
+                }
+                if particle.untracked || particle.projected_life <= 0.0 {
+                    continue;
+                }
+                let cause = if winner.is_some() { 1 } else if *starved { 2 } else { 0 };
+                let size = if particle.link_count == 0 { 1 } else { counts.get(particle.slot as usize).copied().unwrap_or(1).max(1) };
+                let lived = tick.saturating_sub(particle.born_tick) as f64;
+                stats.add(cause, PhytoLifeStats::bucket(size), particle.projected_life as f64, lived);
+            }
         }
         let mut keep = winners
             .iter()
@@ -2797,6 +2886,7 @@ impl World {
                         2.0
                     },
                 age_ticks: read_u32(reader)?,
+                untracked: true,
                 ..Phytoplankton::new(Vec2::ZERO, 0)
             });
             if matches!(checkpoint_format, CheckpointFormat::PreFatigue | CheckpointFormat::Current | CheckpointFormat::PreNeuronGenes | CheckpointFormat::PreMutators | CheckpointFormat::PreBurnMotor | CheckpointFormat::PreBiomass | CheckpointFormat::PrePhytoMembrane | CheckpointFormat::PrePhytoColony) {
@@ -3169,6 +3259,7 @@ impl World {
             phagocytosis_pulls: Vec::new(),
             sun: SunSettings::default(),
             light_table: LightTable::default(),
+            phyto_life: PhytoLifeStats::default(),
             reproduction_minimum: MAX_ENERGY,
             phytoplankton_reproduction_rate: DEFAULT_PHYTOPLANKTON_GENERATION,
             phytoplankton_stock_limit: DEFAULT_PHYTOPLANKTON_STOCK_LIMIT,
@@ -5389,19 +5480,68 @@ impl World {
     /// V11.0.1: insere um fitoplâncton (colônia própria) no ponto clicado.
     /// Recusa parede e borda. Usa o gerador da run, como o nascimento espontâneo.
     pub fn insert_phytoplankton_at(&mut self, position: Vec2) -> bool {
+        self.insert_phytoplankton_with_genome_at(position, None)
+    }
+
+    /// V13.3.0: insere um fito com genoma escolhido (`None` = sorteado).
+    pub fn insert_phytoplankton_with_genome_at(&mut self, position: Vec2, chosen: Option<u32>) -> bool {
         let inside_bounds = (FOOD_RADIUS..=self.map.arena.x - FOOD_RADIUS).contains(&position.x)
             && (FOOD_RADIUS..=self.map.arena.y - FOOD_RADIUS).contains(&position.y);
         if !inside_bounds || self.map.has_wall_within_distance(position, FOOD_RADIUS) {
             return false;
         }
         let random_state = &mut self.random_state;
-        let genome = random_phytoplankton_genome(random_state);
+        let random_genome = random_phytoplankton_genome(random_state);
+        let genome = chosen.unwrap_or(random_genome);
         let stock = next_random_unit_from(random_state) * self.phytoplankton_stock_limit * 0.5;
         let (id, colony) = self.allocate_phytoplankton_ids(true);
         let slot = self.colony_slots;
         self.colony_slots += 1;
         self.food.push(Phytoplankton { position, age_ticks: 0, stock, genome, id, colony, slot, ..Phytoplankton::new(position, 0) });
         true
+    }
+
+    /// V13.3.0: id do fito mais perto do ponto (até `reach` unidades).
+    pub fn nearest_phytoplankton(&self, position: Vec2, reach: f32) -> Option<u32> {
+        let mut best = None;
+        let mut best_distance = reach * reach;
+        for particle in &self.food {
+            let distance = particle.position.distance_squared(position);
+            if distance <= best_distance && particle.id != 0 {
+                best_distance = distance;
+                best = Some(particle.id);
+            }
+        }
+        best
+    }
+
+    /// V13.3.0: ficha de um fito (painel Fitoplâncton › Indivíduo).
+    pub fn phytoplankton_report(&self, id: u32) -> Option<PhytoReport> {
+        let particle = self.food.iter().find(|particle| particle.id == id)?;
+        let light = self.sun.light(&self.map, particle.position);
+        let generation = self.light_table.chance(&self.map, particle.position);
+        let fractions = particle.channel_fractions();
+        let own = if particle.red || generation <= 0.0 { 0.0 } else { fractions[0] * generation } - self.phytoplankton_metabolism;
+        let size = if particle.colony == 0 { 1 } else { self.food.iter().filter(|other| other.colony == particle.colony).count() as u32 };
+        let genes = [0u32, 1, 2, 3].map(|index| ((particle.genome >> (index * 8)) & 0xFF).count_ones() as u8);
+        Some(PhytoReport {
+            id,
+            position: particle.position,
+            age_ticks: particle.age_ticks,
+            lived: if particle.projected_life > 0.0 && !particle.untracked { Some(self.tick.saturating_sub(particle.born_tick)) } else { None },
+            projected_life: particle.projected_life,
+            projected_here: self.light_table.projected_life(&self.map, particle),
+            stock: particle.stock,
+            stock_limit: self.phytoplankton_stock_limit,
+            genome: particle.genome,
+            genes,
+            fractions,
+            light,
+            own_energy: own,
+            colony: particle.colony,
+            colony_size: size,
+            red: particle.red,
+        })
     }
 
     pub fn insert_organism_with_genome_at(&mut self, position: Vec2, genome: Genome) -> bool {
@@ -5947,6 +6087,17 @@ impl LightTable {
             None => self.outside_lifetime,
         };
         particle.age_ticks as f32 >= lifetime as f32 * particle.lifespan_factor()
+    }
+
+    /// V13.3.0: vida em ticks reais se o fito ficasse onde está: a vida da
+    /// casa × o gene de longevidade, dividida pelo ritmo do relógio ali.
+    fn projected_life(&self, map: &MapDefinition, particle: &Phytoplankton) -> f32 {
+        let lifetime = match map.cell_index(particle.position) {
+            Some(index) => self.lifetime[index],
+            None => self.outside_lifetime,
+        };
+        let aging = self.aging(map, particle.position).max(1e-3);
+        (lifetime as f32 * particle.lifespan_factor() / aging).max(1.0)
     }
 
     /// V9.4.0: quanto o relógio biológico anda neste tick, no ponto.
@@ -7133,6 +7284,27 @@ mod tests {
         }
 
         assert_eq!(world.food.len(), 1);
+    }
+
+    #[test]
+    fn v13_3_inserted_phyto_keeps_genes_and_counts_projected_vs_lived() {
+        let mut world = World::new_with_map(91, 0, MapDefinition::empty());
+        world.set_phytoplankton_genetics(DEFAULT_PHYTOPLANKTON_STOCK_LIMIT, 0.0);
+        world.food.clear();
+        let genome = 0x3F_01_07_1F; // estoque 5, membrana 3, coesão 1, longevidade 6
+        assert!(world.insert_phytoplankton_with_genome_at(vec2(800.0, 800.0), Some(genome)));
+        let id = world.food.last().unwrap().id;
+        let flow = FlowField::new(5).with_intensity(0.0);
+        world.tick(&flow, 0.0, 0.0, 40, FOOD_ENERGY, DEFAULT_MENTAL_ENERGY_COST, MAX_ENERGY, 5_000.0);
+        let report = world.phytoplankton_report(id).expect("fito vivo");
+        assert_eq!(report.genes, [5, 3, 1, 6]);
+        assert!(report.projected_life > 0.0, "projeção feita no primeiro tick");
+        assert_eq!(world.nearest_phytoplankton(vec2(801.0, 801.0), 30.0), Some(id));
+        for _ in 0..400 {
+            world.tick(&flow, 0.0, 0.0, 40, FOOD_ENERGY, DEFAULT_MENTAL_ENERGY_COST, MAX_ENERGY, 5_000.0);
+        }
+        let deaths: f64 = world.phyto_life.cells.iter().flat_map(|c| c.iter()).map(|cell| cell[0]).sum();
+        assert!(deaths >= 1.0, "a morte entra no projetado × vivido");
     }
 
     #[test]

@@ -721,6 +721,31 @@ impl Genome {
         &self.bits
     }
 
+    /// V13.3.0: genoma médio de um grupo: cada bit fica ligado se mais da
+    /// metade do grupo tem ele ligado.
+    pub fn majority<'a>(genomes: impl IntoIterator<Item = &'a Genome>) -> Option<Self> {
+        let mut counts = [0u32; GENOME_BYTES * 8];
+        let mut total = 0u32;
+        for genome in genomes {
+            total += 1;
+            for (byte_index, byte) in genome.bits.iter().enumerate() {
+                for bit in 0..8 {
+                    counts[byte_index * 8 + bit] += u32::from((byte >> bit) & 1);
+                }
+            }
+        }
+        if total == 0 {
+            return None;
+        }
+        let mut bits = [0u8; GENOME_BYTES];
+        for (index, count) in counts.iter().enumerate() {
+            if count * 2 > total {
+                bits[index / 8] |= 1 << (index % 8);
+            }
+        }
+        Some(Self { bits, chemistry: OnceLock::new() })
+    }
+
     /// Reconstrói um genoma salvo sem reinterpretar ou mutar seus bits.
     pub fn from_bytes(bits: [u8; GENOME_BYTES]) -> Self {
         let mut genome = Self {
@@ -1590,6 +1615,15 @@ mod tests {
         assert_eq!(mutators[0].target, MutatorTarget::Global);
         assert_eq!(mutators[0].level, 8);
         assert_eq!(mutators[0].factor, 1.0);
+    }
+
+    #[test]
+    fn v13_3_majority_keeps_bits_held_by_most() {
+        let a = Genome::baseline();
+        let b = Genome::baseline_automutation();
+        let average = Genome::majority([&a, &a, &b]).unwrap();
+        assert_eq!(average.bytes(), a.bytes());
+        assert!(Genome::majority(std::iter::empty::<&Genome>()).is_none());
     }
 
     #[test]
