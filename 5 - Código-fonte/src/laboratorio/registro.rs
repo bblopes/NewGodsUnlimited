@@ -153,7 +153,11 @@ fn resumo_md(bateria: &Bateria, placas: &[Placa], execucao: &Execucao, fim: u128
         carimbo_utc(execucao.inicio_unix_ms),
         carimbo_utc(fim),
         tick,
-        execucao.encerrado_por
+        match execucao.encerrado_por.as_str() {
+            "conclusao" => "conclusão",
+            "pessoa" => "você",
+            outro => outro,
+        }
     );
     s += "Primeira → última amostra de cada placa. Sensores = sensores externos lidos por célula por tick; Rep = fração do tempo com o motor Reproduzir ligado.\n\n";
     s += "| Placa | Vivas | Nascimentos | Mortes (fome / idade / fagocitose) | Idade média | Geração máx. | Sensores | Nós ativos | Rep | Hash |\n";

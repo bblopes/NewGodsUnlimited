@@ -17,8 +17,12 @@ Desde a V13.3.1, a Placa de Petri mora na biblioteca do motor (`5 - Código-font
 ```json
 {
   "formato": 1,
+  "id": "BAT-0002",
+  "origem": "usuario",
+  "criada": "2026-12-12T19:21:05Z",
+  "modificada": "2026-12-12T19:21:05Z",
   "nome": "H4 · divisão cara",
-  "deriva_de": "H4 · base",
+  "deriva_de": "BAT-0001",
   "pergunta": "Sem prêmio para qualidade, vence o replicador barato?",
   "previsao": "Com divisão cara, Reproduzir deixa de ficar ligado 90% e a idade média sobe.",
   "tese": "H4",
@@ -33,19 +37,29 @@ Desde a V13.3.1, a Placa de Petri mora na biblioteca do motor (`5 - Código-font
     "celulas": 1
   },
   "conclusao": { "ate_tick": 2000000 },
-  "amostra_a_cada": 1000
+  "amostra_a_cada": 1000,
+  "ui": { "mode": "fatores", "factors": ["…estado da tela da Placa…"] }
 }
 ```
 
-Campos que o programa não conhece são ignorados. `formato` maior que o suportado é recusado.
+Campos que o programa não conhece são ignorados.
+
+### V13.4.0: id, origem e onde ficam
+
+- **`id`** (`BAT-0001`, `BAT-0002`…): fixo, independente do nome, sequencial entre as baterias do Claude e as do usuário. O próximo é o maior número da pasta ou do contador `Baterias/ultimo-id.txt` + 1: um id apagado nunca volta (os logs citam a bateria pelo id). O arquivo se chama `<id>.json`.
+- **`origem`**: `claude` ou `usuario`. A do Claude não é sobrescrita pelo programa: para mexer em qualquer coisa (inclusive tese, pergunta e previsão), salva-se como variação, que ganha id novo, origem `usuario` e `deriva_de` com o id da original.
+- **`ui`**: o estado da tela (modo, fatores, base, réplicas…) para a bateria abrir no .exe do jeito que foi montada. O motor não lê. Sem `ui`, a tela mostra as placas do arquivo como estão, só para leitura.
+- **Pastas:** `4 - Dados/Laboratorio/Baterias/` (uma bateria por arquivo) e `4 - Dados/Laboratorio/Execucoes/` (um log por experimento encerrado). Fora da pasta do projeto, ficam na pasta de dados do app (`laboratorio/`).
+- **Na tela:** carregar monta as placas pausadas. Rodar trava a bateria: até encerrar, só dá para navegar e mudar a velocidade. Mudou alguma coisa? Precisa salvar para rodar. No ponto de conclusão as placas pausam sozinhas; **Encerrar experimento** grava o log (com a nota de quem encerrou) e mostra o `RESUMO.md`.
+- O .exe e o `ngu-placa` dão o mesmo hash para a mesma bateria (conferido na V13.4.0 com 3 placas × 3.000 ticks). `formato` maior que o suportado é recusado.
 
 ## Log de execução
 
 ```text
 <data>-<nome-da-bateria>/
-  manifesto.json            programa, versão, início, fim, ticks, encerrado_por, hash de cada placa
+  manifesto.json            programa, versão, bateria_id, origem, nota, início, fim, ticks, encerrado_por, hash de cada placa
   bateria.json              a bateria como rodou (sempre com o genoma)
-  eventos.jsonl             montar, rodar, regras, encerrar…
+  eventos.jsonl             carregar, rodar, pausar, velocidade, conclusao, encerrar…
   placas/01/indicadores.jsonl
   RESUMO.md
 ```

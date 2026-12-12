@@ -75,7 +75,7 @@ pub struct Bateria {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub modificada: String,
     pub nome: String,
-    /// Nome da bateria de que esta é uma variação.
+    /// V13.4.0: id (antes, o nome) da bateria de que esta é uma variação.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deriva_de: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
