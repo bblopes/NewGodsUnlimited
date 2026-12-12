@@ -158,10 +158,12 @@ function section(key, title, body, meta = '', defOpen = true) {
 }
 // Campo com valor exibido em unidade humana: `scale` converte do valor físico para a tela.
 function slider(path, label, min, max, step, unit = '', foot = '', scale = 1, digits = null) {
+  if (S.mode === 'petri' && typeof petriLocked === 'function' && petriLocked(path)) return petriLockedRow(path, label, unit, scale, digits);
   const raw = getF(path); const v = +(raw * scale).toFixed(digits ?? 6);
   return `<div class="field ${isDirty(path) ? 'dirty' : ''}" data-row="${path}"><div class="field-top"><label>${label}</label>${unit ? `<span class="unit">${unit}</span>` : ''}<input class="num" type="number" data-f="${path}" data-scale="${scale}" min="${min}" max="${max}" step="${step}" value="${v}"></div><input type="range" data-f="${path}" data-scale="${scale}" min="${min}" max="${max}" step="${step}" value="${v}">${foot ? `<div class="field-foot">${foot}</div>` : ''}</div>`;
 }
 function toggle(path, label, sub = '', layer = false) {
+  if (!layer && S.mode === 'petri' && typeof petriLocked === 'function' && petriLocked(path)) return petriLockedRow(path, label, '', 1, 0);
   const v = layer ? S.layers[path] : getF(path);
   const attr = layer ? `data-layer="${path}"` : `data-f="${path}"`;
   return `<label class="tog ${!layer && path.includes('.') && isDirty(path) ? 'dirty' : ''}" data-row="${path}"><input type="checkbox" ${attr} ${v ? 'checked' : ''}><span class="sw"></span><span class="tl"><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</span></label>`;
@@ -233,7 +235,8 @@ let lastWarm = null;
 function renderTop() {
   const top = $('#top');
   const brand = `<div class="brand"><div class="logo"></div>New Gods Unlimited <span class="pill">V${INFO.version}</span></div>`;
-  const modes = `<div class="modesw"><button class="${S.mode === 'sessao' ? 'on' : ''}" data-act="mode" data-v="sessao">Sandbox</button><button data-act="petriSoon" title="Chega na V11.1.0">Placa de Petri</button><button class="${S.mode === 'lab' ? 'on' : ''}" data-act="mode" data-v="lab">Viveiro</button></div>`;
+  const modes = `<div class="modesw"><button class="${S.mode === 'sessao' ? 'on' : ''}" data-act="mode" data-v="sessao">Sandbox</button><button class="${S.mode === 'petri' ? 'on' : ''}" data-act="mode" data-v="petri">Placa de Petri</button><button class="${S.mode === 'lab' ? 'on' : ''}" data-act="mode" data-v="lab">Viveiro</button></div>`;
+  if (S.mode === 'petri') { top.innerHTML = `${brand}${modes}<div class="vsep"></div>${petriTop()}`; return; }
   if (S.mode === 'lab') { top.innerHTML = `${brand}${modes}<div class="vsep"></div><span class="muted">Viveiro · experimentos, campanhas e replay gravado</span>`; return; }
   const ep = envPending().length, ip = initPending().length, paused = F?.paused;
   top.innerHTML = `${brand}${modes}<div class="vsep"></div>${libTopChip()}
@@ -266,6 +269,7 @@ function renderTop() {
 
 /* ------------------------------ Trilho de abas ------------------------------ */
 function renderRail() {
+  if (S.mode === 'petri') { petriRail(); return; }
   const lab = S.mode === 'lab';
   const dots = { biologia: bioPending().length > 0, mundo: physPending().length > 0 || !!F?.map_dirty, sessao: initPending().length > 0 };
   $('#rail').innerHTML = lab ? '' : TABS.map(t => `<button class="${t.id === S.tab && !S.collapsed ? 'on' : ''}" data-act="tab" data-v="${t.id}" title="${t.label}">${ic(t.icon)}${t.label}${dots[t.id] ? '<span class="dot"></span>' : ''}</button>`).join('') +
@@ -279,8 +283,9 @@ function renderRail() {
 function renderPanel() {
   if (S.mode === 'lab') { $('#sideInner').innerHTML = ''; return; }
   const keep = $('.side-body')?.scrollTop || 0;
+  if (S.mode === 'petri' && !['biologia', 'mundo'].includes(S.tab)) { $('#sideInner').innerHTML = petriPanel(); const sb0 = $('.side-body'); if (sb0 && renderPanel.lastTab === S.tab) sb0.scrollTop = keep; renderPanel.lastTab = S.tab; return; }
   const fn = { sessao: tabSessao, biologia: tabBiologiaCards, mundo: tabMundo, seres: tabSeres, demografia: tabDemografia, camadas: tabCamadas, spotter: tabSpotter, pressao: tabPressao, colonia: tabColonia }[S.tab];
-  $('#sideInner').innerHTML = fn();
+  $('#sideInner').innerHTML = S.mode === 'petri' ? petriScope(fn()) : fn();
   const sb = $('.side-body'); if (sb && renderPanel.lastTab === S.tab) sb.scrollTop = keep;
   renderPanel.lastTab = S.tab;
 }
@@ -416,7 +421,7 @@ function tabMundo() {
   CARD.skip = new Set(['p-sun-presets', 'm-build-presets', 'm-presets']); CARD.pass = new Set();
   return cardTab('mundo', 'Mundo', 'física e mapa', `<span data-pending="phys">${pendingPill(physPending())}</span>${F?.map_dirty ? '<span class="pill wa">mapa não aplicado</span>' : ''}`,
     () => { tabAmbiente(); tabMapa(); },
-    [['Física', ['a-corr', 'a-sol', 'a-dens']], ['Mapa', ['m-tools'], () => libBox('mundo')]]);
+    S.mode === 'petri' ? [['Física', ['a-sol', 'a-dens']]] : [['Física', ['a-corr', 'a-sol', 'a-dens']], ['Mapa', ['m-tools'], () => libBox('mundo')]]);
 }
 function worldPresets() {
   const st = STORE.data, presets = st?.map_presets || [];
@@ -468,6 +473,7 @@ function tabAmbiente() {
       ${slider('env.sun_intensity', 'Intensidade do sol', 0, 100, 1, '%', '<span>escala toda a luz pintada</span>', 100, 0)}
       ${slider('env.sun_basal', 'Luz basal', 0, 10, 0.1, '%', '<span>luz no mapa inteiro, até na sombra</span>', 100, 1)}
       ${slider('env.sun_threshold', 'Luz mínima para reproduzir', 0, 100, 1, '%', '<span>abaixo disso o fitoplâncton não se multiplica</span>', 100, 0)}
+      ${S.mode === 'petri' ? petriSunExtra() : `
       <div class="readouts">${ro('Luz média do mapa', fmt(meanLight() * 100, 1) + '%')}${ro('Mais escuro', fmt(lightOf(0) * 100, 1) + '%')}</div>
       <div class="field-top" style="margin-top:8px"><label>Pincel de luz</label></div>
       <div class="seg">${[['sun', 'Pintar luz', 'sun'], ['shade', 'Sombra', 'eraser']].map(([id, l, i]) => `<button class="${S.mapTool === id ? 'on' : ''}" data-act="tool" data-v="${S.mapTool === id ? 'none' : id}" style="display:flex;align-items:center;justify-content:center;gap:5px">${ic(i)}${l}</button>`).join('')}</div>
@@ -477,6 +483,7 @@ function tabAmbiente() {
       <div class="hint">Força 100%: pinta a intensidade máxima até a borda do pincel. Força 0%: só o pico no centro, caindo a zero na borda. Pode pintar quantas regiões quiser; passar de novo não estoura a intensidade.</div>
       <div class="row"><button class="btn sm" data-act="mapUndo">${ic('undo')}Desfazer</button><button class="btn sm" data-act="mapClearSun">Limpar sol</button><div class="grow"></div>${toggle('sun', 'Ver intensidade', '', true)}</div>
       <div class="row"><button class="btn ${dirty ? 'warn' : ''}" style="flex:1" data-act="mapApply" ${dirty ? '' : 'disabled'}>Aplicar mapa${dirty ? ' *' : ''}</button><button class="btn ghost" data-act="mapRevert" ${dirty ? '' : 'disabled'}>Descartar</button></div>
+      `}
     `)}
     ${section('p-sun-presets', 'Presets de sol', presetList('sun'))}
     ${section('a-dens', 'Interações', `
@@ -1543,6 +1550,7 @@ function modalContent(m) {
 /* ------------------------------ Palco: overlays ------------------------------ */
 function renderStage() {
   const ov = $('#stageOverlay');
+  if (S.mode === 'petri') { petriStage(ov); return; }
   if (S.mode === 'lab') {
     ov.innerHTML = `<div class="lab"><div class="lab-in"><h1>Viveiro · laboratório de experimentos</h1><p class="lead">Campanhas offline em paralelo, sem renderizar durante o cálculo. Cada mundo grava configuração, resultado e replay.</p>
       <div class="cards3">
@@ -1575,6 +1583,7 @@ function renderStage() {
   $('#camCtl').innerHTML = `<button class="btn sm ${S.follow ? 'pri' : ''}" data-act="follow" title="Seguir célula selecionada">${ic('target')}Seguir</button><button class="btn sm" data-act="fit">${ic('fit')}Encaixar</button><button class="btn sm" data-act="visual" style="${isAscii() ? 'color:var(--ac);border-color:var(--ac)' : ''}" title="Desenho da arena: clássico ou ASCII (V12)"><span class="mono">${isAscii() ? 'ASCII' : 'Clássico'}</span></button><span class="pill mono" style="height:26px;background:var(--ov)">${isAscii() ? NGU_ASCII.levelName(asciiScale()) : Math.round(cam.zoom * 100) + '%'}</span>`;
 }
 function renderChips() {
+  if (S.mode === 'petri') return;
   const L = S.layers, chips = [];
   if (L.chem) chips.push(`<span class="pill">mapa químico · ${L.chemSel}${F?.chem ? ` · pico ${fmt(F.chem.max, 2)} ppm` : ''}</span>`);
   if (L.flow) chips.push(`<span class="pill">corrente · ${S.envApplied.flow_preset}</span>`);
@@ -1642,6 +1651,7 @@ const ACT = {
   recMark() { if (!F?.rec_mode) return; const n = (F.rec_marks || 0) + 1; send({ type: 'record_mark', text: '' }); S.flagPlacing = n; renderStage(); },
   speed(v) { S.speedMenu = false; send({ type: 'speed', value: +v }); say('Velocidade ' + SPEEDS[+v]); renderTop(); },
   apply() {
+    if (S.mode === 'petri') { petriApply(); return; }
     const ch = envPending(); if (!ch.length) return;
     ch.forEach(k => S.events.push({ tick: F?.tick ?? 0, label: `${ENV_LABELS[k]}: ${S.envApplied[k]} → ${S.env[k]}` }));
     S.envApplied = { ...S.env }; send({ type: 'apply', env: S.env }); if (MAP) buildMap(MAP); renderAll();
@@ -1824,6 +1834,7 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (e.key === 'F8') { e.preventDefault(); ACT.recMark(); return; }
+  if (S.mode === 'petri') { if (!typing && e.key === ' ') { e.preventDefault(); ACT.petriRun(); } return; }
   if (typing || S.mode === 'lab') return;
   if (e.key === ' ') { e.preventDefault(); ACT.pause(); }
   else if (/^[1-7]$/.test(e.key)) ACT.speed(+e.key - 1);
@@ -1908,6 +1919,7 @@ function draw() {
   ctx.setTransform(d, 0, 0, d, 0, 0);
   const cw = cv.width / d, ch = cv.height / d;
   ctx.clearRect(0, 0, cw, ch);
+  if (S.mode === 'petri') { petriDraw(ctx, cw, ch); return; }
   if (!F || !INFO) return;
   computeView();
   const W = INFO.world_width, H = INFO.world_height;
@@ -2133,6 +2145,7 @@ cv.addEventListener('mousemove', e => {
 cv.addEventListener('mouseleave', () => { mouse.inside = false; if (mouse.down && mouse.lasso.length) finishLasso(); mouse.down = false; });
 cv.addEventListener('mousedown', e => {
   mouse.down = true; mouse.moved = false; mouse.sx = mouse.x; mouse.sy = mouse.y; mouse.btn = e.button;
+  if (S.mode === 'petri') return;
   if (e.button === 2 && S.insert) { ACT.insert(); return; }
   if (editingMap() && e.button === 0) { const [wx, wy] = toWorld(mouse.x, mouse.y); lastStroke = 0; stroke(wx, wy); }
 });
@@ -2140,6 +2153,7 @@ function finishLasso() { if (mouse.lasso.length >= 3) send({ type: 'map_sun', po
 cv.addEventListener('contextmenu', e => e.preventDefault());
 cv.addEventListener('mouseup', e => {
   const click = mouse.down && !mouse.moved; mouse.down = false;
+  if (S.mode === 'petri') { if (click && e.button === 0) petriClick(mouse.x, mouse.y); return; }
   if (!click || e.button !== 0) return;
   const [wx, wy] = toWorld(mouse.x, mouse.y);
   if (S.flagPlacing) {
@@ -2159,7 +2173,7 @@ cv.addEventListener('mouseup', e => {
   const col = colonyAt(wx, wy); if (col) openColony(col.id);
 });
 cv.addEventListener('wheel', e => {
-  e.preventDefault(); const [wx, wy] = toWorld(mouse.x, mouse.y);
+  e.preventDefault(); if (S.mode === 'petri') return; const [wx, wy] = toWorld(mouse.x, mouse.y);
   if (isAscii()) cam.zoom = NGU_ASCII.nextZoom(cam.zoom, asciiScale() / cam.zoom, e.deltaY < 0 ? 1 : -1);
   else cam.zoom = clamp(cam.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), 1, 40);
   const d = window.devicePixelRatio || 1, cw = cv.width / d, ch = cv.height / d, fit = Math.min((cw - 48) / INFO.world_width, (ch - 48) / INFO.world_height), s = fit * cam.zoom;
@@ -2300,7 +2314,7 @@ document.addEventListener('drop', e => { const c = e.target.closest && e.target.
 document.addEventListener('dragend', () => { if (DEMO.dragIdx != null) { DEMO.dragIdx = null; DEMO.busy = false; demoRender(); } });
 function loop(now) {
   frames++; if (now - fpsT > 1000) { fps = Math.round(frames * 1000 / (now - fpsT)); frames = 0; fpsT = now; }
-  if (!F?.headless && S.mode !== 'lab') { if (DRAWLOG.on) { const t = performance.now(); draw(); DRAWLOG.ms.push(performance.now() - t); } else draw(); }
+  if (S.mode === 'petri' || (!F?.headless && S.mode !== 'lab')) { if (DRAWLOG.on) { const t = performance.now(); draw(); DRAWLOG.ms.push(performance.now() - t); } else draw(); }
   requestAnimationFrame(loop);
 }
 
