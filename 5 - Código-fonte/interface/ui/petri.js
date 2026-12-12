@@ -12,6 +12,8 @@ const PETRI = {
   base: null, overrides: {}, factors: [], replicas: 1, neural: 'baseline', fitos: 1, celulas: 1,
   sel: null, Q: null, demo: { versao: -1, placas: [] }, speed: 2, modal: null, draft: null, pickQ: '',
   specs: [], mountedSpecs: null, saved: null, layout: null,
+  // V13.4.1: zoom e deslocamento da vista das placas (z = 1: grade inteira).
+  cam: { z: 1, x: 0, y: 0 },
   // V13.4.0
   bat: null, snap: null, fixas: null, lista: null,
   bm: { filt: 'todas', q: '', sel: null, del: false, loadAsk: false }, varNome: '', endNote: '', log: null,
@@ -267,6 +269,7 @@ Object.assign(ACT, {
     if (!petriCarregada()) { await petriCarregar(true); return; }
     invoke('petri_comando', { cmd: { type: 'rodar', valor: true } });
   },
+  petriFit() { petriFit(); },
   petriSpeed(v) { PETRI.speed = +v; invoke('petri_comando', { cmd: { type: 'velocidade', valor: PETRI.speed } }); renderTop(); },
   petriRecomecar() { petriCarregar(false); },
   petriSave() { petriSalvar(false); },
@@ -671,16 +674,54 @@ function petriLayout(cw, ch, n) {
   const totW = c * d, totH = d * (1 + 0.866 * (rowsN - 1)), ox = (cw - totW) / 2, oy = (ch - totH) / 2;
   const R = d * 0.46, out = []; let k = 0;
   lay.rows.forEach((cnt, r) => { for (let j = 0; j < cnt; j++) { out.push({ i: k++, x: ox + (c - cnt) / 2 * d + j * d + d / 2, y: oy + r * 0.866 * d + d / 2, R }); } });
+  // V13.4.1: aplica o zoom e o deslocamento da vista.
+  const C = PETRI.cam, cx = cw / 2, cy = ch / 2;
+  for (const p of out) { p.x = (p.x - cx) * C.z + cx + C.x; p.y = (p.y - cy) * C.z + cy + C.y; p.R *= C.z; }
   return { plates: out, rows: lay.rows };
+}
+/* V13.4.1: zoom no ponto do cursor, arrastar e duplo clique para enquadrar uma placa. */
+const PETRI_ZOOM_MAX = 60;
+function petriCanvasSize() { const d = window.devicePixelRatio || 1; return [cv.width / d, cv.height / d]; }
+function petriZoomAt(mx, my, fator) {
+  const C = PETRI.cam, [cw, ch] = petriCanvasSize();
+  const z = clamp(C.z * fator, 1, PETRI_ZOOM_MAX), f = z / C.z;
+  // O ponto embaixo do cursor fica parado.
+  C.x = (mx - cw / 2) - ((mx - cw / 2) - C.x) * f;
+  C.y = (my - ch / 2) - ((my - ch / 2) - C.y) * f;
+  C.z = z;
+  if (z === 1) { C.x = 0; C.y = 0; }
+  petriCamCtl(); renderStage();
+}
+function petriPan(dx, dy) { if (PETRI.cam.z <= 1) return; PETRI.cam.x += dx; PETRI.cam.y += dy; renderStage(); }
+function petriFit() { PETRI.cam = { z: 1, x: 0, y: 0 }; petriCamCtl(); renderStage(); }
+function petriFocus(mx, my) {
+  const L = PETRI.layout; if (!L) return;
+  const hit = L.plates.find(p => (mx - p.x) ** 2 + (my - p.y) ** 2 <= p.R * p.R); if (!hit) return;
+  const [cw, ch] = petriCanvasSize(), C = PETRI.cam;
+  // Volta ao tamanho de grade para saber o raio e o centro sem zoom.
+  const R0 = hit.R / C.z, x0 = (hit.x - cw / 2 - C.x) / C.z, y0 = (hit.y - ch / 2 - C.y) / C.z;
+  const z = clamp(Math.min(cw, ch) * 0.47 / R0, 1, PETRI_ZOOM_MAX);
+  PETRI.cam = { z, x: -x0 * z, y: -y0 * z };
+  petriCamCtl(); renderStage();
+}
+function petriCamCtl() {
+  const el = $('#camCtl'); if (!el || S.mode !== 'petri') return;
+  el.innerHTML = `<button class="btn sm" data-act="petriFit" title="Ver a grade inteira">${ic('fit')}Encaixar</button><span class="pill mono" style="height:26px;background:var(--ov)" title="Roda do mouse: zoom · arrastar: mover · duplo clique numa placa: enquadrar">${Math.round(PETRI.cam.z * 100)}%</span>`;
 }
 const PETRI_RIM = 'rgba(255,255,255,.16)';
 function petriDraw(ctx, cw, ch) {
   const Q = PETRI.Q, mounted = petriMounted();
   const specs = mounted ? (PETRI.mountedSpecs || []) : petriBuildSpecs();
   const n = mounted ? Q.placas.length : specs.length;
+  // Outra quantidade de placas: a vista volta para a grade inteira.
+  if (PETRI.camN !== n) { PETRI.camN = n; PETRI.cam = { z: 1, x: 0, y: 0 }; }
   const L = petriLayout(cw, ch, n); PETRI.layout = L;
+  let foco = null, focoD = Infinity;
   const side = Q?.lado || 300, light = document.body.classList.contains('light');
   for (const p of L.plates) {
+    // Fora da tela: não desenha.
+    if (p.x + p.R < 0 || p.x - p.R > cw || p.y + p.R < 0 || p.y - p.R > ch) continue;
+    const dc = (p.x - cw / 2) ** 2 + (p.y - ch / 2) ** 2; if (dc < focoD) { focoD = dc; foco = p; }
     const pl = mounted ? Q.placas[p.i] : null, sp = specs[p.i];
     const sun = pl ? pl.sol : (sp?.env?.sun_intensity ?? 1);
     ctx.save();
@@ -712,6 +753,15 @@ function petriDraw(ctx, cw, ch) {
       lines.forEach((t, li) => { const y = p.y + p.R - 8 - (lines.length - 1 - li) * (fs + 3); const w = ctx.measureText(t).width + 8; ctx.fillStyle = light ? 'rgba(255,255,255,.85)' : 'rgba(14,16,18,.75)'; ctx.fillRect(p.x - w / 2, y - fs, w, fs + 4); ctx.fillStyle = light ? '#1b2026' : '#c9ced3'; ctx.fillText(t, p.x, y); });
     }
   }
+  // V13.4.1: com zoom, a etiqueta da placa do centro fica fixa no canto.
+  if (foco && PETRI.cam.z > 1.5) {
+    const pl = mounted ? Q.placas[foco.i] : null, sp = specs[foco.i];
+    const t = [`Placa ${foco.i + 1}`, sp?.rotulo || '', sp?.seed != null && !(sp?.rotulo || '').includes('seed') ? 'seed ' + sp.seed : '', pl ? `${pl.vivas} cél · ${pl.n_fitos} fito` : ''].filter(Boolean).join(' · ');
+    ctx.font = '12px JetBrains Mono, ui-monospace, monospace'; ctx.textAlign = 'left';
+    const w = ctx.measureText(t).width + 14;
+    ctx.fillStyle = light ? 'rgba(255,255,255,.9)' : 'rgba(14,16,18,.82)'; ctx.fillRect(10, ch - 34, w, 22);
+    ctx.fillStyle = light ? '#1b2026' : '#c9ced3'; ctx.fillText(t, 17, ch - 19);
+  }
   ctx.textAlign = 'left';
 }
 function petriClick(mx, my) {
@@ -723,7 +773,7 @@ function petriClick(mx, my) {
 function petriStage(ov) {
   const L = PETRI.layout, Q = PETRI.Q;
   ov.innerHTML = '';
-  $('#layerChips').innerHTML = ''; $('#camCtl').innerHTML = '';
+  $('#layerChips').innerHTML = ''; petriCamCtl();
   const n = petriMounted() ? Q.placas.length : petriCountPreview();
   let aviso = '';
   if (!PETRI.bat) aviso = `<span class="pill wa">abra uma bateria</span>`;
