@@ -1965,8 +1965,8 @@ impl World {
             } else {
                 FOOD_RADIUS
             };
-            particle.position.x = particle.position.x.clamp(body, WORLD_WIDTH - body);
-            particle.position.y = particle.position.y.clamp(body, WORLD_HEIGHT - body);
+            particle.position.x = particle.position.x.clamp(body, map.arena.x - body);
+            particle.position.y = particle.position.y.clamp(body, map.arena.y - body);
             particle.position = map.constrain_to_walls_fast(
                 particle.position,
                 previous_position,
@@ -2032,9 +2032,9 @@ impl World {
             organism.position += environment_velocity + organism.motors.swim_velocity(max_swim);
             let radius = organism.physical_radius();
             organism.position.x =
-                clamp_coordinate_to_world(organism.position.x, radius, WORLD_WIDTH);
+                clamp_coordinate_to_world(organism.position.x, radius, self.map.arena.x);
             organism.position.y =
-                clamp_coordinate_to_world(organism.position.y, radius, WORLD_HEIGHT);
+                clamp_coordinate_to_world(organism.position.y, radius, self.map.arena.y);
             organism.position = self.map.constrain_to_walls_fast(
                 organism.position,
                 previous_position,
@@ -4162,8 +4162,8 @@ impl World {
             let child_radius = physical_radius_for_energy(child_energy);
             let offset = vec2(angle.cos(), angle.sin()) * child_radius * 2.2;
             let position = vec2(
-                clamp_coordinate_to_world(parent_position.x + offset.x, child_radius, WORLD_WIDTH),
-                clamp_coordinate_to_world(parent_position.y + offset.y, child_radius, WORLD_HEIGHT),
+                clamp_coordinate_to_world(parent_position.x + offset.x, child_radius, self.map.arena.x),
+                clamp_coordinate_to_world(parent_position.y + offset.y, child_radius, self.map.arena.y),
             );
             let mut child = self.make_organism(
                 position,
@@ -4214,9 +4214,9 @@ impl World {
         for organism in &mut self.organisms {
             let radius = organism.physical_radius();
             organism.position.x =
-                clamp_coordinate_to_world(organism.position.x, radius, WORLD_WIDTH);
+                clamp_coordinate_to_world(organism.position.x, radius, self.map.arena.x);
             organism.position.y =
-                clamp_coordinate_to_world(organism.position.y, radius, WORLD_HEIGHT);
+                clamp_coordinate_to_world(organism.position.y, radius, self.map.arena.y);
         }
     }
 
@@ -4815,8 +4815,8 @@ impl World {
             let previous = item.position;
             let radius = item.radius().clamp(FOOD_RADIUS, 4.0 * FOOD_RADIUS);
             item.position += step;
-            item.position.x = item.position.x.clamp(radius, WORLD_WIDTH - radius);
-            item.position.y = item.position.y.clamp(radius, WORLD_HEIGHT - radius);
+            item.position.x = item.position.x.clamp(radius, map.arena.x - radius);
+            item.position.y = item.position.y.clamp(radius, map.arena.y - radius);
             item.position = map.constrain_to_walls_fast(item.position, previous, radius, clearance);
         }
         // V9.4.0: a reserva fica no centro da colônia e anda com ela (não
@@ -4840,8 +4840,8 @@ impl World {
             if clearance.lower_bound(item.position) <= radius
                 || item.position.x < radius
                 || item.position.y < radius
-                || item.position.x > WORLD_WIDTH - radius
-                || item.position.y > WORLD_HEIGHT - radius
+                || item.position.x > self.map.arena.x - radius
+                || item.position.y > self.map.arena.y - radius
             {
                 item.position = self.map.resolve_wall_overlap(item.position, radius);
             }
@@ -5043,8 +5043,8 @@ impl World {
                 let correction = reaction * (1.5 / overlaps.max(1) as f32);
                 let previous = organism.position;
                 let mut position = previous + correction;
-                position.x = clamp_coordinate_to_world(position.x, radius, WORLD_WIDTH);
-                position.y = clamp_coordinate_to_world(position.y, radius, WORLD_HEIGHT);
+                position.x = clamp_coordinate_to_world(position.x, radius, self.map.arena.x);
+                position.y = clamp_coordinate_to_world(position.y, radius, self.map.arena.y);
                 organism.position =
                     self.map.constrain_to_walls_fast(position, previous, radius + CELL_WALL_GAP, self.pheromones.wall_clearance());
                 organism.external_force += correction;
@@ -5245,8 +5245,8 @@ impl World {
             }
             let parent_position = birth_origin;
             let mut position = parent_position + direction * distance;
-            position.x = position.x.clamp(FOOD_RADIUS, WORLD_WIDTH - FOOD_RADIUS);
-            position.y = position.y.clamp(FOOD_RADIUS, WORLD_HEIGHT - FOOD_RADIUS);
+            position.x = position.x.clamp(FOOD_RADIUS, map.arena.x - FOOD_RADIUS);
+            position.y = position.y.clamp(FOOD_RADIUS, map.arena.y - FOOD_RADIUS);
             position =
                 map.constrain_to_walls_fast(position, parent_position, FOOD_RADIUS, clearance);
             let cell = phytoplankton_density_cell(position);
@@ -5345,8 +5345,8 @@ impl World {
     /// V11.0.1: insere um fitoplâncton (colônia própria) no ponto clicado.
     /// Recusa parede e borda. Usa o gerador da run, como o nascimento espontâneo.
     pub fn insert_phytoplankton_at(&mut self, position: Vec2) -> bool {
-        let inside_bounds = (FOOD_RADIUS..=WORLD_WIDTH - FOOD_RADIUS).contains(&position.x)
-            && (FOOD_RADIUS..=WORLD_HEIGHT - FOOD_RADIUS).contains(&position.y);
+        let inside_bounds = (FOOD_RADIUS..=self.map.arena.x - FOOD_RADIUS).contains(&position.x)
+            && (FOOD_RADIUS..=self.map.arena.y - FOOD_RADIUS).contains(&position.y);
         if !inside_bounds || self.map.has_wall_within_distance(position, FOOD_RADIUS) {
             return false;
         }
@@ -5362,8 +5362,8 @@ impl World {
 
     pub fn insert_organism_with_genome_at(&mut self, position: Vec2, genome: Genome) -> bool {
         let radius = physical_radius_for_energy(STARTING_ENERGY);
-        let inside_bounds = (radius..=WORLD_WIDTH - radius).contains(&position.x)
-            && (radius..=WORLD_HEIGHT - radius).contains(&position.y);
+        let inside_bounds = (radius..=self.map.arena.x - radius).contains(&position.x)
+            && (radius..=self.map.arena.y - radius).contains(&position.y);
         let overlaps_organism = self.organisms.iter().any(|organism| {
             organism.position.distance(position) < organism.physical_radius() + radius
         });
@@ -5391,8 +5391,8 @@ impl World {
         validated_genomes: &[Genome],
     ) -> bool {
         let radius = physical_radius_for_energy(STARTING_ENERGY);
-        let inside_bounds = (radius..=WORLD_WIDTH - radius).contains(&position.x)
-            && (radius..=WORLD_HEIGHT - radius).contains(&position.y);
+        let inside_bounds = (radius..=self.map.arena.x - radius).contains(&position.x)
+            && (radius..=self.map.arena.y - radius).contains(&position.y);
         let overlaps_organism = self.organisms.iter().any(|organism| {
             organism.position.distance(position) < organism.physical_radius() + radius
         });
@@ -6447,6 +6447,23 @@ mod tests {
         for (left, right) in skipped.food.iter().zip(&full.food) {
             assert_eq!(left.position.to_array(), right.position.to_array());
         }
+    }
+
+    #[test]
+    fn placa_de_petri_mantem_tudo_dentro_da_arena() {
+        let mut map = MapDefinition::empty();
+        map.arena = vec2(300.0, 300.0);
+        let mut world = World::new_with_map(7, 0, map);
+        assert!(world.insert_phytoplankton_at(vec2(150.0, 150.0)));
+        assert!(!world.insert_phytoplankton_at(vec2(500.0, 150.0)));
+        assert!(world.insert_organism_at(vec2(60.0, 60.0), InitialNeuralConfiguration::Classic, &[]));
+        let flow = FlowField::new(7).with_intensity(0.0);
+        for _ in 0..3_000 {
+            world.tick(&flow, 0.05, 0.05, 600, FOOD_ENERGY, DEFAULT_MENTAL_ENERGY_COST, MAX_ENERGY, 1_000.0);
+        }
+        assert!(world.food.len() > 1);
+        assert!(world.food.iter().all(|f| f.position.x <= 300.0 && f.position.y <= 300.0));
+        assert!(world.organisms.iter().all(|o| o.position.x <= 300.0 && o.position.y <= 300.0));
     }
 
     #[test]

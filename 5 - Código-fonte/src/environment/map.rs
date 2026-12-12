@@ -27,6 +27,10 @@ pub struct MapDefinition {
     /// mesma revisão têm a mesma luz, então o mundo só refaz a tabela de luz
     /// quando ela muda de fato. Não vai para o arquivo.
     sun_revision: u64,
+    /// V13.1.0: limite da área viva (canto de cima à esquerda até aqui).
+    /// No Sandbox é o mundo inteiro; na Placa de Petri é a placa. Não vai
+    /// para o arquivo: um mapa lido sempre volta ao mundo inteiro.
+    pub arena: Vec2,
 }
 
 static NEXT_SUN_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -63,6 +67,7 @@ impl MapDefinition {
             walls: vec![0; MAP_GRID_WIDTH * MAP_GRID_HEIGHT],
             sunlight: vec![0; MAP_GRID_WIDTH * MAP_GRID_HEIGHT],
             sun_revision: next_sun_revision(),
+            arena: vec2(WORLD_WIDTH, WORLD_HEIGHT),
         }
     }
 
@@ -426,8 +431,8 @@ impl MapDefinition {
     pub fn random_free_point(&self, mut random: impl FnMut() -> f32, radius: f32) -> Vec2 {
         for _ in 0..480 {
             let position = vec2(
-                radius + random() * (WORLD_WIDTH - 2.0 * radius),
-                radius + random() * (WORLD_HEIGHT - 2.0 * radius),
+                radius + random() * (self.arena.x - 2.0 * radius),
+                radius + random() * (self.arena.y - 2.0 * radius),
             );
             if !self.overlaps_wall(position, radius) {
                 return position;

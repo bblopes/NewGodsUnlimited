@@ -9,6 +9,7 @@ mod engine;
 mod gravador;
 mod padrao;
 mod pressao;
+mod petri;
 
 use engine::{
     AsciiFrame, Engine, EngineInfo, Frame, Genetics, IndividualView, MapData, NeuralCatalog, TelemetryBatch,
@@ -86,6 +87,40 @@ async fn storage(engine: State<'_, Engine>) -> Result<arquivos::Armazenamento, S
     Ok(engine.storage())
 }
 
+/// V13.1.0: monta as placas do experimento (o genoma vem do banco do Sandbox).
+#[tauri::command]
+async fn petri_montar(
+    engine: State<'_, Engine>,
+    petri: State<'_, petri::Petri>,
+    experimento: petri::Experimento,
+) -> Result<(), String> {
+    let genoma = engine
+        .genoma_para_placa(&experimento.neural)
+        .ok_or_else(|| format!("indivíduo não encontrado: {}", experimento.neural))?;
+    petri.montar(experimento, genoma);
+    Ok(())
+}
+
+#[tauri::command]
+async fn petri_comando(petri: State<'_, petri::Petri>, cmd: petri::PetriComando) -> Result<(), String> {
+    petri.comando(cmd);
+    Ok(())
+}
+
+#[tauri::command]
+async fn petri_quadro(petri: State<'_, petri::Petri>) -> Result<petri::PetriQuadro, String> {
+    Ok(petri.quadro())
+}
+
+#[tauri::command]
+async fn petri_demografia(
+    petri: State<'_, petri::Petri>,
+    versao: u64,
+    desde: usize,
+) -> Result<petri::PetriDemografia, String> {
+    Ok(petri.demografia(versao, desde))
+}
+
 #[tauri::command]
 async fn command(engine: State<'_, Engine>, cmd: UiCommand) -> Result<(), String> {
     engine.send(cmd);
@@ -121,6 +156,7 @@ fn main() {
                 .as_ref()
                 .map(|pasta| pasta.join("banco_de_individuos.json"));
             app.manage(Engine::start(caminho, pasta_de_gravacoes(dados_do_app)));
+            app.manage(petri::Petri::iniciar());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -134,6 +170,10 @@ fn main() {
             neural_catalog,
             individual_view,
             storage,
+            petri_montar,
+            petri_comando,
+            petri_quadro,
+            petri_demografia,
             command
         ])
         .run(tauri::generate_context!())

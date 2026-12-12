@@ -6,7 +6,8 @@ conferido contra o código. Agrupado por tema, na ordem de dependência sugerida
 ## V13 — Placa de Petri (12/12/2026)
 
 - ✅ V13.0.0 🖥️: presets em cascata (Simulação › Células, Fito e biomassa, Mundo › locais) na `Biblioteca de presets`, abertura só no global, Biologia em grupos recolhíveis.
-- Próximas: a Placa de Petri (lê e salva presets com origem "Placa de Petri"); campos novos do desenho de presets (constantes fixas expostas, intensidade de fagocitar, taxa de doar, força e decaimento dos sinais, divisão da energia na reprodução); renumerar a antiga V13.0.0 "Motor organizado" (PR #69).
+- ✅ V13.1.0 ✨: Placa de Petri: placas de 300 × 300 (limite `arena` no mapa), modos Manual, Todas iguais e Combinação de fatores, Demografia média ou por placa.
+- Próximas: salvar experimento e placa como preset (origem "Placa de Petri") e exportar resultados; campos de química e feromônio na escala da placa; marca de fator travado no resumo dos grupos recolhidos; campos novos do desenho de presets (constantes fixas expostas, intensidade de fagocitar, taxa de doar, força e decaimento dos sinais, divisão da energia na reprodução); renumerar a antiga V13.0.0 "Motor organizado" (PR #69).
 
 ## V12 — Arena ASCII (06/12/2026)
 

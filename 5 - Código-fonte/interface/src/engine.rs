@@ -1781,6 +1781,11 @@ impl Engine {
         })
     }
 
+    /// V13.1.0: genoma de um indivíduo (embutido ou do banco) para a Placa.
+    pub fn genoma_para_placa(&self, key: &str) -> Option<Genome> {
+        founder_genome(key, &self.shared)
+    }
+
     pub fn info() -> EngineInfo {
         EngineInfo {
             world_width: WORLD_WIDTH,
@@ -1883,6 +1888,28 @@ fn make_world(
     world.set_anti_cramming(env.anti_cramming());
     world.reproduction_minimum = env.min_repro;
     world
+}
+
+/// V13.1.0: aplica todas as regras de `EnvSettings` a um mundo da Placa de
+/// Petri (as mesmas chamadas de `make_world`). Corrente e pressão ficam de
+/// fora: a placa não tem corrente, e as Estações são aplicadas a cada lote.
+pub(crate) fn aplicar_regras_na_placa(world: &mut World, env: &EnvSettings) {
+    world.set_phytoplankton_reproduction_rate(env.phyto_gen);
+    world.set_phytoplankton_genetics(env.phyto_limit, env.phyto_flip);
+    world.mutators_enabled = env.mutators_on;
+    world.set_phytoplankton_metabolism(env.phyto_metab);
+    world.set_membrane_settings(env.membrane_knee, env.membrane_decay, env.membrane_regen, env.membrane_tension);
+    world.set_burn_settings(env.burn_intensity, env.burn_cost, env.membrane_adhesion);
+    world.set_movement_weight(env.movement_weight());
+    world.set_decision_costs(env.decision_costs());
+    world.set_biomass_settings(env.biomass());
+    world.set_membrane_rules(env.membrane_min_colony, env.membrane_block, env.membrane_max);
+    world.sun = env.sun();
+    if env.pressure_wave_on {
+        world.sun.intensity = env.wave_intensity(world.tick);
+    }
+    world.set_anti_cramming(env.anti_cramming());
+    world.reproduction_minimum = env.min_repro;
 }
 
 fn target_publish_hz(speed: usize) -> f32 {
