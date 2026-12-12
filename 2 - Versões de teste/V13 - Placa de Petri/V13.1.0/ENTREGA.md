@@ -21,7 +21,16 @@
 - **O que muda para você:** o Sandbox não muda. A placa usa um limite de área novo no motor; com o valor padrão (o mapa inteiro), o resultado do Sandbox é o mesmo de antes.
 
 ## Medição
-O motor ganhou um limite de área (`arena`) que substitui o tamanho fixo do mundo nas bordas. No Sandbox ele vale o mapa inteiro, que dá os mesmos números de antes, então o estado (hash) deve ficar igual. O CI confere isso com os testes de sempre e com a comparação main × branch. Testes novos: `placa_de_petri_mantem_tudo_dentro_da_arena` (nada sai dos 300 × 300 em 3.000 ticks) e `placas_com_a_mesma_seed_e_as_mesmas_regras_dao_o_mesmo_resultado`.
+O motor ganhou um limite de área (`arena`) que substitui o tamanho fixo do mundo nas bordas. No Sandbox ele vale o mapa inteiro. Medição do CI, main × branch na mesma máquina:
+
+| Caso | main (ticks/s) | branch (ticks/s) | Ganho | Estado igual | Comportamento igual |
+|---|---|---|---|---|---|
+| realista-100 | 3340 | 3350 | 0,95× (0,83–1,14) | sim | sim |
+| estresse-300 | 785 | 777 | 0,99× (0,96–1,22) | sim | sim |
+| sessao-100 | 185 | 192 | 1× (0,99–1,63) | sim | sim |
+| sessao-200 | 181 | 201 | 1× (1–1,11) | sim | sim |
+
+Testes novos: `placa_de_petri_mantem_tudo_dentro_da_arena` (nada sai dos 300 × 300 em 3.000 ticks) e `placas_com_a_mesma_seed_e_as_mesmas_regras_dao_o_mesmo_resultado`; todos os testes passam.
 
 A tela foi testada no Chrome com um motor simulado: início de sessão, fator Membrana 20–200 em 4 passos × Sol em 5 passos (20 placas, favo 4-5-4-5-2), trava em Mundo › Sol, Demografia por placa, modo Manual com 7 placas (2-3-2) aplicando sol só na placa 4, e a volta ao Sandbox, sem erro de JavaScript.
 
