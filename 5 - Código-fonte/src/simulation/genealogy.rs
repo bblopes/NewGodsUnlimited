@@ -42,6 +42,22 @@ pub fn wiring_of(connections: &[DecodedConnection]) -> Vec<Wire> {
         .collect()
 }
 
+/// V13.2.0: amarração da topologia de 59 slots → atual (internos e
+/// motores andam +3 para abrir Lz, Lzx e Lzy). A ordem canônica se mantém,
+/// porque o deslocamento é monótono.
+fn wiring_with_light_slots(wiring: &[Wire]) -> Vec<Wire> {
+    wiring
+        .iter()
+        .map(|&(source, destination, sign)| {
+            (
+                Genome::light_slot_remap(source as usize) as u8,
+                Genome::light_slot_remap(destination as usize) as u8,
+                sign,
+            )
+        })
+        .collect()
+}
+
 /// Quantas ligações uma amarração tem e a outra não (diferença simétrica).
 pub fn wiring_distance(left: &[Wire], right: &[Wire]) -> usize {
     let (mut i, mut j, mut distance) = (0, 0, 0);
@@ -129,6 +145,14 @@ impl Default for Genealogy {
 }
 
 impl Genealogy {
+    /// V13.2.0: migra uma genealogia gravada com a topologia de 59 slots.
+    pub fn open_light_slots(&mut self) {
+        for node in self.nodes.values_mut() {
+            node.founder_genome = node.founder_genome.with_light_slots();
+            node.wiring = wiring_with_light_slots(&node.wiring);
+        }
+    }
+
     pub fn set_sensitivity(&mut self, value: u32) {
         self.sensitivity = value.clamp(1, 3);
     }
