@@ -2405,7 +2405,8 @@ impl WorkerState {
                     .map(|log| log.1.clone())
                     .unwrap_or_default();
                 let cabecalho = CabecalhoDaRun {
-                    formato: 9,
+                    // 10: V13.2.0, genoma com a claridade do sol (62 slots).
+                    formato: 10,
                     nome: name.clone(),
                     env: self.env.clone(),
                     init: self.init.clone(),
@@ -3610,7 +3611,7 @@ fn heritage_of(organism: &new_gods_unlimited::simulation::world::Organism) -> Op
 
 const SLOT_LABELS: [&str; SLOT_COUNT] = [
     "V<", "V>", "V^", "Vv", "Cx", "Cy", "En", "+1", "Ct", "PG", "PGx", "PGy", "P1", "P1x", "P1y",
-    "P2", "P2x", "P2y", "P3", "P3x", "P3y", "Fx", "Fy", "PF", "PFx", "PFy", "Id", "Mb", "I0", "I1", "I2", "I3",
+    "P2", "P2x", "P2y", "P3", "P3x", "P3y", "Fx", "Fy", "PF", "PFx", "PFy", "Id", "Mb", "Lz", "Lzx", "Lzy", "I0", "I1", "I2", "I3",
     "I4", "I5", "I6", "I7", "I8", "I9", "I10", "I11", "I12", "I13", "I14", "I15", "T1", "T2", "T3",
     "←", "→", "↑", "↓", "Rep", "Fag", "EG", "E1", "E2", "E3", "Doar", "Qm",
 ];

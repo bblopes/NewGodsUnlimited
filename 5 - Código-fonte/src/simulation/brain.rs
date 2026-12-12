@@ -2,24 +2,30 @@ use macroquad::prelude::*;
 
 use crate::config::MAX_SWIM_SPEED;
 
-/// 28 sensores + 19 internos + 12 motores. Além de PG, P1–P3, PF informa
+/// 31 sensores + 19 internos + 12 motores. Além de PG, P1–P3, PF informa
 /// intensidade e gradiente químico do fitoplâncton; desde a V5.0.0 o slot 26
 /// é o sensor de idade relativa (`Id`). V6.0.4: o slot 27 é o contato com
-/// membrana (`Mb`) e o último motor é Queimar (`Qm`).
-pub const SLOT_COUNT: usize = 59;
-pub const EXTERNAL_SLOT_COUNT: usize = 28;
+/// membrana (`Mb`) e o último motor é Queimar (`Qm`). V13.2.0: os slots
+/// 28–30 são a claridade do sol (`Lz`, `Lzx`, `Lzy`).
+pub const SLOT_COUNT: usize = 62;
+pub const EXTERNAL_SLOT_COUNT: usize = 31;
 /// Idade relativa: idade / idade máxima da própria célula, de 0 a 1.
 pub const AGE_SENSOR_SLOT: usize = 26;
 /// V6.0.4: fração do perímetro da célula encostada em membrana (1 = engolida).
 pub const MEMBRANE_SENSOR_SLOT: usize = 27;
-pub const INTERNAL_START: usize = 28;
+/// V13.2.0: luz efetiva do sol no ponto da célula, de 0 a 1 (`Lz`).
+pub const LIGHT_SENSOR_SLOT: usize = 28;
+/// V13.2.0: para onde a luz aumenta, em X (`Lzx`) e em Y (`Lzy`), de −1 a 1.
+pub const LIGHT_X_SENSOR_SLOT: usize = 29;
+pub const LIGHT_Y_SENSOR_SLOT: usize = 30;
+pub const INTERNAL_START: usize = 31;
 pub const INTERNAL_COUNT: usize = 19;
 pub const TIMER_INTERNAL_START: usize = 16;
-pub const MOTOR_START: usize = 47;
+pub const MOTOR_START: usize = 50;
 pub const MOTOR_SLOT_COUNT: usize = 12;
 /// V6.0.4: motor Queimar (o "ácido" que queima membrana).
 pub const BURN_MOTOR_SLOT: usize = MOTOR_START + 11;
-/// Só os 19 internos e os 11 motores são neurônios opcionais. Os 27 slots
+/// Só os 19 internos e os 12 motores são neurônios opcionais. Os 31 slots
 /// externos são sensores físicos fixos e continuam disponíveis a toda célula.
 pub const NEURAL_NODE_COUNT: usize = INTERNAL_COUNT + MOTOR_SLOT_COUNT;
 
@@ -75,7 +81,7 @@ impl Default for NeuronParams {
     }
 }
 
-/// Entradas dos slots 0–26 do cérebro.
+/// Entradas dos slots 0–30 do cérebro.
 #[derive(Clone, Copy)]
 pub struct SensorInput {
     /// Visão genérica por cone: sinal positivo significa que há uma entidade
@@ -120,6 +126,12 @@ pub struct SensorInput {
     pub age: f32,
     /// V6.0.4: fração do perímetro encostada em membrana de colônia.
     pub membrane_contact: f32,
+    /// V13.2.0: claridade do sol no ponto da célula (luz efetiva, 0 a 1) e
+    /// a direção em que ela aumenta (X positivo = direita, Y positivo =
+    /// acima, como nos gradientes químicos).
+    pub light_intensity: f32,
+    pub light_gradient_x: f32,
+    pub light_gradient_y: f32,
 }
 
 impl Default for SensorInput {
@@ -153,6 +165,9 @@ impl Default for SensorInput {
             force_y: 0.0,
             age: 0.0,
             membrane_contact: 0.0,
+            light_intensity: 0.0,
+            light_gradient_x: 0.0,
+            light_gradient_y: 0.0,
         }
     }
 }
@@ -188,11 +203,14 @@ impl SensorInput {
             self.food_pheromone_gradient_y,
             self.age,
             self.membrane_contact,
+            self.light_intensity,
+            self.light_gradient_x,
+            self.light_gradient_y,
         ]
     }
 }
 
-/// Saídas dos slots 46–56. Cada uma é limitada ao intervalo [0, 1].
+/// Saídas dos slots 50–61. Cada uma é limitada ao intervalo [0, 1].
 #[derive(Clone, Copy, Default)]
 pub struct MotorOutput {
     pub left: f32,
