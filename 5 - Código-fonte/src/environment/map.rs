@@ -1,5 +1,7 @@
 //! Geometria estática da câmara: máscara de luz solar, paredes e comportas.
 
+#[allow(unused_imports)]
+use crate::simulation::mat::Det;
 use std::io::{self, Read, Write};
 
 use macroquad::prelude::*;
@@ -565,7 +567,7 @@ pub fn ellipse_level(position: Vec2) -> f32 {
 
 pub fn ellipse_angle(position: Vec2) -> f32 {
     let offset = position - OASIS_CENTER;
-    (offset.y / OASIS_RADII.y).atan2(offset.x / OASIS_RADII.x)
+    (offset.y / OASIS_RADII.y).datan2(offset.x / OASIS_RADII.x)
 }
 
 pub fn is_solid_wall_at_angle(angle: f32) -> bool {
@@ -613,8 +615,8 @@ fn constrain_to_walls(position: Vec2, previous: Vec2, radius: f32) -> Vec2 {
 fn point_on_ellipse(angle: f32, scale: f32) -> Vec2 {
     OASIS_CENTER
         + vec2(
-            angle.cos() * OASIS_RADII.x * scale,
-            angle.sin() * OASIS_RADII.y * scale,
+            angle.dcos() * OASIS_RADII.x * scale,
+            angle.dsin() * OASIS_RADII.y * scale,
         )
 }
 
@@ -679,7 +681,7 @@ mod tests {
             }
             // Toda linha mais curta que o limite é livre.
             for angle in 0..8 {
-                let direction = Vec2::from_angle(angle as f32 * 0.785_4);
+                let direction = crate::simulation::mat::de_angulo(angle as f32 * 0.785_4);
                 let length = bound.min(700.0) * 0.999;
                 if length > pixel {
                     assert!(map.has_clear_line(position, position + direction * length));

@@ -1,3 +1,5 @@
+#[allow(unused_imports)]
+use crate::simulation::mat::Det;
 use std::sync::OnceLock;
 
 use macroquad::prelude::*;
@@ -125,7 +127,7 @@ const NEUTRAL_NEURON_BYTES: [u32; 3] = [128, 128, 0];
 pub fn neuron_params_from_bytes(bias: u32, slope: u32, threshold: u32) -> NeuronParams {
     NeuronParams {
         bias: (bias as f32 - 128.0) / 32.0,
-        slope: 2f32.powf((slope as f32 - 128.0) / 64.0),
+        slope: 2f32.dpowf((slope as f32 - 128.0) / 64.0),
         threshold: threshold as f32 / 255.0 * 0.95,
     }
 }
@@ -158,7 +160,7 @@ pub fn mutator_factor(level: u8) -> f32 {
     if level == 0 {
         0.0
     } else {
-        2f32.powf((level as f32 - 8.0) * 3.0 / 7.0)
+        2f32.dpowf((level as f32 - 8.0) * 3.0 / 7.0)
     }
 }
 
@@ -877,7 +879,7 @@ impl Genome {
         let allele = self.read_bits(FOOD_SENSOR_ALLELE_OFFSET, FOOD_SENSOR_ALLELE_BITS) as f32;
         let exponent =
             (allele - DEFAULT_FOOD_SENSOR_ALLELE as f32) / DEFAULT_FOOD_SENSOR_ALLELE as f32;
-        (DEFAULT_FOOD_SENSOR_RANGE * 2.0_f32.powf(exponent))
+        (DEFAULT_FOOD_SENSOR_RANGE * 2.0_f32.dpowf(exponent))
             .clamp(MIN_FOOD_SENSOR_RANGE, MAX_FOOD_SENSOR_RANGE)
     }
 
@@ -1048,12 +1050,12 @@ impl Genome {
         let projection_light = self.color_projection(0xC13F_A9A9_02A6_328F);
 
         let hue = projection_y
-            .atan2(projection_x)
+            .datan2(projection_x)
             .to_degrees()
             .rem_euclid(360.0);
         let chroma = (projection_x * projection_x + projection_y * projection_y).sqrt();
-        let saturation = 0.43 + 0.34 * (15.0 * chroma).tanh();
-        let lightness = 0.60 + 0.12 * (13.0 * projection_light).tanh();
+        let saturation = 0.43 + 0.34 * (15.0 * chroma).dtanh();
+        let lightness = 0.60 + 0.12 * (13.0 * projection_light).dtanh();
         hsl_to_rgb(hue, saturation, lightness)
     }
 
@@ -1501,7 +1503,7 @@ mod tests {
     fn a2_neutral_neuron_is_the_old_neuron() {
         let neutral = NeuronParams::NEUTRAL;
         for x in [-3.0f32, -0.4, 0.0, 0.3, 1.7] {
-            let old = 2.0 / (1.0 + (-x).exp()) - 1.0;
+            let old = 2.0 / (1.0 + (-x).dexp()) - 1.0;
             assert!((neutral.internal(x) - old).abs() < 1e-6);
             assert!((neutral.motor(x) - old.max(0.0)).abs() < 1e-6);
         }

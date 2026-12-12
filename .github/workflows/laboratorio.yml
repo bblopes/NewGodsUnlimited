@@ -1,7 +1,7 @@
 # V13.3.1: confere o laboratório sem tela (`ngu-placa`).
 #
 # Roda a bateria de exemplo no Linux e no Windows e compara o hash de cada
-# placa (só avisa; quem falha é a repetição na mesma máquina). Se der igual, uma bateria rodada sem tela numa máquina Linux (nuvem,
+# placa. Desde a V13.3.2 (funções matemáticas próprias) tem que dar igual: uma bateria rodada sem tela numa máquina Linux (nuvem,
 # GitHub Actions) se repete igual no .exe do Windows.
 name: Laboratório sem tela
 
@@ -68,5 +68,6 @@ jobs:
           if diff hashes-Linux/so-hashes-Linux.txt hashes-Windows/so-hashes-Windows.txt; then
             echo "IGUAL: a mesma bateria dá o mesmo resultado no Linux e no Windows."
           else
-            echo "::warning::DIFERENTE: o resultado muda entre Linux e Windows (seno, exponencial e potência vêm da biblioteca do sistema). Ver V13.3.2."
+            echo "DIFERENTE: o resultado muda entre Linux e Windows."
+            exit 1
           fi

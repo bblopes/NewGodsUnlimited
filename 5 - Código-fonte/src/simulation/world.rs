@@ -1,3 +1,5 @@
+#[allow(unused_imports)]
+use crate::simulation::mat::Det;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     hash::{BuildHasherDefault, Hasher},
@@ -1214,8 +1216,8 @@ impl Organism {
     /// por zero antes de a remoção por idade ocorrer no mesmo tick.
     pub fn energy_efficiency(&self) -> f32 {
         let progress = self.age_ticks as f32 / self.maximum_age_ticks().max(1) as f32;
-        let denominator = SENESCENCE_CURVATURE.exp() - 1.0;
-        (1.0 - ((SENESCENCE_CURVATURE * progress.clamp(0.0, 1.0)).exp() - 1.0) / denominator)
+        let denominator = SENESCENCE_CURVATURE.dexp() - 1.0;
+        (1.0 - ((SENESCENCE_CURVATURE * progress.clamp(0.0, 1.0)).dexp() - 1.0) / denominator)
             .clamp(0.0, 1.0)
     }
 
@@ -1225,7 +1227,7 @@ impl Organism {
 
     fn physical_area_scale(&self) -> f32 {
         let radius_ratio = self.physical_radius() / CELL_RADIUS;
-        radius_ratio.powf(BODY_COST_RADIUS_EXPONENT)
+        radius_ratio.dpowf(BODY_COST_RADIUS_EXPONENT)
     }
 
     /// O corpo maior capta alimento com eficiência volumétrica, como na
@@ -2034,8 +2036,10 @@ impl World {
             } else {
                 FOOD_RADIUS
             };
-            particle.position.x = particle.position.x.clamp(body, map.arena.x - body);
-            particle.position.y = particle.position.y.clamp(body, map.arena.y - body);
+            // V13.3.2: numa placa de 300 × 300 a membrana pode ficar maior
+            // que meia placa; o clamp simples entrava em pânico (min > max).
+            particle.position.x = clamp_coordinate_to_world(particle.position.x, body, map.arena.x);
+            particle.position.y = clamp_coordinate_to_world(particle.position.y, body, map.arena.y);
             particle.position = map.constrain_to_walls_fast(
                 particle.position,
                 previous_position,
@@ -2489,7 +2493,7 @@ impl World {
                     .min(self.food.len() - 1);
                 let angle = self.next_random_unit() * std::f32::consts::TAU;
                 let distance = CELL_RADIUS + 10.0 + self.next_random_unit() * 40.0;
-                let position = self.food[index].position + Vec2::from_angle(angle) * distance;
+                let position = self.food[index].position + crate::simulation::mat::de_angulo(angle) * distance;
                 if self.insert_organism_with_genome_at(position, genome.clone()) {
                     placed = true;
                     break;
@@ -4295,7 +4299,7 @@ impl World {
             let longevity_gene = LongevityGene::from_allele(genome.longevity_allele());
             let angle = self.next_random_unit() * std::f32::consts::TAU;
             let child_radius = physical_radius_for_energy(child_energy);
-            let offset = vec2(angle.cos(), angle.sin()) * child_radius * 2.2;
+            let offset = vec2(angle.dcos(), angle.dsin()) * child_radius * 2.2;
             let position = vec2(
                 clamp_coordinate_to_world(parent_position.x + offset.x, child_radius, self.map.arena.x),
                 clamp_coordinate_to_world(parent_position.y + offset.y, child_radius, self.map.arena.y),
@@ -4820,7 +4824,7 @@ impl World {
                 }
                 let border = nodes.max(1) as f32 * PHYTOPLANKTON_SPACING;
                 let linear = MEMBRANE_SCALE * reserve / border;
-                (knee * (1.0 + linear / knee).ln()).min(ceiling)
+                (knee * (1.0 + linear / knee).dln()).min(ceiling)
             })
             .collect();
         scratch.slot_thickness = thickness;
@@ -4950,8 +4954,8 @@ impl World {
             let previous = item.position;
             let radius = item.radius().clamp(FOOD_RADIUS, 4.0 * FOOD_RADIUS);
             item.position += step;
-            item.position.x = item.position.x.clamp(radius, map.arena.x - radius);
-            item.position.y = item.position.y.clamp(radius, map.arena.y - radius);
+            item.position.x = clamp_coordinate_to_world(item.position.x, radius, map.arena.x);
+            item.position.y = clamp_coordinate_to_world(item.position.y, radius, map.arena.y);
             item.position = map.constrain_to_walls_fast(item.position, previous, radius, clearance);
         }
         // V9.4.0: a reserva fica no centro da colônia e anda com ela (não
@@ -5149,7 +5153,7 @@ impl World {
                     return;
                 }
                 let direction = delta / distance;
-                let sector = (((direction.y.atan2(direction.x) / std::f32::consts::TAU) + 1.0).fract() * 24.0) as u32 % 24;
+                let sector = (((direction.y.datan2(direction.x) / std::f32::consts::TAU) + 1.0).fract() * 24.0) as u32 % 24;
                 let soft = 1.1 - particle.rigidity();
                 if distance < barrier {
                     bins |= 1 << sector;
@@ -5341,7 +5345,7 @@ impl World {
             // da borda. A colônia continua crescendo de onde enche.
             let mut anchor = index;
             let mut birth_origin = parent_position;
-            let mut direction = vec2(angle.cos(), angle.sin());
+            let mut direction = vec2(angle.dcos(), angle.dsin());
             if !self.food[index].node && self.food[index].link_count as usize >= PHYTOPLANKTON_MAX_LINKS {
                 let slot = self.food[index].slot as usize;
                 if let Some(&(sum, count)) = self.phyto_scratch.sums.get(slot) {
@@ -5370,7 +5374,7 @@ impl World {
                             let outward = (birth_origin - center).normalize_or_zero();
                             // Leque de ±60° para fora, sorteado pelo mesmo ângulo.
                             let turn = (angle / std::f32::consts::TAU - 0.5) * std::f32::consts::FRAC_PI_3 * 2.0;
-                            let (sin, cos) = turn.sin_cos();
+                            let (sin, cos) = turn.dsin_cos();
                             direction = vec2(outward.x * cos - outward.y * sin, outward.x * sin + outward.y * cos);
                         } else {
                             anchor = index;
@@ -5945,10 +5949,10 @@ impl MovementWeight {
         1.0 + energy.max(0.0) / self.reference_energy.max(1.0)
     }
     pub fn speed_factor(&self, energy: f32) -> f32 {
-        self.weight(energy).powf(-self.speed_exponent)
+        self.weight(energy).dpowf(-self.speed_exponent)
     }
     pub fn cost_factor(&self, energy: f32) -> f32 {
-        self.weight(energy).powf(self.cost_exponent)
+        self.weight(energy).dpowf(self.cost_exponent)
     }
 }
 
@@ -5970,7 +5974,7 @@ fn soften_food_sensor_range(raw_range: f32) -> f32 {
     } else {
         FOOD_SENSOR_RANGE_KNEE
             + FOOD_SENSOR_RANGE_SOFTNESS
-                * (1.0 - (-(raw_range - FOOD_SENSOR_RANGE_KNEE) / FOOD_SENSOR_RANGE_SOFTNESS).exp())
+                * (1.0 - (-(raw_range - FOOD_SENSOR_RANGE_KNEE) / FOOD_SENSOR_RANGE_SOFTNESS).dexp())
     }
 }
 
@@ -5985,7 +5989,7 @@ fn clamp_coordinate_to_world(position: f32, radius: f32, dimension: f32) -> f32 
 fn spread_direction(id: u64) -> Vec2 {
     let mixed = id.wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(19);
     let angle = (mixed as f64 / u64::MAX as f64 * std::f64::consts::TAU) as f32;
-    vec2(angle.cos(), angle.sin())
+    vec2(angle.dcos(), angle.dsin())
 }
 
 fn sensor_grid_cell(position: Vec2) -> (i32, i32) {
@@ -6220,8 +6224,8 @@ fn light_sensors(sun: &SunSettings, map: &MapDefinition, position: Vec2) -> [f32
     let step = LIGHT_GRADIENT_STEP;
     [
         light(Vec2::ZERO),
-        ((light(vec2(step, 0.0)) - light(vec2(-step, 0.0))) * LIGHT_GRADIENT_GAIN).tanh(),
-        ((light(vec2(0.0, -step)) - light(vec2(0.0, step))) * LIGHT_GRADIENT_GAIN).tanh(),
+        ((light(vec2(step, 0.0)) - light(vec2(-step, 0.0))) * LIGHT_GRADIENT_GAIN).dtanh(),
+        ((light(vec2(0.0, -step)) - light(vec2(0.0, step))) * LIGHT_GRADIENT_GAIN).dtanh(),
     ]
 }
 
@@ -6305,7 +6309,7 @@ mod tests {
     fn movement_weight_slows_and_charges_heavy_cells() {
         let w = MovementWeight { reference_energy: 1_000.0, speed_exponent: 0.5, cost_exponent: 1.0 };
         assert!((w.weight(5_000.0) - 6.0).abs() < 1e-5);
-        assert!((w.speed_factor(5_000.0) - 6.0_f32.powf(-0.5)).abs() < 1e-5);
+        assert!((w.speed_factor(5_000.0) - 6.0_f32.dpowf(-0.5)).abs() < 1e-5);
         assert!((w.cost_factor(20_000.0) - 21.0).abs() < 1e-4);
         assert!((w.speed_factor(0.0) - 1.0).abs() < 1e-6);
         let mut world = World::new(7, 1);

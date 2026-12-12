@@ -20,6 +20,7 @@ use crate::environment::flow::FlowField;
 use crate::environment::map::MapDefinition;
 use crate::laboratorio::regras::{aplicar_regras_na_placa, EnvSettings};
 use crate::simulation::genome::Genome;
+use crate::simulation::mat::Det;
 use crate::simulation::world::{BehaviorStats, World, BEHAVIOR_MOTOR_COUNT};
 
 /// Lado da placa, em unidades do mundo.
@@ -30,6 +31,8 @@ pub const AMOSTRA_A_CADA: u64 = 250;
 pub const MAX_AMOSTRAS: usize = 40_000;
 /// Linhagens (nós da árvore) guardadas por amostra, as com mais vivas.
 pub const LINHAGENS_POR_AMOSTRA: usize = 8;
+/// Células fundadoras no máximo por placa.
+pub const MAX_FUNDADORAS: usize = 500;
 
 /// O que define uma placa.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -123,10 +126,12 @@ pub fn corrente_da_placa() -> FlowField {
 
 impl Placa {
     pub fn nova(spec: PlacaSpec, genoma: &Genome, fitos: usize) -> Self {
-        Self::nova_com_intervalo(spec, genoma, fitos, AMOSTRA_A_CADA)
+        Self::nova_com_intervalo(spec, genoma, fitos, 1, AMOSTRA_A_CADA)
     }
 
-    pub fn nova_com_intervalo(spec: PlacaSpec, genoma: &Genome, fitos: usize, amostra_a_cada: u64) -> Self {
+    /// `celulas`: quantas células fundadoras (V13.3.2). A primeira nasce no
+    /// mesmo lugar de sempre; as outras, num anel em volta do centro.
+    pub fn nova_com_intervalo(spec: PlacaSpec, genoma: &Genome, fitos: usize, celulas: usize, amostra_a_cada: u64) -> Self {
         let env = spec.env.sanitized();
         let mut map = MapDefinition::empty();
         // Luz em toda a placa: quem regula é a intensidade do sol nas regras.
@@ -142,11 +147,23 @@ impl Placa {
             } else {
                 let a = i as f32 * 2.399_963; // ângulo áureo
                 let r = 9.0 * (i as f32).sqrt();
-                vec2(centro + r * a.cos(), centro + r * a.sin())
+                vec2(centro + r * a.dcos(), centro + r * a.dsin())
             };
             world.insert_phytoplankton_at(p);
         }
         world.insert_organism_with_genome_at(vec2(LADO_DA_PLACA * 0.15, centro), genoma.clone());
+        // As demais em girassol (espiral áurea) pela placa: cada ponto é uma
+        // tentativa; o mundo recusa o que encosta em outra célula.
+        let alvo = celulas.clamp(1, MAX_FUNDADORAS);
+        let tentativas = alvo * 6;
+        for k in 0..tentativas {
+            if world.organisms.len() >= alvo {
+                break;
+            }
+            let a = k as f32 * 2.399_963;
+            let r = LADO_DA_PLACA * 0.44 * ((k as f32 + 0.5) / tentativas as f32).sqrt();
+            world.insert_organism_with_genome_at(vec2(centro + r * a.dcos(), centro + r * a.dsin()), genoma.clone());
+        }
         let mut placa = Self {
             world,
             env,
@@ -294,8 +311,8 @@ mod tests {
     fn medir_nao_muda_o_mundo() {
         let genoma = Genome::baseline();
         let flow = corrente_da_placa();
-        let mut a = Placa::nova_com_intervalo(spec("7"), &genoma, 3, 1);
-        let mut b = Placa::nova_com_intervalo(spec("7"), &genoma, 3, 1_000);
+        let mut a = Placa::nova_com_intervalo(spec("7"), &genoma, 3, 1, 1);
+        let mut b = Placa::nova_com_intervalo(spec("7"), &genoma, 3, 1, 1_000);
         for _ in 0..3_000 {
             a.passo(&flow);
             b.passo(&flow);
@@ -303,6 +320,13 @@ mod tests {
         assert_eq!(a.hash_do_estado(), b.hash_do_estado());
         assert_eq!(a.amostras.len(), 3_001);
         assert_eq!(b.amostras.len(), 4);
+    }
+
+    #[test]
+    fn varias_fundadoras_dentro_da_placa() {
+        let p = Placa::nova_com_intervalo(spec("5"), &Genome::baseline(), 3, 40, 1_000);
+        assert_eq!(p.world.organisms.len(), 40);
+        assert!(p.world.organisms.iter().all(|o| (0.0..=LADO_DA_PLACA).contains(&o.position.x) && (0.0..=LADO_DA_PLACA).contains(&o.position.y)));
     }
 
     #[test]

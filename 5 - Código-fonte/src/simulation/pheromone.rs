@@ -1,6 +1,8 @@
 //! Campos químicos instantâneos. Eles são reconstruídos a cada tick: não há
 //! persistência, difusão acumulada nem memória fora das emissões em curso.
 
+#[allow(unused_imports)]
+use crate::simulation::mat::Det;
 use macroquad::prelude::*;
 
 use crate::{
@@ -497,8 +499,8 @@ impl PheromoneField {
         let above = field[self.index(x, y.saturating_sub(1))];
         ChemicalSensors {
             intensity: (value / SENSOR_PPM_SCALE).clamp(0.0, 1.0),
-            gradient_x: ((right - left) / SENSOR_PPM_SCALE).tanh(),
-            gradient_y: ((above - below) / SENSOR_PPM_SCALE).tanh(),
+            gradient_x: ((right - left) / SENSOR_PPM_SCALE).dtanh(),
+            gradient_y: ((above - below) / SENSOR_PPM_SCALE).dtanh(),
         }
     }
 
@@ -561,7 +563,7 @@ fn for_each_deposition_sample(
             {
                 continue;
             }
-            let weight = (-distance_squared / gaussian_denominator).exp();
+            let weight = (-distance_squared / gaussian_denominator).dexp();
             visit(y * FIELD_WIDTH + x, weight);
         }
     }
@@ -588,7 +590,7 @@ fn deposition_samples_reference(source: Vec2, map: &MapDefinition) -> Vec<(usize
             {
                 continue;
             }
-            let weight = (-distance_squared / (2.0 * (PHEROMONE_RANGE * 0.38).powi(2))).exp();
+            let weight = (-distance_squared / (2.0 * (PHEROMONE_RANGE * 0.38).powi(2))).dexp();
             samples.push((y * FIELD_WIDTH + x, weight));
         }
     }
