@@ -52,12 +52,30 @@ pub struct Conclusao {
     pub ate_tick: Option<u64>,
 }
 
+fn usuario() -> String {
+    ORIGEM_USUARIO.into()
+}
+
+/// Quem criou a bateria. A do Claude não muda: para mexer, cria-se uma variação.
+pub const ORIGEM_CLAUDE: &str = "claude";
+pub const ORIGEM_USUARIO: &str = "usuario";
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Bateria {
     #[serde(default = "formato_atual")]
     pub formato: u32,
+    /// V13.4.0: identificador fixo, independente do nome (`BAT-0001`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    /// "claude" ou "usuario".
+    #[serde(default = "usuario")]
+    pub origem: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub criada: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub modificada: String,
     pub nome: String,
-    /// Nome da bateria de que esta é uma variação.
+    /// V13.4.0: id (antes, o nome) da bateria de que esta é uma variação.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deriva_de: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -84,6 +102,20 @@ pub struct Bateria {
     pub conclusao: Conclusao,
     #[serde(default = "amostra_padrao")]
     pub amostra_a_cada: u64,
+    /// V13.4.0: o estado da tela da Placa (modo, fatores, base…) para a
+    /// bateria abrir no .exe do jeito que foi montada. O motor não lê.
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    pub ui: serde_json::Value,
+}
+
+/// `BAT-0001`, `BAT-0002`… a partir do número.
+pub fn id_de(numero: u32) -> String {
+    format!("BAT-{numero:04}")
+}
+
+/// O número de um id (`BAT-0007` → 7).
+pub fn numero_do_id(id: &str) -> Option<u32> {
+    id.strip_prefix("BAT-")?.parse().ok()
 }
 
 impl Bateria {
@@ -185,6 +217,11 @@ pub fn exemplo() -> Bateria {
     use crate::laboratorio::regras::EnvSettings;
     Bateria {
         formato: FORMATO_DA_BATERIA,
+        id: String::new(),
+        origem: ORIGEM_USUARIO.into(),
+        criada: String::new(),
+        modificada: String::new(),
+        ui: serde_json::Value::Null,
         nome: "Exemplo · 3 placas iguais".into(),
         deriva_de: None,
         descricao: "Três placas com as regras padrão e seeds diferentes.".into(),
@@ -211,6 +248,13 @@ pub fn exemplo() -> Bateria {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ids_de_bateria() {
+        assert_eq!(id_de(3), "BAT-0003");
+        assert_eq!(numero_do_id("BAT-0042"), Some(42));
+        assert_eq!(numero_do_id("H4"), None);
+    }
 
     #[test]
     fn bateria_vai_e_volta_em_json() {
