@@ -583,7 +583,7 @@ impl EnvSettings {
     pub fn wave_intensity(&self, tick: u64) -> f32 {
         let period = self.pressure_wave_period.max(1.0) as f64;
         let angle = std::f64::consts::TAU * (tick as f64 % period) / period;
-        (self.pressure_wave_mean + self.pressure_wave_amp * angle.sin() as f32).clamp(0.0, 1.0)
+        (self.pressure_wave_mean + self.pressure_wave_amp * libm::sin(angle) as f32).clamp(0.0, 1.0)
     }
 
     pub fn sun(&self) -> SunSettings {

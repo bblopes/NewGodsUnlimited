@@ -20,6 +20,7 @@ use crate::environment::flow::FlowField;
 use crate::environment::map::MapDefinition;
 use crate::laboratorio::regras::{aplicar_regras_na_placa, EnvSettings};
 use crate::simulation::genome::Genome;
+use crate::simulation::mat::Det;
 use crate::simulation::world::{BehaviorStats, World, BEHAVIOR_MOTOR_COUNT};
 
 /// Lado da placa, em unidades do mundo.
@@ -142,7 +143,7 @@ impl Placa {
             } else {
                 let a = i as f32 * 2.399_963; // ângulo áureo
                 let r = 9.0 * (i as f32).sqrt();
-                vec2(centro + r * a.cos(), centro + r * a.sin())
+                vec2(centro + r * a.dcos(), centro + r * a.dsin())
             };
             world.insert_phytoplankton_at(p);
         }

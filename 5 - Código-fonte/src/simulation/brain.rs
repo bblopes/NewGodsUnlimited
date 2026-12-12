@@ -1,3 +1,5 @@
+#[allow(unused_imports)]
+use crate::simulation::mat::Det;
 use macroquad::prelude::*;
 
 use crate::config::MAX_SWIM_SPEED;
@@ -456,7 +458,7 @@ fn source_signal(
 }
 
 fn centered_sigmoid(value: f32) -> f32 {
-    2.0 / (1.0 + (-value).exp()) - 1.0
+    2.0 / (1.0 + (-value).dexp()) - 1.0
 }
 
 #[cfg(test)]

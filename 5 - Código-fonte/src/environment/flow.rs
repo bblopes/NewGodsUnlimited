@@ -1,3 +1,5 @@
+#[allow(unused_imports)]
+use crate::simulation::mat::Det;
 use macroquad::prelude::*;
 
 use crate::{
@@ -116,7 +118,7 @@ impl FlowField {
     fn classic_flow(&self, position: Vec2) -> Vec2 {
         let nx = (position.x / WORLD_WIDTH).clamp(0.0, 1.0);
         let ny = ((position.y / WORLD_HEIGHT) * 2.0 - 1.0).clamp(-1.0, 1.0);
-        let center_stream = (-(ny / 0.30).powi(2)).exp();
+        let center_stream = (-(ny / 0.30).powi(2)).dexp();
         let mut flow = vec2(3.4 * center_stream - 1.25 * (1.0 - center_stream), 0.0);
         let turns_right = smoothstep(0.70, 0.94, nx);
         let turns_left = 1.0 - smoothstep(0.06, 0.28, nx);
