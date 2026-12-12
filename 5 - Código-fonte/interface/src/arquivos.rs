@@ -364,10 +364,18 @@ pub fn ler_run(base: &Path, arquivo: &str) -> io::Result<(CabecalhoDaRun, World)
         7 => World::read_checkpoint_pre_mutators(&mut leitor)?,
         // Formato 8 (V9.0.0): genoma de 207 bytes, sem genes de neurônio.
         8 => World::read_checkpoint_pre_neuron_genes(&mut leitor)?,
+        // Formato 9 (V9.1.0 a V13.1.x): genoma de 59 slots, sem a claridade.
+        9 => World::read_checkpoint_pre_light_sensor(&mut leitor)?,
         _ => World::read_checkpoint(&mut leitor)?,
     };
     // V10.0.0: runs antigas não têm o bloco; cada célula vira fundadora.
-    if mundo.read_genealogy(&mut leitor).is_err() {
+    // V13.2.0: até o formato 9 a genealogia usa a topologia de 59 slots.
+    let genealogia = if cabecalho.formato < 10 {
+        mundo.read_genealogy_pre_light_sensor(&mut leitor)
+    } else {
+        mundo.read_genealogy(&mut leitor)
+    };
+    if genealogia.is_err() {
         mundo.genealogy = Default::default();
         mundo.update_genealogy();
     }

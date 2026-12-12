@@ -5,7 +5,7 @@ use macroquad::prelude::*;
 use crate::{
     config::{DEFAULT_FOOD_SENSOR_RANGE, MAX_FOOD_SENSOR_RANGE, MIN_FOOD_SENSOR_RANGE},
     simulation::brain::{
-        DecodedConnection, NeuronParams, AGE_SENSOR_SLOT, BURN_MOTOR_SLOT, INTERNAL_COUNT, INTERNAL_START,
+        DecodedConnection, NeuronParams, AGE_SENSOR_SLOT, BURN_MOTOR_SLOT, LIGHT_SENSOR_SLOT, INTERNAL_COUNT, INTERNAL_START,
         MEMBRANE_SENSOR_SLOT, MOTOR_SLOT_COUNT, MOTOR_START, NEURAL_NODE_COUNT, SLOT_COUNT,
     },
 };
@@ -55,6 +55,10 @@ const PRE_FOOD_PHEROMONE_INTERNAL_START: usize = 23;
 const PRE_AGE_SENSOR_SLOT_COUNT: usize = 56;
 /// Topologia V5.0.0 a V6.0.3: 57 slots, internos a partir de 27.
 const PRE_MEMBRANE_SLOT_COUNT: usize = 57;
+/// Topologia V6.0.4 a V13.1.x: 59 slots, internos a partir de 28.
+pub const PRE_LIGHT_SLOT_COUNT: usize = 59;
+/// Quantos slots a claridade do sol abre (Lz, Lzx, Lzy).
+const LIGHT_SLOT_SHIFT: usize = 3;
 /// Slot de PF (intensidade do feromônio do fitoplâncton).
 const PF_SLOT: usize = 23;
 /// Slot de PFx e PFy, gradientes do feromônio do fitoplâncton.
@@ -405,6 +409,35 @@ impl Genome {
         }
         genome.set_neural_slot_active(BURN_MOTOR_SLOT, true);
         genome
+    }
+
+    /// V13.2.0: abre os slots 28–30 da claridade do sol (Lz, Lzx, Lzy) num
+    /// genoma da topologia V6.0.4 (59 slots): origens e destinos a partir de
+    /// 28 andam +3 (internos e motores). Registros que apontavam para fora
+    /// da topologia antiga ficam desligados, como nas migrações anteriores,
+    /// para não acordarem lendo a luz. A fiação efetiva não muda e nenhuma
+    /// ligação antiga passa a ler a claridade.
+    pub fn with_light_slots(&self) -> Self {
+        let mut genome = self.clone();
+        for record_index in 0..CONNECTION_RECORDS {
+            let (source, destination, weight, active) = genome.read_record(record_index);
+            if source < PRE_LIGHT_SLOT_COUNT && destination < PRE_LIGHT_SLOT_COUNT {
+                let remap = Self::light_slot_remap;
+                genome.write_record(record_index, remap(source), remap(destination), weight, active);
+            } else {
+                genome.write_record(record_index, source, destination, weight, false);
+            }
+        }
+        genome
+    }
+
+    /// Índice de slot da topologia de 59 slots → topologia atual (V13.2.0).
+    pub fn light_slot_remap(slot: usize) -> usize {
+        if slot >= LIGHT_SENSOR_SLOT {
+            slot + LIGHT_SLOT_SHIFT
+        } else {
+            slot
+        }
     }
 
     pub fn with_age_sensor_slot(&self) -> Self {
@@ -1065,7 +1098,7 @@ impl Genome {
         sum as f32 / GENOME_BIT_COUNT as f32
     }
 
-    fn empty_with_default_sensor() -> Self {
+    pub(crate) fn empty_with_default_sensor() -> Self {
         let mut genome = Self {
             bits: [0; GENOME_BYTES],
             chemistry: OnceLock::new(),
@@ -1141,7 +1174,7 @@ impl Genome {
         (source, destination, weight_steps, active)
     }
 
-    fn write_record(
+    pub fn write_record(
         &mut self,
         record_index: usize,
         source: usize,
@@ -1626,7 +1659,10 @@ mod tests {
         // sensor de idade (+1).
         let mut old_bytes = [0u8; PRE_MUTATOR_GENOME_BYTES];
         old_bytes.copy_from_slice(&old.bytes()[..PRE_MUTATOR_GENOME_BYTES]);
-        let migrated = Genome::from_pre_food_pheromone_bytes(old_bytes).with_age_sensor_slot().with_membrane_slots();
+        let migrated = Genome::from_pre_food_pheromone_bytes(old_bytes)
+            .with_age_sensor_slot()
+            .with_membrane_slots()
+            .with_light_slots();
         assert!(migrated.decode_connections().iter().any(|connection| {
             connection.source == INTERNAL_START
                 && connection.destination == MOTOR_START
@@ -1687,10 +1723,11 @@ mod tests {
         // Na topologia antiga (57): Id(26) -> interno 27 -> motor Doar 56.
         old.write_record(0, 26, 27, 8, true);
         old.write_record(1, 27, 56, 8, true);
-        let migrated = old.with_membrane_slots();
+        // E a da claridade (V13.2.0): +3 a partir do slot 28.
+        let migrated = old.with_membrane_slots().with_light_slots();
         let connections = migrated.decode_connections();
-        assert!(connections.iter().any(|c| c.source == 26 && c.destination == 28));
-        assert!(connections.iter().any(|c| c.source == 28 && c.destination == MOTOR_START + 10));
+        assert!(connections.iter().any(|c| c.source == 26 && c.destination == INTERNAL_START));
+        assert!(connections.iter().any(|c| c.source == INTERNAL_START && c.destination == MOTOR_START + 10));
         // V9: Queimar entra sem nenhuma ligação, então não funciona.
         assert!(!migrated.neural_slot_is_active(BURN_MOTOR_SLOT));
     }
@@ -1748,9 +1785,10 @@ mod tests {
         }
         old.write_record(10, 60, 63, 2, true); // inválido no layout antigo
         // Depois vem a migração da membrana (V6.0.4): +1 a partir do slot 27.
-        let migrated = old.with_age_sensor_slot().with_membrane_slots();
+        // E a da claridade (V13.2.0): +3 a partir do slot 28.
+        let migrated = old.with_age_sensor_slot().with_membrane_slots().with_light_slots();
         let connections = migrated.decode_connections();
-        let expected = [(24usize, 28usize), (28, 47), (7, 51), (25, 57)];
+        let expected = [(24usize, 31usize), (31, 50), (7, 54), (25, 60)];
         assert_eq!(connections.len(), expected.len());
         for (source, destination) in expected {
             assert!(connections
@@ -1761,4 +1799,34 @@ mod tests {
         let (_, _, _, active) = migrated.read_record(10);
         assert!(!active);
     }
+
+    #[test]
+    fn light_migration_shifts_internals_and_motors_without_reading_light() {
+        // Topologia V6.0.4 (59 slots): Mb(27) -> I0(28) -> nadar à esquerda(47).
+        let mut old = Genome::empty_with_default_sensor();
+        old.write_record(0, 27, 28, 8, true);
+        old.write_record(1, 28, 47, 8, true);
+        old.write_record(2, 7, 58, -4, true); // +1 -> Queimar
+        old.write_record(3, 60, 61, 2, true); // inválido no layout antigo
+        let migrated = old.with_light_slots();
+        let connections = migrated.decode_connections();
+        assert!(connections.iter().any(|c| c.source == MEMBRANE_SENSOR_SLOT && c.destination == INTERNAL_START));
+        assert!(connections.iter().any(|c| c.source == INTERNAL_START && c.destination == MOTOR_START));
+        assert!(connections.iter().any(|c| c.source == 7 && c.destination == BURN_MOTOR_SLOT));
+        assert!(connections
+            .iter()
+            .all(|c| !(LIGHT_SENSOR_SLOT..LIGHT_SENSOR_SLOT + 3).contains(&c.source)));
+        let (_, _, _, active) = migrated.read_record(3);
+        assert!(!active, "registro inválido não acorda lendo a luz");
+        // A cadeia antiga continua funcionando: membrana -> I0 -> esquerda.
+        let mut brain = crate::simulation::brain::Brain::default();
+        brain.configure_network(migrated.decode_connections(), migrated.neural_node_activity());
+        let input = crate::simulation::brain::SensorInput { membrane_contact: 1.0, ..Default::default() };
+        let mut output = brain.tick(input);
+        for _ in 0..3 {
+            output = brain.tick(input);
+        }
+        assert!(output.left > 0.1, "esquerda: {}", output.left);
+    }
+
 }

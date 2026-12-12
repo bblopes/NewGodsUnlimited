@@ -128,6 +128,8 @@ const SENSOR_P1: u32 = 0b111 << 12;
 const SENSOR_P2: u32 = 0b111 << 15;
 const SENSOR_P3: u32 = 0b111 << 18;
 const SENSOR_PF: u32 = 0b111 << 23;
+/// V13.2.0: claridade do sol (Lz, Lzx, Lzy nos slots 28–30).
+const SENSOR_LIGHT: u32 = 0b111 << 28;
 
 pub const FOOD_RADIUS: f32 = 5.0;
 pub const CELL_RADIUS: f32 = 14.0;
@@ -603,6 +605,9 @@ enum CheckpointFormat {
     /// V27 (V9.0.0): genoma de 207 bytes, antes dos genes dos neurônios (A2)
     /// e da longevidade no genoma (A3).
     PreNeuronGenes,
+    /// V28 (V9.1.0–V13.1.x): mesmos bytes do formato atual, mas o genoma
+    /// usa a topologia de 59 slots, antes da claridade do sol (slots 28–30).
+    PreLightSensor,
     Current,
 }
 
@@ -1367,8 +1372,9 @@ pub const DEFAULT_SENSOR_ORGAN_COST: f32 = 0.0015;
 /// Fadiga: sobe 0,01 × ativação por tick ligado e desce 0,005 × (1 − ativação).
 const FATIGUE_RISE: f32 = 0.01;
 const FATIGUE_RECOVERY: f32 = 0.005;
-/// Sensores com custo de órgão: todos menos a visão (slots 0–3).
-const SENSOR_ORGAN_MASK: u32 = (1u32 << 28) - 1 - 0b1111;
+/// Sensores com custo de órgão: todos menos a visão (slots 0–3). A
+/// claridade do sol (V13.2.0, slots 28–30) paga como os outros órgãos.
+const SENSOR_ORGAN_MASK: u32 = (1u32 << 31) - 1 - 0b1111;
 /// Sensores químicos (PG..P3y nos slots 9–20 e PF..PFy nos 23–25): custo em dobro.
 const CHEMICAL_SENSOR_MASK: u32 = ((1u32 << 21) - (1u32 << 9)) | (0b111u32 << 23);
 
@@ -1965,8 +1971,8 @@ impl World {
             } else {
                 FOOD_RADIUS
             };
-            particle.position.x = particle.position.x.clamp(body, WORLD_WIDTH - body);
-            particle.position.y = particle.position.y.clamp(body, WORLD_HEIGHT - body);
+            particle.position.x = particle.position.x.clamp(body, map.arena.x - body);
+            particle.position.y = particle.position.y.clamp(body, map.arena.y - body);
             particle.position = map.constrain_to_walls_fast(
                 particle.position,
                 previous_position,
@@ -2032,9 +2038,9 @@ impl World {
             organism.position += environment_velocity + organism.motors.swim_velocity(max_swim);
             let radius = organism.physical_radius();
             organism.position.x =
-                clamp_coordinate_to_world(organism.position.x, radius, WORLD_WIDTH);
+                clamp_coordinate_to_world(organism.position.x, radius, self.map.arena.x);
             organism.position.y =
-                clamp_coordinate_to_world(organism.position.y, radius, WORLD_HEIGHT);
+                clamp_coordinate_to_world(organism.position.y, radius, self.map.arena.y);
             organism.position = self.map.constrain_to_walls_fast(
                 organism.position,
                 previous_position,
@@ -2336,7 +2342,21 @@ impl World {
     /// V10.0.0: lê o bloco de genealogia (se a run tiver um). Sem bloco,
     /// cada célula vira fundadora da própria linhagem no próximo tick.
     pub fn read_genealogy(&mut self, reader: &mut impl Read) -> io::Result<()> {
-        let (genealogy, cells) = Genealogy::read_from(reader)?;
+        self.read_genealogy_with(reader, false)
+    }
+
+    /// V13.2.0: genealogia gravada com a topologia de 59 slots; fundadores e
+    /// amarrações abrem os slots da claridade antes de comparar com as
+    /// células (já migradas pelo checkpoint).
+    pub fn read_genealogy_pre_light_sensor(&mut self, reader: &mut impl Read) -> io::Result<()> {
+        self.read_genealogy_with(reader, true)
+    }
+
+    fn read_genealogy_with(&mut self, reader: &mut impl Read, opens_light_slots: bool) -> io::Result<()> {
+        let (mut genealogy, cells) = Genealogy::read_from(reader)?;
+        if opens_light_slots {
+            genealogy.open_light_slots();
+        }
         let by_id: HashMap<u64, (u64, u32, u64)> = cells
             .into_iter()
             .map(|(id, parent, node, birth)| (id, (parent, node, birth)))
@@ -2538,6 +2558,11 @@ impl World {
         Self::read_checkpoint_with_format(reader, CheckpointFormat::PreBiomass)
     }
 
+    /// V28 (V9.1.0–V13.1.x): genoma de 59 slots, antes da claridade do sol.
+    pub fn read_checkpoint_pre_light_sensor(reader: &mut impl Read) -> io::Result<Self> {
+        Self::read_checkpoint_with_format(reader, CheckpointFormat::PreLightSensor)
+    }
+
     /// V27 (V9.0.0): genoma de 207 bytes, sem genes de neurônio.
     pub fn read_checkpoint_pre_neuron_genes(reader: &mut impl Read) -> io::Result<Self> {
         Self::read_checkpoint_with_format(reader, CheckpointFormat::PreNeuronGenes)
@@ -2644,8 +2669,17 @@ impl World {
 
     fn read_checkpoint_with_format(
         reader: &mut impl Read,
-        checkpoint_format: CheckpointFormat,
+        requested_format: CheckpointFormat,
     ) -> io::Result<Self> {
+        // V13.2.0: a V28 grava os mesmos bytes do formato atual; só a
+        // topologia do genoma é a antiga. Todo formato anterior ao atual abre
+        // os slots da claridade do sol depois das outras migrações.
+        let opens_light_slots = requested_format != CheckpointFormat::Current;
+        let checkpoint_format = if requested_format == CheckpointFormat::PreLightSensor {
+            CheckpointFormat::Current
+        } else {
+            requested_format
+        };
         let tick = read_u64(reader)?;
         let births_total = read_u64(reader)?;
         let deaths_total = read_u64(reader)?;
@@ -3072,7 +3106,8 @@ impl World {
             };
             // V9.0.0: com a topologia já atual, desliga as ligações que o bit
             // antigo de atividade matava (o comportamento salvo não muda).
-            let mut genome = genome;
+            // V13.2.0: abre Lz, Lzx e Lzy (internos e motores andam +3).
+            let mut genome = if opens_light_slots { genome.with_light_slots() } else { genome };
             genome.fold_legacy_activity();
             // V9.1.0 (A3): a longevidade salva vai para dentro do genoma.
             genome.set_longevity_allele(longevity_gene.allele());
@@ -3542,6 +3577,12 @@ impl World {
             let vision_range = organism.food_sensor_range();
             let nearest = visions[index];
             let chemical = chemicals[index];
+            // V13.2.0: só quem tem ligação lendo Lz/Lzx/Lzy calcula a luz.
+            let light = if reads[index] & SENSOR_LIGHT != 0 {
+                light_sensors(&self.sun, &self.map, organism.position)
+            } else {
+                [0.0; 3]
+            };
             organism.sensors = SensorInput {
                 vision_left: cone_signal(nearest[0], vision_range),
                 vision_right: cone_signal(nearest[1], vision_range),
@@ -3579,6 +3620,9 @@ impl World {
                     .clamp(0.0, 1.0),
                 // V6.0.4: medido no contato com as membranas do tick anterior.
                 membrane_contact: organism.sensors.membrane_contact,
+                light_intensity: light[0],
+                light_gradient_x: light[1],
+                light_gradient_y: light[2],
             };
         }
         observer.end(TickPhase::Sensors);
@@ -4162,8 +4206,8 @@ impl World {
             let child_radius = physical_radius_for_energy(child_energy);
             let offset = vec2(angle.cos(), angle.sin()) * child_radius * 2.2;
             let position = vec2(
-                clamp_coordinate_to_world(parent_position.x + offset.x, child_radius, WORLD_WIDTH),
-                clamp_coordinate_to_world(parent_position.y + offset.y, child_radius, WORLD_HEIGHT),
+                clamp_coordinate_to_world(parent_position.x + offset.x, child_radius, self.map.arena.x),
+                clamp_coordinate_to_world(parent_position.y + offset.y, child_radius, self.map.arena.y),
             );
             let mut child = self.make_organism(
                 position,
@@ -4214,9 +4258,9 @@ impl World {
         for organism in &mut self.organisms {
             let radius = organism.physical_radius();
             organism.position.x =
-                clamp_coordinate_to_world(organism.position.x, radius, WORLD_WIDTH);
+                clamp_coordinate_to_world(organism.position.x, radius, self.map.arena.x);
             organism.position.y =
-                clamp_coordinate_to_world(organism.position.y, radius, WORLD_HEIGHT);
+                clamp_coordinate_to_world(organism.position.y, radius, self.map.arena.y);
         }
     }
 
@@ -4815,8 +4859,8 @@ impl World {
             let previous = item.position;
             let radius = item.radius().clamp(FOOD_RADIUS, 4.0 * FOOD_RADIUS);
             item.position += step;
-            item.position.x = item.position.x.clamp(radius, WORLD_WIDTH - radius);
-            item.position.y = item.position.y.clamp(radius, WORLD_HEIGHT - radius);
+            item.position.x = item.position.x.clamp(radius, map.arena.x - radius);
+            item.position.y = item.position.y.clamp(radius, map.arena.y - radius);
             item.position = map.constrain_to_walls_fast(item.position, previous, radius, clearance);
         }
         // V9.4.0: a reserva fica no centro da colônia e anda com ela (não
@@ -4840,8 +4884,8 @@ impl World {
             if clearance.lower_bound(item.position) <= radius
                 || item.position.x < radius
                 || item.position.y < radius
-                || item.position.x > WORLD_WIDTH - radius
-                || item.position.y > WORLD_HEIGHT - radius
+                || item.position.x > self.map.arena.x - radius
+                || item.position.y > self.map.arena.y - radius
             {
                 item.position = self.map.resolve_wall_overlap(item.position, radius);
             }
@@ -5043,8 +5087,8 @@ impl World {
                 let correction = reaction * (1.5 / overlaps.max(1) as f32);
                 let previous = organism.position;
                 let mut position = previous + correction;
-                position.x = clamp_coordinate_to_world(position.x, radius, WORLD_WIDTH);
-                position.y = clamp_coordinate_to_world(position.y, radius, WORLD_HEIGHT);
+                position.x = clamp_coordinate_to_world(position.x, radius, self.map.arena.x);
+                position.y = clamp_coordinate_to_world(position.y, radius, self.map.arena.y);
                 organism.position =
                     self.map.constrain_to_walls_fast(position, previous, radius + CELL_WALL_GAP, self.pheromones.wall_clearance());
                 organism.external_force += correction;
@@ -5245,8 +5289,8 @@ impl World {
             }
             let parent_position = birth_origin;
             let mut position = parent_position + direction * distance;
-            position.x = position.x.clamp(FOOD_RADIUS, WORLD_WIDTH - FOOD_RADIUS);
-            position.y = position.y.clamp(FOOD_RADIUS, WORLD_HEIGHT - FOOD_RADIUS);
+            position.x = position.x.clamp(FOOD_RADIUS, map.arena.x - FOOD_RADIUS);
+            position.y = position.y.clamp(FOOD_RADIUS, map.arena.y - FOOD_RADIUS);
             position =
                 map.constrain_to_walls_fast(position, parent_position, FOOD_RADIUS, clearance);
             let cell = phytoplankton_density_cell(position);
@@ -5345,8 +5389,8 @@ impl World {
     /// V11.0.1: insere um fitoplâncton (colônia própria) no ponto clicado.
     /// Recusa parede e borda. Usa o gerador da run, como o nascimento espontâneo.
     pub fn insert_phytoplankton_at(&mut self, position: Vec2) -> bool {
-        let inside_bounds = (FOOD_RADIUS..=WORLD_WIDTH - FOOD_RADIUS).contains(&position.x)
-            && (FOOD_RADIUS..=WORLD_HEIGHT - FOOD_RADIUS).contains(&position.y);
+        let inside_bounds = (FOOD_RADIUS..=self.map.arena.x - FOOD_RADIUS).contains(&position.x)
+            && (FOOD_RADIUS..=self.map.arena.y - FOOD_RADIUS).contains(&position.y);
         if !inside_bounds || self.map.has_wall_within_distance(position, FOOD_RADIUS) {
             return false;
         }
@@ -5362,8 +5406,8 @@ impl World {
 
     pub fn insert_organism_with_genome_at(&mut self, position: Vec2, genome: Genome) -> bool {
         let radius = physical_radius_for_energy(STARTING_ENERGY);
-        let inside_bounds = (radius..=WORLD_WIDTH - radius).contains(&position.x)
-            && (radius..=WORLD_HEIGHT - radius).contains(&position.y);
+        let inside_bounds = (radius..=self.map.arena.x - radius).contains(&position.x)
+            && (radius..=self.map.arena.y - radius).contains(&position.y);
         let overlaps_organism = self.organisms.iter().any(|organism| {
             organism.position.distance(position) < organism.physical_radius() + radius
         });
@@ -5391,8 +5435,8 @@ impl World {
         validated_genomes: &[Genome],
     ) -> bool {
         let radius = physical_radius_for_energy(STARTING_ENERGY);
-        let inside_bounds = (radius..=WORLD_WIDTH - radius).contains(&position.x)
-            && (radius..=WORLD_HEIGHT - radius).contains(&position.y);
+        let inside_bounds = (radius..=self.map.arena.x - radius).contains(&position.x)
+            && (radius..=self.map.arena.y - radius).contains(&position.y);
         let overlaps_organism = self.organisms.iter().any(|organism| {
             organism.position.distance(position) < organism.physical_radius() + radius
         });
@@ -5588,6 +5632,8 @@ fn read_sensors(
             } else {
                 0.0
             },
+            // V13.2.0: a claridade não é gravada; é recalculada no tick.
+            ..SensorInput::default()
         });
     }
     if matches!(
@@ -5630,6 +5676,7 @@ fn read_sensors(
             food_pheromone_gradient_y: 0.0,
             age: 0.0,
             membrane_contact: 0.0,
+            ..SensorInput::default()
         });
     }
     if checkpoint_format == CheckpointFormat::V2 {
@@ -6005,6 +6052,26 @@ fn nearest_visible_in_cones(
         }
     }
     nearest
+}
+
+/// V13.2.0: distância (unidades do mundo) dos pontos que medem a direção
+/// da luz, dois quadradinhos da malha de sol para cada lado.
+const LIGHT_GRADIENT_STEP: f32 = 80.0;
+/// Ganho da direção da luz: a borda de um pincel duro (salto de 1) satura
+/// em ±1; a rampa de um pincel macio grande dá uns ±0,5.
+const LIGHT_GRADIENT_GAIN: f32 = 8.0;
+
+/// V13.2.0: claridade do sol no ponto (`Lz`, a luz efetiva de 0 a 1, a
+/// mesma que o fitoplâncton usa) e para onde ela aumenta (`Lzx` positivo =
+/// mais luz à direita; `Lzy` positivo = mais luz acima, como no PF).
+fn light_sensors(sun: &SunSettings, map: &MapDefinition, position: Vec2) -> [f32; 3] {
+    let light = |offset: Vec2| sun.light(map, position + offset);
+    let step = LIGHT_GRADIENT_STEP;
+    [
+        light(Vec2::ZERO),
+        ((light(vec2(step, 0.0)) - light(vec2(-step, 0.0))) * LIGHT_GRADIENT_GAIN).tanh(),
+        ((light(vec2(0.0, -step)) - light(vec2(0.0, step))) * LIGHT_GRADIENT_GAIN).tanh(),
+    ]
 }
 
 fn cone_signal(distance: Option<f32>, range: f32) -> f32 {
@@ -6450,6 +6517,23 @@ mod tests {
     }
 
     #[test]
+    fn placa_de_petri_mantem_tudo_dentro_da_arena() {
+        let mut map = MapDefinition::empty();
+        map.arena = vec2(300.0, 300.0);
+        let mut world = World::new_with_map(7, 0, map);
+        assert!(world.insert_phytoplankton_at(vec2(150.0, 150.0)));
+        assert!(!world.insert_phytoplankton_at(vec2(500.0, 150.0)));
+        assert!(world.insert_organism_at(vec2(60.0, 60.0), InitialNeuralConfiguration::Classic, &[]));
+        let flow = FlowField::new(7).with_intensity(0.0);
+        for _ in 0..3_000 {
+            world.tick(&flow, 0.05, 0.05, 600, FOOD_ENERGY, DEFAULT_MENTAL_ENERGY_COST, MAX_ENERGY, 1_000.0);
+        }
+        assert!(world.food.len() > 1);
+        assert!(world.food.iter().all(|f| f.position.x <= 300.0 && f.position.y <= 300.0));
+        assert!(world.organisms.iter().all(|o| o.position.x <= 300.0 && o.position.y <= 300.0));
+    }
+
+    #[test]
     fn thread_count_does_not_change_the_world() {
         let mut start = World::new(85, 600);
         // Fitoplâncton suficiente para os caminhos paralelos do alimento.
@@ -6707,6 +6791,68 @@ mod tests {
         let basal = SunSettings { basal: 0.05, ..sun };
         table.ensure(&map, &basal, 100, 0.01);
         assert!(table.chance(&map, vec2(11_000.0, 6_500.0)) > 0.0);
+    }
+
+    #[test]
+    fn light_sensor_reads_sun_and_points_toward_more_light() {
+        let mut map = MapDefinition::empty();
+        let lit = vec2(4_000.0, 3_000.0);
+        map.paint_sunlight(lit, 400.0, 1.0, 1.0, false);
+        let sun = SunSettings::default();
+        // No miolo: luz plena e sem direção.
+        let center = light_sensors(&sun, &map, lit);
+        assert_eq!(center, [1.0, 0.0, 0.0]);
+        // Na borda esquerda do sol, a luz aumenta para a direita.
+        let left_edge = light_sensors(&sun, &map, lit - vec2(400.0, 0.0));
+        assert!(left_edge[1] > 0.5, "Lzx: {}", left_edge[1]);
+        assert!(left_edge[2].abs() < 0.05, "Lzy: {}", left_edge[2]);
+        // Na borda de baixo, a luz aumenta para cima (Lzy positivo).
+        let bottom_edge = light_sensors(&sun, &map, lit + vec2(0.0, 400.0));
+        assert!(bottom_edge[2] > 0.5, "Lzy: {}", bottom_edge[2]);
+        // No escuro, tudo zero; com luz basal, só a intensidade sobe.
+        assert_eq!(light_sensors(&sun, &map, vec2(10_000.0, 6_000.0)), [0.0, 0.0, 0.0]);
+        let basal = SunSettings { basal: 0.2, ..sun };
+        let dark = light_sensors(&basal, &map, vec2(10_000.0, 6_000.0));
+        assert!((dark[0] - 0.2).abs() < 1e-6 && dark[1] == 0.0 && dark[2] == 0.0);
+        // Sol desligado (intensidade 0): o pincel some do sensor.
+        let off = SunSettings { intensity: 0.0, ..sun };
+        assert_eq!(light_sensors(&off, &map, lit), [0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn cells_feel_the_sun_where_they_are() {
+        let mut world = World::new(31, 1);
+        let lit = world.organisms[0].position;
+        world.map.paint_sunlight(lit, 300.0, 1.0, 1.0, false);
+        world.full_sensors = true;
+        let still_water = FlowField::new(31).with_intensity(0.0);
+        world.update_sensors(&still_water, 1_000.0, &mut NoopTickObserver);
+        assert_eq!(world.organisms[0].sensors.light_intensity, 1.0);
+        world.organisms[0].position = lit + vec2(300.0, 0.0);
+        world.update_sensors(&still_water, 1_000.0, &mut NoopTickObserver);
+        assert!(world.organisms[0].sensors.light_gradient_x < -0.5, "mais luz à esquerda");
+    }
+
+    #[test]
+    fn pre_light_sensor_checkpoint_opens_the_light_slots() {
+        let mut world = World::new(32, 1);
+        // Genoma da topologia de 59 slots: Mb(27) -> I0(28) -> esquerda(47).
+        let mut old = Genome::empty_with_default_sensor();
+        old.write_record(0, 27, 28, 8, true);
+        old.write_record(1, 28, 47, 8, true);
+        world.organisms[0].genome = old;
+        let mut bytes = Vec::new();
+        world.write_checkpoint(&mut bytes).unwrap();
+        let migrated = World::read_checkpoint_pre_light_sensor(&mut bytes.as_slice()).unwrap();
+        use crate::simulation::brain::{INTERNAL_START, MEMBRANE_SENSOR_SLOT, MOTOR_START};
+        let connections = migrated.organisms[0].genome.decode_connections();
+        assert!(connections.iter().any(|c| c.source == MEMBRANE_SENSOR_SLOT && c.destination == INTERNAL_START));
+        assert!(connections.iter().any(|c| c.source == INTERNAL_START && c.destination == MOTOR_START));
+        // O formato atual não migra de novo.
+        let mut current = Vec::new();
+        migrated.write_checkpoint(&mut current).unwrap();
+        let again = World::read_checkpoint(&mut current.as_slice()).unwrap();
+        assert_eq!(again.organisms[0].genome.bytes(), migrated.organisms[0].genome.bytes());
     }
 
     #[test]
@@ -7643,7 +7789,9 @@ mod tests {
 
     #[test]
     fn chemical_and_organ_masks_cover_the_right_slots() {
-        assert_eq!(SENSOR_ORGAN_MASK.count_ones(), 24, "28 sensores menos os 4 de visão");
+        assert_eq!(SENSOR_ORGAN_MASK.count_ones(), 27, "31 sensores menos os 4 de visão");
+        assert_eq!(SENSOR_ORGAN_MASK & SENSOR_LIGHT, SENSOR_LIGHT, "a claridade paga órgão");
+        assert_eq!(SENSOR_LIGHT & CHEMICAL_SENSOR_MASK, 0, "a claridade não é química");
         assert_eq!(CHEMICAL_SENSOR_MASK.count_ones(), 15, "PG, P1–P3 (12) e PF (3)");
         assert_eq!(SENSOR_ORGAN_MASK & CHEMICAL_SENSOR_MASK, CHEMICAL_SENSOR_MASK);
     }

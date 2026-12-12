@@ -1,4 +1,4 @@
-# V13.0.1 — Escolher as partes dentro do preset geral
+# V13.2.1 — Escolher as partes dentro do preset geral
 
 **Data:** 12/12/2026 · **Versão maior:** V13 — Placa de Petri · **Categoria:** 🖥️ Interface
 
@@ -12,7 +12,7 @@
 - **O que muda para você:** dá para montar um geral inteiro no menu da Biologia (ou do Mundo) sem entrar em cada seção.
 
 ## Medição
-Só `presets.js` e o CSS mudaram; o motor é o mesmo da V13.0.0. Testado no Chrome com o motor real: trocar Decisões caras para o Padrão de fábrica mostra "trocado" e ● alterado no geral; voltar para "Teste B" limpa os dois; sem erro de JavaScript.
+Só `presets.js` e o CSS mudaram; o motor é o mesmo da V13.2.0. Testado no Chrome com o motor real: trocar Decisões caras para o Padrão de fábrica mostra "trocado" e ● alterado no geral; voltar para "Teste B" limpa os dois; sem erro de JavaScript.
 
 **Resultado honesto:** entrega pequena de tela; o motor não mudou.
 
