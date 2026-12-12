@@ -17,6 +17,7 @@ grande mudança dela:
 | `V10 - Linhagens e heranças/` | V10.x | **linhagens e heranças**: genealogia real (quem é filho de quem), árvore por amarração, aba Linhagens, família e herança no indivíduo, gráfico de rio |
 | `V11 - Revamp da navegação/` | V11.x | **revamp da navegação**: modos Sandbox, Placa de Petri e Viveiro, abas em cards, Seres vivos, Demografia em componentes; protótipo aprovado em 05/12 |
 | `V12 - Arena ASCII/` | V12.x | **arena ASCII**: a arena desenhada em caracteres coloridos, com zoom em níveis de detalhe e seletor Clássico/ASCII; motor intocado |
+| `V13 - Placa de Petri/` | V13.x | **placa de Petri**: presets em cascata (global › gerais › locais) e Biologia reorganizada, depois a Placa de Petri para montar e testar populações |
 | `V6 - Fitoplâncton e biomassa/` | V6.x | **fitoplâncton e biomassa**: fito com energia e genoma, colônias com membrana, biomassa; começa pelo livro-caixa de energia |
 
 ```text
@@ -77,6 +78,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 | `V12 - Arena ASCII/V12.0.1/` | 🖥️ Camadas no ASCII: luz, corrente, cones, conflitos; modo químico (um químico por vez, fundo na cor dele, células em contraste; PG com matiz da assinatura); seletor Clássico/ASCII no cabeçalho e tecla A | 06/12/2026 |
 | `V12 - Arena ASCII/V12.0.2/` | 🖥️ Colônias, Spotter e ferramentas no ASCII: contorno `- |` das colônias (aberta em amarelo piscando, sob o mouse clareando), ligações entre fitos no 2×/4×, Spotter com `[ ]` e `~~~`, flags, pincéis e fantasma de inserção em caracteres | 06/12/2026 |
 | `V12 - Arena ASCII/V12.0.3/` | 🧰 Medir desenho: botão em Camadas compara quadros/s e tempo de desenho Clássico × ASCII e o frame completo × `ascii_frame` (motor rasteriza só as casas ocupadas da janela, só leitura) | 06/12/2026 |
+| `V13 - Placa de Petri/V13.0.0/` | 🖥️ Presets em cascata: biblioteca nova (global › Células, Fito e biomassa, Mundo › locais), seletor com detalhes, salvar em cascata, abertura só no global; Biologia em grupos recolhíveis | 12/12/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.4/` | Sensor de contato com membrana (Mb) e motor Queimar (Qm); Baseline já perfura; membrana segura a comida; empuxo × coesão, adesão e fagocitose pela colônia | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.7/` | Pré-aquecimento: a run abre só com fito e as células entram com 3000 fitos; abre e já roda | 29/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.6/` | Membrana só em colônia com 8+ fitos, fina (<6) não bloqueia, teto de 40; a Baseline volta a comer | 29/11/2026 |

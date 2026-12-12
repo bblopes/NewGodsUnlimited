@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod arquivos;
+mod biblioteca;
 mod embutidos;
 mod banco;
 mod engine;

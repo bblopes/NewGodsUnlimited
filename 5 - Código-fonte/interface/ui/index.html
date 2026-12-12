@@ -318,6 +318,73 @@ table.res.mono th,table.res.mono td{padding:5px 6px;white-space:normal}
 .chartcard .dval b{font-weight:600}
 .soon{border:1px dashed var(--bd2);border-radius:10px;padding:14px 16px;color:var(--mu);line-height:1.5}
 .soon b{color:var(--tx)}
+
+/* ---------- V13.0.0: biblioteca de presets ---------- */
+.pbar{display:flex;gap:6px;align-items:stretch;position:relative}
+.pick{flex:1;display:flex;align-items:center;gap:8px;min-width:0;height:40px;padding:0 10px;border-radius:7px;border:1px solid var(--bd2);background:var(--s2);text-align:left}
+.pick:hover{border-color:var(--ac)}
+.pkc{display:flex;flex-direction:column;min-width:0;line-height:1.25;flex:1}
+.pick .nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pick .kd{color:var(--mu2);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pick .opn{color:var(--wa);font-weight:500}
+.pick .chev2{color:var(--mu)}
+.pbar .btn{height:40px}
+.org{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:9px;font-size:10.5px;font-weight:500;white-space:nowrap}
+.org.fab{background:var(--s3);color:var(--mu)}
+.org.meu{background:var(--acs);color:var(--ac)}
+.org.petri{background:rgba(95,191,134,.14);color:var(--ok)}
+.org.open{background:var(--was);color:var(--wa)}
+.alt{color:var(--wa);font-size:11px;font-weight:500;white-space:nowrap}
+.pop{position:absolute;left:0;right:0;top:46px;z-index:50;background:var(--s1);border:1px solid var(--bd2);border-radius:10px;box-shadow:0 18px 48px rgba(0,0,0,.55);padding:8px;display:flex;flex-direction:column;gap:6px;max-height:440px}
+.pop .filters{display:flex;gap:4px;flex-wrap:wrap}
+.chip{border:1px solid var(--bd2);background:none;border-radius:12px;height:24px;padding:0 9px;font-size:11.5px;color:var(--mu)}
+.chip.on{background:var(--acs);border-color:var(--acb);color:var(--ac)}
+.plist{overflow-y:auto;display:flex;flex-direction:column;gap:4px}
+.pitem{display:flex;gap:8px;align-items:flex-start;border:1px solid transparent;border-radius:8px;padding:8px;cursor:pointer}
+.pitem:hover{background:var(--s2);border-color:var(--bd)}
+.pitem.cur{border-color:var(--acb);background:var(--acs)}
+.pitem .body{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.pitem .l1{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.pitem .l1 b{font-weight:600}
+.pitem .sum{color:var(--mu);font-size:11.5px;line-height:1.45}
+.pitem .sum i{font-style:normal;color:var(--tx)}
+.pitem .info{border:0;background:none;color:var(--mu);border-radius:6px;padding:4px 6px;font-size:11.5px;white-space:nowrap}
+.pitem .info:hover{background:var(--s3);color:var(--tx)}
+.comp{display:flex;flex-direction:column;gap:4px}
+.crow{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:7px;background:var(--s2);border:1px solid var(--bd);cursor:pointer;text-align:left;width:100%}
+.crow:hover{border-color:var(--bd2)}
+.crow .k{color:var(--mu);font-size:11.5px;width:96px;flex:none}
+.crow .v{font-weight:500;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crow.warn{border-color:rgba(227,179,65,.45)}
+.gbox{border:1px solid var(--acb);border-radius:10px;padding:10px;background:linear-gradient(var(--acs),transparent 70%);display:flex;flex-direction:column;gap:8px;margin-top:4px}
+.gbox h4{margin:0;font-size:12.5px;font-weight:600;display:flex;gap:6px;align-items:center}
+.cardnav .cur{display:block;color:var(--ac);font-size:11.5px;margin-top:2px}
+.modal.big{width:560px}
+.lcrumbs{display:flex;gap:4px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--mu);margin-bottom:10px}
+.lcrumbs button{border:0;background:none;color:var(--ac);padding:2px 4px;border-radius:4px}
+.lcrumbs button:hover{background:var(--acs)}
+.vt{width:100%;border-collapse:collapse;font-size:12px}
+.vt th{text-align:left;color:var(--mu2);font-weight:500;padding:4px 6px;border-bottom:1px solid var(--bd)}
+.vt td{padding:5px 6px;border-bottom:1px solid var(--bd)}
+.vt td.n{text-align:right;font-family:'Cascadia Mono',Consolas,monospace}
+.vt tr.diff td{background:var(--was)}
+.mgrid{display:flex;flex-direction:column;gap:10px;max-height:56vh;overflow-y:auto}
+.mh{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.mh h3{margin:0!important}
+.lbl{font-size:10.5px;color:var(--mu2);text-transform:uppercase;letter-spacing:.07em}
+.openbox{display:flex;gap:10px;align-items:center;border:1px solid rgba(227,179,65,.45);background:var(--was);border-radius:8px;padding:8px 10px}
+.topchip{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--bd2);background:var(--s2);max-width:200px;min-width:120px;flex:none}
+.topchip:hover{border-color:var(--ac)}
+.topchip small{color:var(--mu2);font-size:10px;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap}
+.topchip b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gsec{border:1px solid var(--bd);border-radius:9px;background:var(--s2)}
+.gsec.open{border-color:var(--bd2);background:none}
+.gh{display:flex;gap:10px;align-items:center;width:100%;border:0;background:none;padding:10px 12px;text-align:left}
+.gh b{font-weight:600;display:block}
+.gh small{display:block;color:var(--mu);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gh .chev{color:var(--mu2);transition:transform .15s;transform:rotate(-90deg);display:inline-flex}
+.gsec.open .gh .chev{transform:none}
+.gb{padding:4px 12px 14px;display:flex;flex-direction:column;gap:12px}
 </style>
 </head>
 <body>
@@ -344,6 +411,7 @@ table.res.mono th,table.res.mono td{padding:5px 6px;white-space:normal}
 
 <div class="boot" id="boot"><b>New Gods Unlimited</b><span>Iniciando o motor…</span></div>
 <script src="ascii.js"></script>
+<script src="presets.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -3,6 +3,11 @@
 Levantamento de 21/11/2026 de tudo que os documentos marcam como pendente,
 conferido contra o código. Agrupado por tema, na ordem de dependência sugerida.
 
+## V13 — Placa de Petri (12/12/2026)
+
+- ✅ V13.0.0 🖥️: presets em cascata (Simulação › Células, Fito e biomassa, Mundo › locais) na `Biblioteca de presets`, abertura só no global, Biologia em grupos recolhíveis.
+- Próximas: a Placa de Petri (lê e salva presets com origem "Placa de Petri"); campos novos do desenho de presets (constantes fixas expostas, intensidade de fagocitar, taxa de doar, força e decaimento dos sinais, divisão da energia na reprodução); renumerar a antiga V13.0.0 "Motor organizado" (PR #69).
+
 ## V12 — Arena ASCII (06/12/2026)
 
 - ✅ V12.0.0–V12.0.3: arena em caracteres com seletor Clássico/ASCII (tecla A), zoom em níveis, camadas, modo químico, colônias, Spotter, ferramentas de mapa e flags no grid; botão **Camadas › Medir desenho** (quadros/s Clássico × ASCII e frame × `ascii_frame`). Motor intocado.

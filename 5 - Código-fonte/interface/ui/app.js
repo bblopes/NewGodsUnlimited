@@ -131,7 +131,6 @@ function presetBar(sec) {
     <button class="btn sm ghost" data-act="presetDelete" data-v="${sec}" ${list.length ? '' : 'disabled'} title="Apagar o preset selecionado">${S.delArm === 'preset:' + sec ? 'Confirmar' : ic('x')}</button>
     <input class="txt" data-g="presetName" data-sec="${sec}" placeholder="nome do preset" value="${esc(S.presetName[sec] || '')}" style="flex:1;min-width:100px;height:28px">
     <button class="btn sm" data-act="presetSave" data-v="${sec}">${ic('save')}Salvar</button>
-    <button class="btn sm ${opening ? 'pri' : ''}" data-act="presetOpening" data-v="${sec}" ${list.length ? '' : 'disabled'} title="${sec === 'simulacao' ? 'O programa abre com o preset selecionado' : 'Esta seção abre com o preset selecionado (vence o padrão global)'}">📌 ${opening ? 'Padrão de abertura (marcado)' : 'Padrão de abertura'}</button>${opening ? `<button class="btn sm ghost" data-act="presetOpeningClear" data-v="${sec}" title="Voltar ao padrão do programa">Desmarcar</button>` : ''}
     ${badge}
   </div>`;
 }
@@ -143,6 +142,7 @@ function presetSnap(sec) {
   return JSON.stringify(keys.map(k => [k, env[k]])) + (sec === 'simulacao' ? JSON.stringify(S.init || {}) : '');
 }
 function updatePresetBadges() {
+  libUpdateBadges();
   document.querySelectorAll('[data-preset-dirty]').forEach(el => { const sec = el.dataset.presetDirty, base = (S.presetBase || {})[sec]; el.textContent = base && base.snap !== presetSnap(sec) ? 'Alterado' : ''; });
 }
 function section(key, title, body, meta = '', defOpen = true) {
@@ -236,7 +236,7 @@ function renderTop() {
   const modes = `<div class="modesw"><button class="${S.mode === 'sessao' ? 'on' : ''}" data-act="mode" data-v="sessao">Sandbox</button><button data-act="petriSoon" title="Chega na V11.1.0">Placa de Petri</button><button class="${S.mode === 'lab' ? 'on' : ''}" data-act="mode" data-v="lab">Viveiro</button></div>`;
   if (S.mode === 'lab') { top.innerHTML = `${brand}${modes}<div class="vsep"></div><span class="muted">Viveiro · experimentos, campanhas e replay gravado</span>`; return; }
   const ep = envPending().length, ip = initPending().length, paused = F?.paused;
-  top.innerHTML = `${brand}${modes}<div class="vsep"></div>
+  top.innerHTML = `${brand}${modes}<div class="vsep"></div>${libTopChip()}
     <div class="runinfo">
       <div class="kv"><small>Run</small><b class="mono" data-live="run">#${String(F?.run_id ?? '').slice(-7)}</b></div>
       <div class="kv"><small>Tick</small><b class="mono" data-live="tick">${fmt(F?.tick)}</b></div>
@@ -318,10 +318,7 @@ function tabSessao() {
       <button class="choice" style="border:0;background:none;flex:1" data-act="neural" data-v="${esc(o.key)}" ${o.compatible ? '' : 'disabled'}><span class="rd"></span>${o.color ? `<span class="sw-c" style="background:${esc(o.color)};margin-top:1px"></span>` : ''}<span><b>${esc(o.name)}</b><small>${esc(o.description)}</small></span></button>
       <button class="btn icon ghost" style="height:auto;width:38px;border-radius:0 8px 8px 0" data-act="viewInd" data-v="${esc(o.key)}" title="Ver o indivíduo">${ic('eye')}</button></div>`;
   const body = `
-    ${section('s-sim', 'Simulação · preset global', `
-      <div class="hint">Junta tudo: biologia, física, pressão, condições iniciais e o mapa. Carregar aplica na hora (as condições iniciais valem ao reiniciar). "Abrir com este" faz o programa abrir com o preset.</div>
-      ${presetBar('simulacao')}
-    `)}
+    ${section('s-sim', 'Simulação · preset global', libGlobalBox())}
     ${section('s-exec', 'Execução', `
       <div class="readouts">${ro('Tick', fmt(F?.tick), '', 'tick')}${ro('Células vivas', fmt(F?.population), '', 'cells')}${ro('Ticks/s', fmt(F?.tps), '', 'tps')}${ro('Publicação', fmt(F?.publish_hz) + ' Hz', '', 'pub')}${ro('Teto de cálculo (sem limitador)', fmt(F?.capacity_tps) + ' ticks/s', 'wide', 'cap')}</div>
       <div class="hint">Ticks/s é a velocidade real da sessão (1× ≈ 10 ticks/s). O teto é quanto o motor conseguiria sem o limitador de velocidade.</div>
@@ -359,11 +356,8 @@ function moveFactors(e, E) {
   return { speed: Math.pow(m, -E.move_speed), cost: Math.pow(m, E.move_cost) };
 }
 function pesoBlock() {
-  return `<div class="hint">O peso vem da <b>energia guardada</b>, não do raio: peso = 1 + energia ÷ energia de referência. A velocidade máxima cai e o custo do nado sobe com o peso. O basal continua pelo raio.</div>
-    ${toggle('env.move_on', 'Usar o peso da energia', 'Desligado = regra antiga (pelo raio)')}
-    ${slider('env.move_ref', 'Energia que dobra o peso', 100, 10000, 50, 'energia', '<span>com esta energia o peso é 2</span>')}
-    ${slider('env.move_speed', 'Impacto na velocidade', 0, 1.5, 0.05, 'expoente', '<span>velocidade máx. = 8 ÷ peso^isto · 0 = sem impacto</span>', 1, 2)}
-    ${slider('env.move_cost', 'Impacto no custo do nado', 0, 2, 0.05, 'expoente', '<span>custo do nado = 0,20 × peso^isto · 1 = proporcional ao peso</span>', 1, 2)}
+  // V13.0.0: os controles ficam nos grupos (presets.js); aqui o texto e o gráfico.
+  return `<div class="hint">O peso vem da <b>energia guardada</b>: peso = 1 + energia ÷ energia de referência. A velocidade máxima cai e o custo do nado sobe com o peso. O basal continua pelo raio.</div>
     <canvas id="moveChart" style="width:100%;height:230px;display:block;margin-top:6px;border:1px solid rgba(127,127,127,.25);border-radius:8px"></canvas>
     <div class="hint" style="margin-top:6px"><span style="color:#5fd3a0">━</span> velocidade máx. (% de 8) · <span style="color:#f08a5d">━</span> custo do nado (× de uma célula vazia) · tracejado = regra antiga · pontos = células vivas · mostra os valores dos campos antes de aplicar</div>
     <div id="moveTable"></div>`;
@@ -399,8 +393,8 @@ function drawMoveChart() {
 /* V11.0.2: abas em cards. As seções viram cards; clicar abre a seção; voltar (ou o botão voltar do mouse) sobe um nível. */
 const CARD = { on: false, sel: null, found: [], body: null, skip: new Set(), pass: new Set() };
 const CARD_INFO = {
-  'b-cel-rep': ['Reprodução', 'mínimo e limite de energia', 'cells'], 'b-dec': ['Decisões caras', 'custos de agir, queimar, fadiga', 'bolt'], 'b-peso': ['Peso da energia', 'energia guardada pesa no nado', 'pulse'], 'b-gen': ['Genoma e mutação', 'ligar ou desligar os genes mutadores', 'bio'],
-  'b-fito': ['Fitoplâncton', 'abiogênese, membrana, vermelho', 'bio'], 'b-bio': ['Biomassa', 'degradação, gravidade, mordida', 'colony'],
+  'b-rep': ['Reprodução', 'quando divide e quanto custa', 'cells'], 'b-dec': ['Decisões caras', 'mente, queimar, fagocitar, doar, sinais', 'bolt'], 'b-corpo': ['Corpo: tamanho e peso', 'energia guardada pesa no nado (com gráfico)', 'pulse'], 'b-gen': ['Genoma e mutação', 'genes mutadores', 'bio'],
+  'b-fito': ['Fitoplâncton', 'nascimento, vida, crescimento, vermelho', 'bio'], 'b-memb': ['Membrana da colônia', 'formação, defesa, manutenção, mecânica', 'colony'], 'b-bio': ['Biomassa', 'origem, degradação, gravidade, consumo', 'colony'],
   'a-corr': ['Corrente', 'modelo e intensidade', 'env'], 'a-sol': ['Sol', 'malha de luz, valores e preset', 'sun'], 'a-dens': ['Interações', 'anti-cramming', 'cells'], 'm-tools': ['Construção', 'paredes e preset de construção', 'map'],
 };
 function cardTab(tab, title, sub, extraHead, render, groups, homeExtra) {
@@ -413,15 +407,16 @@ function cardTab(tab, title, sub, extraHead, render, groups, homeExtra) {
     return `<div class="side-head"><button class="btn sm ghost" data-act="subBack">${ic('left')}${title}</button><h2>${info[0]}</h2>${extraHead || ''}</div><div class="side-body"><div class="sec-b" style="padding-top:12px">${CARD.body}</div></div>`;
   }
   const card = k => { const c = found[k]; if (!c) return ''; const info = CARD_INFO[k] || [c.title, '', 'chev']; const dirty = c.dirty || (k === 'm-tools' || k === 'a-sol') && !!F?.map_dirty;
-    return `<button class="choice cardnav" data-act="subOpen" data-v="${k}">${ic(info[2])}<span style="flex:1;min-width:0"><b>${info[0]}</b><small>${info[1]}</small></span>${dirty ? '<span class="dirtydot" title="alteração não aplicada"></span>' : ''}${ic('right')}</button>`; };
-  const home = groups.map(([g, keys]) => `<div class="grp">${g}</div>${keys.map(card).join('')}`).join('');
+    const lt = Object.keys(LIB_LUGAR).find(t => LIB_LUGAR[t][1] === k), cur = lt && STORE.data ? `<span class="cur">${esc(LIB.cur[lt] || FAB)}${libDirty(lt) ? ' · alterado' : ''}</span>` : '';
+    return `<button class="choice cardnav" data-act="subOpen" data-v="${k}">${ic(info[2])}<span style="flex:1;min-width:0"><b>${info[0]}</b><small>${info[1]}</small>${cur}</span>${dirty ? '<span class="dirtydot" title="alteração não aplicada"></span>' : ''}${ic('right')}</button>`; };
+  const home = groups.map(([g, keys, extra]) => `<div class="grp">${g}</div>${keys.map(card).join('')}${extra ? extra() : ''}`).join('');
   return head(title, sub, extraHead) + `<div class="side-body"><div class="sec-b" style="padding-top:8px">${home}${homeExtra ? homeExtra() : ''}</div></div>`;
 }
 function tabMundo() {
   CARD.skip = new Set(['p-sun-presets', 'm-build-presets', 'm-presets']); CARD.pass = new Set();
   return cardTab('mundo', 'Mundo', 'física e mapa', `<span data-pending="phys">${pendingPill(physPending())}</span>${F?.map_dirty ? '<span class="pill wa">mapa não aplicado</span>' : ''}`,
     () => { tabAmbiente(); tabMapa(); },
-    [['Física', ['a-corr', 'a-sol', 'a-dens']], ['Mapa', ['m-tools']]], worldPresets);
+    [['Física', ['a-corr', 'a-sol', 'a-dens']], ['Mapa', ['m-tools'], () => libBox('mundo')]]);
 }
 function worldPresets() {
   const st = STORE.data, presets = st?.map_presets || [];
@@ -431,70 +426,29 @@ function worldPresets() {
     ${presets.length ? `<div class="list">${presets.map(p => `<div class="li"><div class="meta"><b>${esc(p.name)}</b><small>${new Date(p.modified * 1000).toLocaleString('pt-BR')}</small></div><button class="btn sm" data-act="worldPresetLoad" data-v="${esc(p.file)}" data-name="${esc(p.name)}">Carregar</button><button class="btn sm ${S.delArm === p.file ? 'danger' : 'ghost'}" data-act="mapPresetDelete" data-v="${esc(p.file)}">${S.delArm === p.file ? 'Confirmar' : ic('x')}</button></div>`).join('')}</div>` : '<div class="hint">Nenhum preset do mundo salvo.</div>'}`;
 }
 function tabBiologiaCards() {
-  CARD.skip = new Set(); CARD.pass = new Set(['b-cel']);
+  CARD.skip = new Set(); CARD.pass = new Set();
   return cardTab('biologia', 'Biologia', 'células e fitoplâncton', `<span data-pending="bio">${pendingPill(bioPending())}</span>`, () => { tabBiologia(); },
-    [['Células', ['b-cel-rep', 'b-dec', 'b-peso', 'b-gen']], ['Fitoplâncton e biomassa', ['b-fito', 'b-bio']]]);
+    [['Células', ['b-rep', 'b-dec', 'b-corpo', 'b-gen'], () => libBox('celulas')], ['Fitoplâncton e biomassa', ['b-fito', 'b-memb', 'b-bio'], () => libBox('fito_biomassa')]]);
 }
 function tabBiologia() {
+  // V13.0.0: uma seção por preset local; os campos em grupos recolhíveis (presets.js).
   const body = `
-    ${section('b-cel', 'Células', `
-      ${section('b-cel-rep', 'Reprodução', `
-      ${presetBar('celulas')}
-      ${slider('env.min_repro', 'Mínimo reprodução', 1, 5000, 1, 'energia', '<span>acima disso o motor Reproduzir é aceito</span>')}
-      ${slider('env.limit', 'Limite obrigatório', 100, 20000, 50, 'energia', '<span>divisão forçada neste teto</span>')}
-      `)}
-      ${section('b-dec', 'Decisões caras', `
-      ${presetBar('decisoes')}
-      ${slider('env.mental', 'Custo mental', 0, 400, 1, 'por conexão/tick', '<span>100 = 0,0025</span>', MENTAL_SCALE, 0)}
-      ${slider('env.burn_intensity', 'Queimar · intensidade', 0, 5, 0.05, 'pontos/tick', '<span>pontos de membrana por tick numa célula de raio R, com o motor no máximo; a grande queima mais</span>', 1, 2)}
-      ${slider('env.burn_cost', 'Queimar · custo', 0, 10, 0.1, 'energia/ponto', '<span>energia por ponto numa célula de raio R; a grande paga menos por ponto</span>', 1, 1)}
-      ${slider('env.dc_idle', 'Cobrança sem alvo', 0, 2, 0.05, '× custo', '<span>Queimar e Fagocitar ligados sem alvo pagam esta fração do custo com alvo; 0 = regra antiga</span>', 1, 2)}
-      ${slider('env.dc_phago', 'Fagocitar · custo', 0, 2, 0.01, 'energia/tick', '<span>com o motor no máximo, numa célula de raio R (antes 0,04)</span>', 1, 2)}
-      ${slider('env.dc_fatigue', 'Fadiga', 0, 10, 0.1, '× no máximo', '<span>usar sem parar multiplica o custo de Queimar e Fagocitar por até 1 + este valor (~100 ticks seguidos); 0 = sem fadiga</span>', 1, 1)}
-      <div class="hint">Desde a V9.1 não existe mais limiar fixo: cada neurônio tem viés, inclinação e limiar no genoma. Abaixo do limiar, o motor não age nem cobra.</div>
-      ${slider('env.dc_division', 'Perda na divisão', 0, 30, 1, '% da energia', '<span>fração da energia do pai que se perde ao dividir</span>', 100, 0)}
-      ${slider('env.dc_donation', 'Doar · canal aberto', 0, 0.5, 0.01, 'energia/tick', '<span>custo de deixar o motor Doar ligado, com ou sem vizinho</span>', 1, 2)}
-      ${slider('env.dc_signal', 'Sinais químicos · custo', 0, 50, 1, '×', '<span>multiplica o custo de emitir PG (reforço) e P1–P3; 1 = antigo</span>', 1, 0)}
-      ${slider('env.dc_sensor', 'Sensores · custo de órgão', 0, 0.01, 0.0005, 'energia/tick', '<span>por sensor lido (químicos contam em dobro; a visão já paga pelo gene)</span>', 1, 4)}
-      `)}
-      ${section('b-peso', 'Peso da energia no movimento', presetBar('peso') + pesoBlock())}
-      ${section('b-gen', 'Genoma e mutação', `
-      ${toggle('env.mutators_on', 'Genes mutadores (mutação da mutação)', 'Desligado: todo bit muta na taxa base (1 em 1.024)')}
-      <div class="hint">Os genes mutadores continuam no genoma e passam para os filhos, mas ficam sem efeito enquanto isto estiver desligado. Vale ao aplicar e entra no preset de Reprodução.</div>
-      `)}
-    `)}
-    ${section('b-fito', 'Fitoplâncton', `
-      ${presetBar('fito')}
+    ${section('b-rep', 'Reprodução', `${libBar('reproducao')}${bioGroups('b-rep')}`)}
+    ${section('b-dec', 'Decisões caras', `${libBar('decisoes')}${bioGroups('b-dec')}
+      <div class="hint">Desde a V9.1 não existe mais limiar fixo: cada neurônio tem viés, inclinação e limiar no genoma. Abaixo do limiar, o motor não age nem cobra.</div>`)}
+    ${section('b-corpo', 'Corpo: tamanho e peso', `${libBar('corpo')}${pesoBlock()}${bioGroups('b-corpo')}`)}
+    ${section('b-gen', 'Genoma e mutação', `${libBar('genoma')}${bioGroups('b-gen')}
+      <div class="hint">Os genes mutadores continuam no genoma e passam para os filhos, mas ficam sem efeito enquanto isto estiver desligado.</div>`)}
+    ${section('b-fito', 'Fitoplâncton', `${libBar('fito')}
       <div class="readouts">${ro('No mapa', fmt(F?.food_count), '', 'food')}${ro('Vermelhos', fmt(F?.red_count ?? 0), '', 'red')}${ro('Vida sob sol', fmt(Math.round(S.env.lifetime * 1.5)) + ' ticks', '', 'lifeSun')}</div>
-      ${slider('env.emission', 'Nascimento por abiogênese', 0, 1, 0.01, 'fito/tick')}
-      ${slider('env.lifetime', 'Vida-base sem sol', 10, 6000, 10, 'ticks', '<span>sob sol recebe 1,5×</span>')}
-      ${slider('env.phyto_gen', 'Geração no sol', 0, 5.5, 0.01, 'energia/tick', '<span>energia que o fito gera em luz plena; só a parte do estoque faz ele crescer (taxa antiga × 276)</span>', 1, 2)}
-      ${slider('env.phyto_limit', 'Limite do fito', 10, 500, 1, 'energia', '<span>estoque em que ele se divide (a área dobra)</span>')}
-      ${slider('env.phyto_flip', 'Chance de flip por bit', 0, 20, 0.1, '%', '<span>mutação do genoma do fito em cada divisão</span>', 100, 1)}
-      ${slider('env.membrane_min_colony', 'Membrana · colônia mínima', 1, 60, 1, 'fitos', '<span>colônia menor que isto não forma membrana (nem aparece)</span>')}
-      ${slider('env.membrane_block', 'Membrana · grossura que bloqueia', 0, 100, 0.5, 'pontos', '<span>abaixo disto a membrana não segura células nem protege a comida; queimar até aqui abre passagem</span>', 1, 1)}
-      ${slider('env.membrane_max', 'Membrana · grossura máxima', 5, 500, 1, 'pontos', '<span>teto da grossura de qualquer colônia</span>')}
-      ${slider('env.phyto_metab', 'Fito · metabolismo', 0, 0.2, 0.005, 'energia/tick', '<span>todo fito (vermelho também) gasta isto do estoque por tick. Estoque abaixo de zero = morte por fome, sem biomassa (100 ticks de carência ao nascer)</span>', 1, 3)}
-      ${slider('env.red_chance', 'Fito vermelho · chance', 0, 20, 0.1, '%', '<span>chance de um fito nascer vermelho numa colônia com membrana (2% = 1 em 50). Ele não faz fotossíntese nem se divide: digere a biomassa presa da colônia, fica com 10% e repassa 90% a toda a colônia</span>', 100, 1)}
-      ${slider('env.red_consumption', 'Fito vermelho · consumo', 0, 5, 0.01, 'energia/tick', '<span>biomassa presa que cada vermelho digere por tick (padrão 0,31: ele repassa metade do que um fito gera em luz plena). Sem biomassa, ele definha e morre</span>', 1, 2)}
-      ${slider('env.membrane_knee', 'Joelho da membrana', 10, 2000, 10, 'pontos', '<span>depois dele, engrossar rende cada vez menos</span>')}
-      ${slider('env.membrane_decay', 'Desgaste da membrana', 0, 1, 0.01, '%/tick', '<span>sustentação: a reserva perde isso por tick</span>', 100, 2)}
-      ${slider('env.membrane_regen', 'Regeneração do trecho', 0, 2, 0.01, 'pontos/tick', '<span>manutenção: um trecho atacado volta para a grossura da colônia</span>', 1, 2)}
-      ${slider('env.membrane_adhesion', 'Adesão da membrana', 0, 0.2, 0.005, '', '<span>a membrana gruda no que toca; com a tensão, borda elástica pode engolir a célula</span>', 1, 3)}
-      ${slider('env.membrane_tension', 'Tensão da membrana', 0, 0.2, 0.005, '', '<span>fecha reentrâncias; fitos de coesão alta cedem menos</span>', 1, 3)}
-      <div class="hint">Cor do fito: verde = estoque (faz filhos), marrom = membrana, amarelo = coesão, vermelho = Doomsday Protocol (digere a biomassa presa e repassa). Coesão (amarelo) deixa as ligações mais fortes e a borda mais rígida; membrana (marrom) engrossa a membrana da colônia toda.</div>
-    `)}
-    ${section('b-bio', 'Biomassa', `
-      ${presetBar('biomassa')}
+      ${bioGroups('b-fito')}
+      <div class="hint">Cor do fito: verde = estoque (faz filhos), marrom = membrana, amarelo = coesão, vermelho = Doomsday Protocol (digere a biomassa presa e repassa).</div>`)}
+    ${section('b-memb', 'Membrana da colônia', `${libBar('membrana')}${bioGroups('b-memb')}
+      <div class="hint">Coesão (amarelo) deixa as ligações mais fortes e a borda mais rígida; membrana (marrom) engrossa a membrana da colônia toda.</div>`)}
+    ${section('b-bio', 'Biomassa', `${libBar('biomassa')}
       <div class="readouts">${ro('Bolotas', fmt(F?.biomass ? F.biomass.length / 3 : 0), '', 'bioCount')}</div>
-      ${slider('env.biomass_decay', 'Biomassa solta · degradação', 0, 0.1, 0.001, '%/tick', '<span>parte da energia da biomassa solta que some por tick (0,01% = 1/10.000). A reserva presa numa colônia com membrana não degrada</span>', 100, 3)}
-      ${slider('env.biomass_yield', 'Rendimento na morte', 0, 100, 1, '%', '<span>parte da energia de quem morre de velhice (fito ou célula) que vira biomassa; fome não deixa nada</span>', 100, 0)}
-      ${slider('env.biomass_gravity', 'Gravidade', 0, 100, 1, '', '<span>atração entre as partículas (0 = desligada); quem encosta se funde</span>')}
-      ${slider('env.biomass_range', 'Alcance da gravidade', 20, 300, 5, 'unid.', '<span>cresce um pouco com o tamanho da bolota, até 300</span>')}
-      ${slider('env.biomass_bite', 'Mordida', 0, 200, 1, '% de um fito/tick', '<span>por tick encostada, × área da célula (100% = 50 de energia)</span>', 100, 0)}
-      ${slider('env.biomass_smell', 'Cheiro (PF)', 0, 100, 1, '% de um fito', '<span>PF por 50 de energia de biomassa, relativo a um fito</span>', 100, 0)}
-      <div class="hint">Biomassa: marrom. A que nasce de um fito dentro de uma colônia fica presa nela (contorno mais escuro) e só fica solta quando a colônia acaba.</div>
-    `)}`;
+      ${bioGroups('b-bio')}
+      <div class="hint">Biomassa: marrom. A que nasce de um fito dentro de uma colônia fica presa nela (contorno mais escuro) e só fica solta quando a colônia acaba.</div>`)}`;
   return head('Biologia', 'Células e fitoplâncton · valem ao aplicar', `<span data-pending="bio">${pendingPill(bioPending())}</span>`) + `<div class="side-body">${body}</div>`;
 }
 
@@ -503,14 +457,14 @@ function tabAmbiente() {
   const dirty = !!F?.map_dirty;
   const body = `
     ${section('a-corr', 'Física do mapa · Corrente', `
-      ${presetBar('corrente')}
+      ${libBar('corrente')}
       ${toggle('env.flow_on', 'Corrente ligada')}
       ${slider('env.flow_intensity', 'Intensidade', 0, 100, 1, '%', '', 100, 0)}
       <div class="field"><div class="field-top"><label>Modelo</label></div>${segF('env.flow_preset', ['Clássico', 'Oásis', 'Esquerda', 'Redemoinho', 'Circular'])}</div>
       <div class="hint">Clássico: recirculante com giros locais. Esquerda: vento contínuo. Oásis: giro em torno do oásis. Redemoinho: espiral que abre do centro e vira anel na borda. Circular: anéis girando em torno do centro. Vetores: aba Camadas.</div>
     `)}
     ${section('a-sol', 'Sol', `
-      ${presetRow('sun')}
+      ${libBar('sol')}
       ${slider('env.sun_intensity', 'Intensidade do sol', 0, 100, 1, '%', '<span>escala toda a luz pintada</span>', 100, 0)}
       ${slider('env.sun_basal', 'Luz basal', 0, 10, 0.1, '%', '<span>luz no mapa inteiro, até na sombra</span>', 100, 1)}
       ${slider('env.sun_threshold', 'Luz mínima para reproduzir', 0, 100, 1, '%', '<span>abaixo disso o fitoplâncton não se multiplica</span>', 100, 0)}
@@ -526,7 +480,7 @@ function tabAmbiente() {
     `)}
     ${section('p-sun-presets', 'Presets de sol', presetList('sun'))}
     ${section('a-dens', 'Interações', `
-      ${presetBar('interacoes')}
+      ${libBar('interacoes')}
       ${toggle('env.ac_on', 'Anti-cramming', 'Separa células sobrepostas')}
       ${slider('env.ac_force', 'Força', 0, 1, 0.05)}
       ${slider('env.ac_distance', 'Espaço mínimo', 1, +(INFO.max_exclusion / INFO.min_exclusion).toFixed(2), 0.05, '× contato', '', 1 / INFO.min_exclusion, 2)}
@@ -542,7 +496,7 @@ function tabMapa() {
   const presets = st?.map_presets || [];
   const body = `
     ${section('m-tools', 'Construção', `
-      ${presetRow('build')}
+      ${libBar('construcao')}
       <div class="seg">${tools.map(([id, l, i]) => `<button class="${S.mapTool === id ? 'on' : ''}" data-act="tool" data-v="${id}" style="display:flex;align-items:center;justify-content:center;gap:5px">${ic(i)}${l}</button>`).join('')}</div>
       <div class="field"><div class="field-top"><label>Raio do pincel</label><span class="unit">pixels do mapa</span><input class="num" type="number" data-g="brush" min="0" max="12" value="${S.brush}"></div><input type="range" data-g="brush" min="0" max="12" step="1" value="${S.brush}"></div>
       <div class="hint">Parede e Borracha: arraste na arena para pintar. Nada entra no mundo antes de aplicar o mapa. O sol fica no card Sol.</div>
@@ -588,6 +542,7 @@ function presetList(kind) {
 const STORE = { data: null };
 async function refreshStorage() {
   try { STORE.data = await invoke('storage'); } catch { return; }
+  libOnStorage(); renderTop();
   // V9.4.0: Biologia e Pressão também têm presets (antes não redesenhavam).
   if (['mundo', 'sessao', 'biologia', 'pressao'].includes(S.tab)) renderPanel();
   if (S.drawer === 'runs') renderLayer();
@@ -1563,6 +1518,7 @@ function drawerContent(d) {
   return '';
 }
 function modalContent(m) {
+  if (m === 'lib') return libModal();
   const shell = (t, p, f) => `<div class="modal" data-stop="1"><div class="modal-b"><h3>${t}</h3>${p}</div><div class="modal-f">${f}</div></div>`;
   if (m === 'restart') return shell('Reiniciar a sessão?', `<p>A run atual (tick ${fmt(F?.tick)}) será descartada e uma nova começa com as condições iniciais${initPending().length ? ' editadas' : ''} e o mapa do editor.</p><p>Nesta versão ainda não dá para salvar a run antes.</p>`, `<button class="btn ghost" data-act="closeLayer">Cancelar</button><button class="btn pri" data-act="restart">Reiniciar</button>`);
   if (m === 'saveInd') {
@@ -1665,7 +1621,7 @@ const ACT = {
   presetOpening(sec) { sec = sec || 'simulacao'; const file = ACT.presetPicked(sec); if (file) { send({ type: 'opening_preset', secao: sec, file }); setTimeout(refreshStorage, 500); } },
   presetOpeningClear(sec) { send({ type: 'opening_preset', secao: sec || 'simulacao', file: null }); setTimeout(refreshStorage, 500); },
   mode(v) { S.mode = v; S.speedMenu = false; S.demoFull = false; S.pressFull = false; renderAll(); },
-  tab(v) { if (S.tab === v && !S.collapsed) S.collapsed = true; else { if (S.tab !== v) { S.navHist = (S.navHist || []).concat(S.tab).slice(-20); } S.tab = v; S.collapsed = false; } S.mapTool = 'none'; sendColonyPanel(); renderRail(); renderPanel(); renderStage(); },
+  tab(v) { if (S.tab === v && !S.collapsed) S.collapsed = true; else { if (S.tab !== v) { S.navHist = (S.navHist || []).concat(S.tab).slice(-20); if (v === 'biologia' || v === 'mundo') { S.sub = S.sub || {}; S.sub[v] = null; } } S.tab = v; S.collapsed = false; } S.libPop = null; S.mapTool = 'none'; sendColonyPanel(); renderRail(); renderPanel(); renderStage(); },
   // V9.5.0: painel da colônia
   colOpen(id) { openColony(+id); },
   colList() { S.colonySel = null; S.colFollow = false; sendColonyPanel(); renderPanel(); },
@@ -1784,6 +1740,7 @@ const ACT = {
   askDelete() { S.modal = 'delInd'; S.drawer = null; renderLayer(); },
   deleteInd(v) { S.modal = null; renderLayer(); send({ type: 'delete_individual', key: v }); say('Indivíduo apagado do banco'); },
 };
+Object.assign(ACT, LIB_ACT); // V13.0.0: presets (presets.js)
 async function refreshCatalog() {
   try {
     CATALOG = await invoke('neural_catalog');
@@ -1840,6 +1797,8 @@ document.addEventListener('input', e => {
   if (t.dataset.g === 'demoWin') { S.demoWin = t.value; if (t.value === 'custom' && !S.demoRange) { const w = windowSamples(); S.demoRange = { from: w[0]?.tick ?? 0, to: w[w.length - 1]?.tick ?? 1 }; } demoRender(); return; }
   if (t.dataset.g === 'sunPick' || t.dataset.g === 'buildPick') { S[t.dataset.g] = t.value; renderPanel(); return; }
   if (t.dataset.g === 'popQuery') { S.popQuery = t.value; const q = t.value.toLowerCase(); document.querySelectorAll('[data-popname]').forEach(el => { el.style.display = !q || el.dataset.popname.includes(q) ? '' : 'none'; }); return; }
+  if (t.dataset.g === 'libQ') { S.libQ = t.value; const pos = t.selectionStart; renderPanel(); const q = document.querySelector('[data-g="libQ"]'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } return; }
+  if (t.dataset.g === 'libOpening') { const n = S.libM?.stack?.at(-1)?.n; if (!n) return; ACT.libSetOpen(t.checked ? n : FAB); return; }
   if (t.dataset.g === 'runName') { S.runName = t.value; return; }
   if (t.dataset.g === 'mapName') { S.mapName = t.value; return; }
   if (['sunPresetName', 'buildPresetName', 'mixSun', 'mixBuild'].includes(t.dataset.g)) { S[t.dataset.g] = t.value; return; }
@@ -1848,11 +1807,14 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('keydown', e => {
   const typing = e.target.matches('input,textarea,select');
+  if (e.target.id === 'libSaveName' && e.key === 'Enter') { ACT.libSaveNew(); return; }
+  if (e.target.id === 'libNewName' && e.key === 'Enter') { ACT.libRenameOk(); return; }
   if (e.target.id === 'saveName' && e.key === 'Enter') { const b = document.querySelector('[data-act="saveInd"]'); if (b) ACT.saveInd(b.dataset.v); return; }
   if (e.target.dataset?.g === 'cellSearch' && e.key === 'Enter') { const id = +e.target.value; if (F?.ids.includes(id)) selectCell(id); else say('Nenhuma célula viva com esse id', false); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (S.mode !== 'lab') ACT.drawer('runs'); return; }
   if (e.key === 'Escape') {
     if (S.drawer || S.modal) { S.drawer = null; S.modal = null; renderLayer(); return; }
+    if (S.libPop) { S.libPop = null; renderPanel(); return; }
     if (F?.headless) { ACT.headlessOff(); return; }
     if (S.flagPlacing) { say(`Flag ${S.flagPlacing} fica só com o momento (sem lugar)`, true); S.flagPlacing = null; renderStage(); return; }
     if (S.insert) { ACT.insert(); return; }
@@ -2156,6 +2118,7 @@ function drawFlow() {
 let lastStroke = 0;
 function stroke(wx, wy) {
   const now = performance.now(); if (now - lastStroke < 25) return; lastStroke = now;
+  LIB.touched[SUN_TOOLS.includes(S.mapTool) ? 'sol' : 'construcao'] = true;
   if (SUN_TOOLS.includes(S.mapTool)) { send({ type: 'map_sun_paint', x: wx, y: wy, radius: SUNB.radius, peak: SUNB.peak, hardness: SUNB.hardness, erase: S.mapTool === 'shade' }); return; }
   send({ type: 'map_stroke', erase: S.mapTool === 'eraser', x: wx, y: wy, radius: S.brush });
 }

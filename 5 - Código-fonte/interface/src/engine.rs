@@ -877,6 +877,30 @@ pub enum UiCommand {
         secao: Option<String>,
         file: Option<String>,
     },
+    /// V13.0.0: biblioteca de presets (ver `biblioteca.rs`). Carregar aplica
+    /// o preset e toda a cadeia abaixo dele.
+    LibraryLoad { tipo: String, nome: String },
+    /// Salva um preset de parâmetros (local), geral ou global. `env` pode
+    /// trazer o `EnvSettings` inteiro: só as chaves do tipo ficam.
+    LibrarySave {
+        tipo: String,
+        nome: String,
+        #[serde(default)]
+        env: serde_json::Map<String, serde_json::Value>,
+        #[serde(default)]
+        partes: std::collections::BTreeMap<String, String>,
+        #[serde(default)]
+        init: Option<serde_json::Value>,
+        #[serde(default)]
+        origem: Option<String>,
+        #[serde(default)]
+        base: Option<String>,
+    },
+    LibraryDelete { tipo: String, nome: String },
+    LibraryRename { tipo: String, nome: String, novo: String },
+    LibraryDuplicate { tipo: String, nome: String, novo: String },
+    /// Preset global com que o programa abre; `None` = padrão de fábrica.
+    LibraryOpening { nome: Option<String> },
 }
 
 enum Command {
@@ -2542,6 +2566,95 @@ impl WorkerState {
                     Err(erro) => self.say(format!("Não foi possível marcar a abertura: {erro}"), false),
                 }
             }
+            UiCommand::LibraryLoad { tipo, nome } => {
+                let base = pasta_dados(shared);
+                embutidos::garantir_embutidos(&base);
+                let (fabrica_env, fabrica_init) = crate::padrao::fabrica_em_json();
+                match crate::biblioteca::resolver(&base, &tipo, &nome, &fabrica_env, &fabrica_init) {
+                    Ok(r) => {
+                        if let Some(file) = r.construcao.clone() {
+                            self.handle(UiCommand::BuildPresetLoad { file }, shared);
+                        }
+                        if let Some(file) = r.sol.clone() {
+                            self.handle(UiCommand::SunPresetLoad { file }, shared);
+                        }
+                        let env = crate::padrao::mesclar(self.env.clone(), Some(&serde_json::Value::Object(r.env)));
+                        if let Some(init) = r.init.as_ref() {
+                            self.init = crate::padrao::mesclar(self.init.clone(), Some(init));
+                        }
+                        self.handle(UiCommand::Apply { env }, shared);
+                        self.env_version += 1;
+                        if let Some(gravacao) = self.gravacao.as_mut() {
+                            let tick = self.world.tick;
+                            gravacao.eco(tick, "preset_carregado", serde_json::json!({ "resumo": format!("preset {tipo}: {nome}"), "tipo": tipo, "nome": nome }));
+                        }
+                        self.say(
+                            if r.init.is_some() {
+                                format!("Preset “{nome}” carregado (as condições iniciais valem ao reiniciar)")
+                            } else {
+                                format!("Preset “{nome}” carregado")
+                            },
+                            true,
+                        );
+                    }
+                    Err(erro) => self.say(format!("Não foi possível carregar o preset “{nome}”: {erro}"), false),
+                }
+            }
+            UiCommand::LibrarySave { tipo, nome, env, partes, init, origem, base } => {
+                let pasta = pasta_dados(shared);
+                let resultado = match tipo.as_str() {
+                    crate::biblioteca::SOL | crate::biblioteca::CONSTRUCAO if nome.trim() == crate::biblioteca::FABRICA => {
+                        Err(std::io::Error::other("escolha outro nome (o padrão de fábrica não pode ser substituído)"))
+                    }
+                    crate::biblioteca::SOL => {
+                        // O sol salvo usa os valores da tela (ainda não aplicados), se vieram.
+                        let env_tela = crate::padrao::mesclar(self.env.clone(), Some(&serde_json::Value::Object(env)));
+                        embutidos::salvar_sol(&pasta, &PresetDeSol::novo(nome.trim(), &self.applied_map, &env_tela))
+                    }
+                    crate::biblioteca::CONSTRUCAO => {
+                        embutidos::salvar_construcao(&pasta, &PresetDeConstrucao::novo(nome.trim(), &self.applied_map))
+                    }
+                    _ => crate::biblioteca::salvar(
+                        &pasta,
+                        crate::biblioteca::Preset {
+                            formato: 2,
+                            tipo: tipo.clone(),
+                            nome: nome.clone(),
+                            origem: origem.unwrap_or_else(|| "meu".to_owned()),
+                            env,
+                            partes,
+                            init,
+                            base,
+                        },
+                    ),
+                };
+                match resultado {
+                    Ok(_) => self.say(format!("Preset “{}” salvo", nome.trim()), true),
+                    Err(erro) => self.say(format!("Não foi possível salvar o preset: {erro}"), false),
+                }
+            }
+            UiCommand::LibraryDelete { tipo, nome } => match crate::biblioteca::apagar(&pasta_dados(shared), &tipo, &nome) {
+                Ok(()) => self.say(format!("Preset “{nome}” apagado"), true),
+                Err(erro) => self.say(format!("Não foi possível apagar: {erro}"), false),
+            },
+            UiCommand::LibraryRename { tipo, nome, novo } => match crate::biblioteca::renomear(&pasta_dados(shared), &tipo, &nome, &novo) {
+                Ok(()) => self.say(format!("“{nome}” agora se chama “{}”", novo.trim()), true),
+                Err(erro) => self.say(format!("Não foi possível renomear: {erro}"), false),
+            },
+            UiCommand::LibraryDuplicate { tipo, nome, novo } => match crate::biblioteca::duplicar(&pasta_dados(shared), &tipo, &nome, &novo) {
+                Ok(()) => self.say(format!("Cópia salva como “{}”", novo.trim()), true),
+                Err(erro) => self.say(format!("Não foi possível duplicar: {erro}"), false),
+            },
+            UiCommand::LibraryOpening { nome } => match crate::biblioteca::marcar_abertura(&pasta_dados(shared), nome.as_deref()) {
+                Ok(()) => self.say(
+                    match nome {
+                        Some(nome) => format!("O programa vai abrir com “{nome}”"),
+                        None => "O programa vai abrir com o padrão de fábrica".to_owned(),
+                    },
+                    true,
+                ),
+                Err(erro) => self.say(format!("Não foi possível marcar a abertura: {erro}"), false),
+            },
             UiCommand::SunPresetSave { name } => {
                 let preset = PresetDeSol::novo(&name, &self.applied_map, &self.env);
                 match embutidos::salvar_sol(&pasta_dados(shared), &preset) {
