@@ -390,6 +390,18 @@ table.res.mono th,table.res.mono td{padding:5px 6px;white-space:normal}
 .gh .chev{color:var(--mu2);transition:transform .15s;transform:rotate(-90deg);display:inline-flex}
 .gsec.open .gh .chev{transform:none}
 .gb{padding:4px 12px 14px;display:flex;flex-direction:column;gap:12px}
+/* ---------- V13.3.0: população inicial, inserir e fito ---------- */
+.defbox{display:flex;align-items:center;gap:10px;border:1px solid rgba(227,179,65,.45);background:var(--was);border-radius:8px;padding:8px 10px}
+.defbox.ok{border-color:rgba(95,191,134,.45);background:rgba(95,191,134,.1)}
+.insbox{display:flex;align-items:center;gap:10px;border:1px solid var(--acb);background:var(--acs);border-radius:8px;padding:8px 10px}
+.insbox.empty2{border-style:dashed;border-color:var(--bd2);background:none}
+.gbits{display:flex;flex-direction:column;gap:4px}
+.gl{display:grid;grid-template-columns:90px 1fr 34px;gap:8px;align-items:center;font-size:12px}
+.bitrow{display:grid;grid-template-columns:repeat(8,1fr);gap:2px}
+.bitrow i{height:10px;border-radius:2px;background:var(--s4)}
+.bitrow i.b{background:var(--ok)}
+.split{display:flex;height:10px;border-radius:5px;overflow:hidden;gap:2px}
+.noanim .drawer,.noanim .modal{animation:none}
 </style>
 </head>
 <body>
@@ -419,5 +431,6 @@ table.res.mono th,table.res.mono td{padding:5px 6px;white-space:normal}
 <script src="presets.js"></script>
 <script src="app.js"></script>
 <script src="petri.js"></script>
+<script src="seres.js"></script>
 </body>
 </html>

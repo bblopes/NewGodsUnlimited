@@ -80,6 +80,8 @@ function libWhy(t) {
     if (LIB.cur[p] !== salvo) out.push(`${LIB_NOME[p]}: trocado para “${LIB.cur[p]}”`);
     else if (libWhy(p).length) out.push(`${LIB_NOME[p]} alterado`);
   }
+  // V13.3.0: a população inicial padrão fica no preset global.
+  if (t === 'simulacao' && S.init && S.init.neural !== popDefaultKey()) out.push(`População inicial: ${neuralOption(S.init.neural).name}`);
   return out;
 }
 const libDirty = t => libWhy(t).length > 0;
@@ -144,23 +146,27 @@ function libComp(t) {
       ${troc ? `<span class="alt" title="o preset salvo aponta para ${esc(salvo)}">trocado</span>` : alt ? '<span class="alt">● alterado</span>' : '<span class="muted" style="font-size:11px" title="igual ao salvo">✓</span>'}
       <button class="btn icon sm" data-act="libGoto" data-v="${p}" title="Abrir ${esc(LIB_NOME[p])} para mexer nos valores">${ic('right')}</button>
       ${open ? libPopList(p) : ''}</div>`;
-  }).join('')}${t === 'simulacao' ? `<div class="crow" style="cursor:default"><span class="k">Condições iniciais</span><span class="v">seed ${esc(it.init?.seed ?? '')} · ${fmt(it.init?.cells)} células</span><span class="muted" style="font-size:11px">ao reiniciar</span></div>` : ''}</div>`;
+  }).join('')}${t === 'simulacao' ? `<div class="crow" style="cursor:default"><span class="k">Condições iniciais</span><span class="v">seed ${esc(it.init?.seed ?? '')} · ${fmt(it.init?.cells)} células · ${esc(neuralOption(it.init?.neural || 'baseline').name)}</span><span class="muted" style="font-size:11px">ao reiniciar</span></div>` : ''}</div>`;
 }
 function libBox(t) {
   return `<div class="gbox" id="lib-${t}"><h4>${ic('layers')}${esc(LIB_TITULO(t))}</h4>${libBar(t)}${libComp(t)}</div>`;
 }
-function libGlobalBox() {
-  const ab = libData()?.abertura || FAB;
-  return `<div class="gbox" id="lib-simulacao"><h4>${ic('session')}Preset global da simulação</h4>
-    <div class="hint">O orquestrador: aponta para os presets gerais (Células, Fito e biomassa, Mundo), que apontam para as partes. Escolha o preset de cada linha aqui mesmo e salve; a seta abre a seção. Pressão fica fora.</div>
-    <div class="openbox">${ic('flag')}<span style="flex:1;min-width:0"><span class="lbl">O programa abre com</span><br><b>${esc(ab)}</b></span><button class="btn sm" data-act="libOpenPick">Trocar</button></div>
-    ${libBar('simulacao')}${libComp('simulacao')}</div>`;
+/* V13.3.0: o preset global abre só pelo chip do topo, numa gaveta. */
+function libGlobalDrawer() {
+  return `<div class="drawer" data-stop="1"><div class="drawer-h"><div style="flex:1"><h3>Preset global da simulação</h3><p>Aponta para os presets gerais (Células, Fito e biomassa, Mundo) e guarda as condições iniciais. Escolha o preset de cada linha aqui mesmo e salve; a seta abre a seção. Pressão fica fora.</p></div><button class="btn icon ghost" data-act="closeLayer">${ic('x')}</button></div>
+    <div class="drawer-b">${libData() ? `<div class="openbox">${ic('flag')}<span style="flex:1;min-width:0"><span class="lbl">O programa abre com</span><br><b>${esc(libData().abertura || FAB)}</b></span><button class="btn sm" data-act="libOpenPick">Trocar</button></div>
+      ${libBar('simulacao')}${libComp('simulacao')}` : '<div class="hint">Carregando os presets…</div>'}</div></div>`;
+}
+/* População inicial padrão: a do preset global carregado (fábrica = Baseline). */
+function popDefaultKey() {
+  const it = libFind('simulacao', LIB.cur.simulacao || FAB);
+  return it?.init?.neural || libData()?.fabrica_init?.neural || 'baseline';
 }
 /* Linha curta no topo da tela. */
 function libTopChip() {
   if (!STORE.data) return '';
   const cur = LIB.cur.simulacao || FAB, ab = libData()?.abertura, w = libDirty('simulacao');
-  return `<button class="topchip" data-act="libGoto" data-v="simulacao" title="Preset global: ${esc(cur)}"><span style="display:flex;flex-direction:column;line-height:1.1;min-width:0"><small>preset global${cur === ab ? ' · abertura' : ''}</small><b>${esc(cur)}</b></span><span class="alt" data-lib-alt="simulacao">${w ? '● alterado' : ''}</span></button>`;
+  return `<button class="topchip" data-act="libGlobal" title="Preset global: ${esc(cur)}"><span style="display:flex;flex-direction:column;line-height:1.1;min-width:0"><small>preset global${cur === ab ? ' · abertura' : ''}</small><b>${esc(cur)}</b></span><span class="alt" data-lib-alt="simulacao">${w ? '● alterado' : ''}</span></button>`;
 }
 function libUpdateBadges() {
   document.querySelectorAll('[data-lib-alt]').forEach(el => { const w = libWhy(el.dataset.libAlt); el.textContent = w.length ? '● alterado' : ''; el.title = w.join('\n'); });
@@ -247,7 +253,9 @@ function libLoad(t, n) {
   S.libPop = null;
 }
 function libGoto(t) {
+  if (t === 'simulacao') { S.libPop = null; S.libM = null; S.modal = null; S.drawer = 'global'; renderLayer(); return; }
   const [tab, card] = LIB_LUGAR[t];
+  if (S.drawer === 'global') S.drawer = null;
   S.modal = null; S.libM = null; S.libPop = null; renderLayer();
   S.tab = tab; S.collapsed = false; S.sub = S.sub || {}; S.sub[tab] = card; S.mapTool = 'none';
   renderRail(); renderPanel(); renderStage();
@@ -299,6 +307,18 @@ const LIB_ACT = {
   libOpenPick() { S.libM = { mode: 'open' }; S.modal = 'lib'; renderLayer(); },
   libSetOpen(n) { send({ type: 'library_opening', nome: n === FAB ? null : n }); if (libData()) libData().abertura = n === FAB ? null : n; S.modal = null; S.libM = null; renderLayer(); renderPanel(); renderTop(); },
   libGoto(t) { libGoto(t); },
+  libGlobal() { libGoto('simulacao'); },
+  // V13.3.0: "Definir como padrão" grava a população inicial no preset global carregado.
+  popDefault() {
+    const nome = LIB.cur.simulacao || FAB, it = libFind('simulacao', nome);
+    if (!it || it.origem === 'fabrica') { say('O padrão de fábrica não muda: salve um preset global seu', false); S.drawer = 'global'; ACT.libSave('simulacao'); return; }
+    const init = { ...(it.init || S.init), neural: S.init.neural };
+    send({ type: 'library_save', tipo: 'simulacao', nome, env: { ...S.env }, partes: { ...(it.partes || {}) }, init });
+    it.init = init; it.modified = Math.floor(Date.now() / 1000);
+    say(`Padrão da população inicial: ${neuralOption(S.init.neural).name} (no preset global “${nome}”)`);
+    renderPanel(); renderTop();
+  },
+  goInsert() { S.tab = 'seres'; S.collapsed = false; S.sub = S.sub || {}; S.sub.seres = null; renderRail(); renderPanel(); },
   grp(id) { S.grpOpen = S.grpOpen || {}; S.grpOpen[id] = !S.grpOpen[id]; renderPanel(); },
   grpAll(ids) { S.grpOpen = S.grpOpen || {}; const l = ids.split(','), all = l.every(i => S.grpOpen[i]); l.forEach(i => { S.grpOpen[i] = !all; }); renderPanel(); },
 };

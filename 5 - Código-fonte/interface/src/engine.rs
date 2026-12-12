@@ -735,20 +735,37 @@ pub fn flow_preset_from(name: &str) -> FlowPreset {
 
 /// Indivíduos embutidos: gerados pelo código, sempre presentes no banco e
 /// impossíveis de apagar. O Baseline é o padrão de toda run nova.
+/// V13.3.0: o Baseline passa a ser o antigo PF guia e o Ideal é o antigo
+/// Baseline automutação (a chave continua `baseline_auto`, para saves e
+/// presets antigos). O Baseline antigo saiu; a chave `pfguia` vira apelido.
 const BASELINE_KEY: &str = "baseline";
 const PF_GUIDE_KEY: &str = "pfguia";
 const BASELINE_AUTO_KEY: &str = "baseline_auto";
 
+/// O Baseline (antigo PF guia): escolhe um eixo de cada vez pelo PF e se
+/// divide no fim da vida.
+fn baseline_genome() -> Genome {
+    let guide = Genome::food_gradient_ideal();
+    guide.with_last_hour_reproduction().unwrap_or(guide)
+}
+
 fn builtin_genome(key: &str) -> Option<Genome> {
     match key {
-        BASELINE_KEY => Some(Genome::baseline()),
+        BASELINE_KEY | PF_GUIDE_KEY => Some(baseline_genome()),
         BASELINE_AUTO_KEY => Some(Genome::baseline_automutation()),
-        PF_GUIDE_KEY => {
-            let guide = Genome::food_gradient_ideal();
-            Some(guide.with_last_hour_reproduction().unwrap_or(guide))
-        }
         _ => None,
     }
+}
+
+/// V13.3.0: genoma médio (bit a bit pela maioria) das células vivas:
+/// `avg:pop` para a população inteira ou `avg:node:<id>` para um nó da árvore.
+fn average_genome(key: &str, world: &World) -> Option<Genome> {
+    let rest = key.strip_prefix("avg:")?;
+    if rest == "pop" {
+        return Genome::majority(world.organisms.iter().map(|organism| &organism.genome));
+    }
+    let node: u32 = rest.strip_prefix("node:")?.parse().ok()?;
+    Genome::majority(world.organisms.iter().filter(|organism| organism.lineage_node == node).map(|organism| &organism.genome))
 }
 
 /// Genoma de um indivíduo do banco (embutido ou salvo).
@@ -797,7 +814,25 @@ pub enum UiCommand {
     Restart { init: InitSettings, env: EnvSettings },
     Insert { x: f32, y: f32, neural: String },
     /// V11.0.1: inserir um fitoplâncton no ponto clicado.
-    InsertPhyto { x: f32, y: f32 },
+    /// V13.3.0: `genes` = bits ligados de Estoque, Membrana, Coesão e
+    /// Longevidade (0 a 8 cada); sem ele, o genoma é sorteado.
+    InsertPhyto {
+        x: f32,
+        y: f32,
+        #[serde(default)]
+        genes: Option<[u8; 4]>,
+    },
+    /// V13.3.0: painel Fitoplâncton › Indivíduo: aberto e o fito observado
+    /// (por id, ou o mais perto de `x, y`).
+    PhytoPanel {
+        open: bool,
+        #[serde(default)]
+        id: Option<u32>,
+        #[serde(default)]
+        x: Option<f32>,
+        #[serde(default)]
+        y: Option<f32>,
+    },
     Select { id: Option<u64> },
     /// V10.0.1: destacar na arena as células de um nó da árvore.
     LineageHighlight { node: Option<u32> },
@@ -1083,6 +1118,11 @@ pub struct Frame {
     /// V9.5.0: painel da colônia (só com a aba aberta).
     pub colonies: Vec<ColonyRow>,
     pub colony: Option<ColonyView>,
+    /// V13.3.0: fito observado (só com o painel aberto) e o projetado ×
+    /// vivido dos mortos: causa (idade, comido, fome) × tamanho da colônia
+    /// (1, 2–9, 10–29, 30+), cada um [mortes, vida projetada, vida vivida].
+    pub phyto: Option<PhytoView>,
+    pub phyto_life: Vec<[f64; 3]>,
     pub map_version: u64,
     pub map_dirty: bool,
     pub bank_version: u64,
@@ -1651,27 +1691,18 @@ impl Engine {
             NeuralOption {
                 key: BASELINE_KEY.to_owned(),
                 name: "Baseline".to_owned(),
-                description: "Segue PFx/PFy direto nos motores, sem internos, e se divide no fim da vida."
+                description: "O antigo PF guia: escolhe um eixo de cada vez pelo PF (com internos) e se divide no fim da vida."
                     .to_owned(),
-                color: Some(Genome::baseline().genetic_hex()),
+                color: Some(baseline_genome().genetic_hex()),
                 saved: false,
                 compatible: true,
             },
             NeuralOption {
                 key: BASELINE_AUTO_KEY.to_owned(),
-                name: "Baseline automutação".to_owned(),
-                description: "Baseline que já nasce com mutadores ligados: geral ×2,6 e neurônios ×4,4."
+                name: "Ideal".to_owned(),
+                description: "O antigo Baseline automutação: PFx/PFy direto nos motores, mutadores já ligados (geral ×2,6, neurônios ×4,4)."
                     .to_owned(),
                 color: Some(Genome::baseline_automutation().genetic_hex()),
-                saved: false,
-                compatible: true,
-            },
-            NeuralOption {
-                key: PF_GUIDE_KEY.to_owned(),
-                name: "PF guia".to_owned(),
-                description: "Escolhe um eixo de cada vez pelo PF (com internos) e se divide no fim da vida."
-                    .to_owned(),
-                color: builtin_genome(PF_GUIDE_KEY).map(|genome| genome.genetic_hex()),
                 saved: false,
                 compatible: true,
             },
@@ -1707,10 +1738,10 @@ impl Engine {
 
     pub fn individual_view(&self, key: &str) -> Option<IndividualView> {
         let (genome, name, description, origin, generation, created_at, saved) = match key {
-            BASELINE_KEY => (
-                Genome::baseline(),
+            BASELINE_KEY | PF_GUIDE_KEY => (
+                baseline_genome(),
                 "Baseline".to_owned(),
-                "Indivíduo embutido da V5: PFx/PFy direto nos motores de nado, internos desligados, todos os motores ligados e reprodução de última hora pelo sensor de idade (Id ≥ 0,89).".to_owned(),
+                "Indivíduo embutido (o antigo PF guia): escolhe X ou Y pelos internos seguindo o PF, com a reprodução de última hora.".to_owned(),
                 "embutido".to_owned(),
                 None,
                 None,
@@ -1718,17 +1749,8 @@ impl Engine {
             ),
             BASELINE_AUTO_KEY => (
                 Genome::baseline_automutation(),
-                "Baseline automutação".to_owned(),
-                "Indivíduo embutido da V9.3: a Baseline com dois mutadores já ligados, geral ×2,6 (nível 12) e região neurônios ×4,4 (nível 13). Os mutadores evoluem a partir daí.".to_owned(),
-                "embutido".to_owned(),
-                None,
-                None,
-                false,
-            ),
-            PF_GUIDE_KEY => (
-                builtin_genome(PF_GUIDE_KEY)?,
-                "PF guia".to_owned(),
-                "Indivíduo embutido: o PF guia original (escolhe X ou Y pelos internos) com a reprodução de última hora.".to_owned(),
+                "Ideal".to_owned(),
+                "Indivíduo embutido (o antigo Baseline automutação, V9.3): PFx/PFy direto nos motores, com dois mutadores já ligados, geral ×2,6 (nível 12) e região neurônios ×4,4 (nível 13). Os mutadores evoluem a partir daí.".to_owned(),
                 "embutido".to_owned(),
                 None,
                 None,
@@ -1939,6 +1961,11 @@ struct WorkerState {
     /// V9.5.0: aba da colônia aberta e colônia escolhida.
     colony_panel: bool,
     colony_selected: Option<u32>,
+    /// V13.3.0: painel Fitoplâncton › Indivíduo e o fito observado (com o
+    /// último lugar onde ele estava, para seguir o mais perto se ele morrer).
+    phyto_panel: bool,
+    phyto_selected: Option<u32>,
+    phyto_last: Option<Vec2>,
     chem: Option<PheromoneDisplay>,
     run_id: u64,
     epoch: u64,
@@ -2151,7 +2178,7 @@ impl WorkerState {
                     None => {
                         self.say("Indivíduo não encontrado no banco; usando o Baseline", false);
                         self.init.neural = BASELINE_KEY.to_owned();
-                        Genome::baseline()
+                        baseline_genome()
                     }
                 };
                 self.world = make_world(&self.init, &self.env, &self.applied_map, &founder);
@@ -2161,6 +2188,7 @@ impl WorkerState {
                 self.flow = self.env.flow_field(self.init.seed());
                 self.run_id = self.init.seed() ^ shared.started.elapsed().as_nanos() as u64;
                 self.selected = None;
+                self.phyto_selected = None;
                 self.publish_flow(shared);
                 self.publish_map(shared);
                 self.reset_telemetry(shared);
@@ -2183,8 +2211,13 @@ impl WorkerState {
                     gravacao.mapa(tick, &self.applied_map, "reinicio");
                 }
             }
-            UiCommand::InsertPhyto { x, y } => {
-                if self.world.insert_phytoplankton_at(Vec2::new(x, y)) {
+            UiCommand::InsertPhyto { x, y, genes } => {
+                let genome = genes.map(phyto_genome_from_genes);
+                if self.world.insert_phytoplankton_with_genome_at(Vec2::new(x, y), genome) {
+                    if genome.is_some() {
+                        self.phyto_selected = self.world.food.last().map(|particle| particle.id).filter(|id| *id != 0);
+                        self.phyto_last = Some(Vec2::new(x, y));
+                    }
                     if let Some(gravacao) = self.gravacao.as_mut() {
                         gravacao.eco(
                             self.world.tick,
@@ -2197,7 +2230,8 @@ impl WorkerState {
                 }
             }
             UiCommand::Insert { x, y, neural } => {
-                let Some(genome) = founder_genome(&neural, shared) else {
+                let found = if neural.starts_with("avg:") { average_genome(&neural, &self.world) } else { founder_genome(&neural, shared) };
+                let Some(genome) = found else {
                     self.say("Indivíduo não encontrado no banco", false);
                     return;
                 };
@@ -2233,6 +2267,18 @@ impl WorkerState {
             UiCommand::ColonyPanel { open, id } => {
                 self.colony_panel = open;
                 self.colony_selected = id;
+            }
+            UiCommand::PhytoPanel { open, id, x, y } => {
+                self.phyto_panel = open;
+                if let (Some(x), Some(y)) = (x, y) {
+                    let point = Vec2::new(x, y);
+                    if let Some(found) = self.world.nearest_phytoplankton(point, 60.0) {
+                        self.phyto_selected = Some(found);
+                        self.phyto_last = Some(point);
+                    }
+                } else if id.is_some() {
+                    self.phyto_selected = id;
+                }
             }
             UiCommand::Chem { display } => {
                 self.chem = display.as_deref().and_then(chem_display_from);
@@ -3079,6 +3125,30 @@ impl WorkerState {
         if let Some(id) = self.selected {
             frame.detail = cell_detail(world, id);
         }
+        if self.phyto_panel {
+            if let Some(id) = self.phyto_selected {
+                frame.phyto = world.phytoplankton_report(id).map(|r| PhytoView {
+                    id: r.id,
+                    x: r.position.x,
+                    y: r.position.y,
+                    age_ticks: r.age_ticks,
+                    lived: r.lived,
+                    projected_life: r.projected_life,
+                    projected_here: r.projected_here,
+                    stock: r.stock,
+                    stock_limit: r.stock_limit,
+                    genes: r.genes,
+                    fractions: r.fractions,
+                    light: r.light,
+                    own_energy: r.own_energy,
+                    colony: r.colony,
+                    colony_size: r.colony_size,
+                    red: r.red,
+                    alive: true,
+                });
+            }
+            frame.phyto_life = world.phyto_life.cells.iter().flat_map(|cause| cause.iter().copied()).collect();
+        }
         if self.colony_panel {
             frame.colonies = world
                 .colony_summaries(2)
@@ -3128,6 +3198,37 @@ impl WorkerState {
         frame
     }
 
+}
+
+/// V13.3.0: ficha do fito observado.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct PhytoView {
+    pub id: u32,
+    pub x: f32,
+    pub y: f32,
+    pub age_ticks: u32,
+    pub lived: Option<u64>,
+    pub projected_life: f32,
+    pub projected_here: f32,
+    pub stock: f32,
+    pub stock_limit: f32,
+    pub genes: [u8; 4],
+    pub fractions: [f32; 3],
+    pub light: f32,
+    pub own_energy: f32,
+    pub colony: u32,
+    pub colony_size: u32,
+    pub red: bool,
+    pub alive: bool,
+}
+
+/// V13.3.0: genoma de fito a partir de quantos bits ligados cada gene tem.
+fn phyto_genome_from_genes(genes: [u8; 4]) -> u32 {
+    genes.iter().enumerate().fold(0u32, |genome, (index, &bits)| {
+        let bits = bits.min(8) as u32;
+        let byte = if bits == 0 { 0 } else { (1u32 << bits) - 1 };
+        genome | (byte << (index * 8))
+    })
 }
 
 /// V9.5.0: uma linha da lista de colônias.
@@ -3181,7 +3282,8 @@ fn worker(
     commands: mpsc::Receiver<Command>,
     shared: Arc<Shared>,
 ) {
-    let world = make_world(&init, &env, &map, &Genome::baseline());
+    let founder = founder_genome(&init.neural, &shared).unwrap_or_else(baseline_genome);
+    let world = make_world(&init, &env, &map, &founder);
     let flow = env.flow_field(init.seed());
     let mut state = WorkerState {
         pressao: pressao::Pressao::new(0),
@@ -3203,6 +3305,9 @@ fn worker(
         lineage_highlight: None,
         colony_panel: false,
         colony_selected: None,
+        phyto_panel: false,
+        phyto_selected: None,
+        phyto_last: None,
         chem: None,
         epoch: 0,
         notice: Notice::default(),
@@ -3293,6 +3398,18 @@ fn worker(
         } else {
             (requested_tps / publish_hz).ceil().max(1.0) as u32
         };
+        // V13.3.0: fito observado. Se ele morreu, segue o mais perto de onde
+        // ele estava (como a célula segue um filho).
+        if state.phyto_panel {
+            let found = state.phyto_selected.and_then(|id| state.world.food.iter().find(|particle| particle.id == id).map(|particle| particle.position));
+            match (found, state.phyto_last) {
+                (Some(position), _) => state.phyto_last = Some(position),
+                (None, Some(last)) => {
+                    state.phyto_selected = state.world.nearest_phytoplankton(last, 400.0);
+                }
+                (None, None) => {}
+            }
+        }
         let started = Instant::now();
         // O lote inteiro roda dentro do pool do motor: as etapas paralelas do
         // tick usam essas threads sem trocar de thread a cada tick.
