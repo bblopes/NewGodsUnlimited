@@ -54,6 +54,8 @@ pub struct Execucao {
     /// "conclusao" (chegou ao ponto de conclusão), "pessoa" (alguém clicou
     /// Encerrar) ou "claude".
     pub encerrado_por: String,
+    /// V13.4.0: o que a pessoa escreveu ao encerrar (pode ficar vazio).
+    pub nota: String,
 }
 
 /// Grava o log numa pasta nova dentro de `base` e devolve o caminho dela.
@@ -76,6 +78,9 @@ pub fn gravar(base: &Path, bateria: &Bateria, placas: &[Placa], eventos: &[Event
         "programa": execucao.programa,
         "versao": execucao.versao,
         "bateria": bateria.nome,
+        "bateria_id": bateria.id,
+        "origem": bateria.origem,
+        "nota": execucao.nota,
         "deriva_de": bateria.deriva_de,
         "tese": bateria.tese,
         "inicio": carimbo_utc(execucao.inicio_unix_ms),
@@ -123,7 +128,11 @@ pub fn ler_indicadores(arquivo: &Path) -> io::Result<Vec<Indicadores>> {
 
 fn resumo_md(bateria: &Bateria, placas: &[Placa], execucao: &Execucao, fim: u128) -> String {
     let mut s = String::new();
-    s += &format!("# {}\n\n", bateria.nome);
+    if bateria.id.is_empty() {
+        s += &format!("# {}\n\n", bateria.nome);
+    } else {
+        s += &format!("# {} · {}\n\n", bateria.id, bateria.nome);
+    }
     if let Some(d) = &bateria.deriva_de {
         s += &format!("Variação de **{d}**.\n\n");
     }
@@ -132,6 +141,9 @@ fn resumo_md(bateria: &Bateria, placas: &[Placa], execucao: &Execucao, fim: u128
     }
     if !bateria.previsao.is_empty() {
         s += &format!("**Previsão:** {}\n\n", bateria.previsao);
+    }
+    if !execucao.nota.trim().is_empty() {
+        s += &format!("**Nota de quem encerrou:** {}\n\n", execucao.nota.trim());
     }
     let tick = placas.first().map(|p| p.world.tick).unwrap_or(0);
     s += &format!(
@@ -253,6 +265,7 @@ mod tests {
             versao: "0".into(),
             inicio_unix_ms: agora_unix_ms(),
             encerrado_por: "conclusao".into(),
+            nota: String::new(),
         };
         let pasta = gravar(&base, &b, &placas, &[Evento::novo(0, "montar", Value::Null)], &exec).unwrap();
         let lidos = ler_indicadores(&pasta.join("placas/01/indicadores.jsonl")).unwrap();

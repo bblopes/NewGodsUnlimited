@@ -107,6 +107,7 @@ fn executar() -> Result<(), String> {
         versao: VERSAO.into(),
         inicio_unix_ms: inicio,
         encerrado_por: "conclusao".into(),
+        nota: String::new(),
     };
     let pasta = registro::gravar(&o.saida, &bat, &placas, &eventos, &execucao).map_err(|e| e.to_string())?;
     println!("log: {}", pasta.display());

@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod arquivos;
+mod baterias;
 mod biblioteca;
 mod embutidos;
 mod banco;
@@ -105,6 +106,63 @@ async fn petri_montar(
     Ok(())
 }
 
+/// V13.4.0: carrega uma bateria (pausada). O genoma embutido vale mais que a chave.
+#[tauri::command]
+async fn petri_carregar(
+    engine: State<'_, Engine>,
+    petri: State<'_, petri::Petri>,
+    bateria: new_gods_unlimited::laboratorio::bateria::Bateria,
+) -> Result<(), String> {
+    let genoma = match &bateria.experimento.genoma {
+        Some(hex) => new_gods_unlimited::laboratorio::bateria::genoma_de_hex(hex)?,
+        None => engine
+            .genoma_para_placa(&bateria.experimento.neural)
+            .ok_or_else(|| format!("indivíduo não encontrado: {}", bateria.experimento.neural))?,
+    };
+    if bateria.experimento.placas.is_empty() {
+        return Err("a bateria não tem placas".into());
+    }
+    petri.carregar(bateria, genoma);
+    Ok(())
+}
+
+/// V13.4.0: Encerrar experimento. Grava o log e devolve a pasta dele.
+#[tauri::command]
+async fn petri_encerrar(petri: State<'_, petri::Petri>, nota: String, por: Option<String>) -> Result<String, String> {
+    petri.encerrar(nota, por.unwrap_or_else(|| "pessoa".into()))
+}
+
+#[tauri::command]
+async fn baterias_listar(petri: State<'_, petri::Petri>) -> Result<baterias::ListaDeBaterias, String> {
+    Ok(baterias::listar(&petri.laboratorio))
+}
+
+/// `nova`: ganha id novo e vira do usuário (bateria nova ou variação).
+#[tauri::command]
+async fn bateria_salvar(
+    petri: State<'_, petri::Petri>,
+    bateria: new_gods_unlimited::laboratorio::bateria::Bateria,
+    nova: bool,
+) -> Result<new_gods_unlimited::laboratorio::bateria::Bateria, String> {
+    baterias::salvar(&petri.laboratorio, bateria, nova)
+}
+
+#[tauri::command]
+async fn bateria_apagar(petri: State<'_, petri::Petri>, id: String) -> Result<(), String> {
+    baterias::apagar(&petri.laboratorio, &id).map_err(|e| e.to_string())
+}
+
+/// O RESUMO.md de um log (para a janela do log na tela).
+#[tauri::command]
+async fn execucao_resumo(petri: State<'_, petri::Petri>, pasta: String) -> Result<String, String> {
+    let pasta = std::path::PathBuf::from(pasta);
+    let execucoes = baterias::pasta_execucoes(&petri.laboratorio);
+    if !pasta.starts_with(&execucoes) {
+        return Err("fora da pasta de execuções".into());
+    }
+    std::fs::read_to_string(pasta.join("RESUMO.md")).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn petri_comando(petri: State<'_, petri::Petri>, cmd: petri::PetriComando) -> Result<(), String> {
     petri.comando(cmd);
@@ -150,6 +208,21 @@ fn pasta_de_gravacoes(dados_do_app: Option<std::path::PathBuf>) -> std::path::Pa
         .unwrap_or_else(|| std::path::PathBuf::from("gravacoes"))
 }
 
+/// V13.4.0: `4 - Dados/Laboratorio` (baterias e logs), ao lado das gravações.
+fn pasta_do_laboratorio(dados_do_app: Option<std::path::PathBuf>) -> std::path::PathBuf {
+    if let Ok(executavel) = std::env::current_exe() {
+        for pasta in executavel.ancestors().skip(1).take(5) {
+            let dados = pasta.join("4 - Dados");
+            if dados.is_dir() {
+                return dados.join("Laboratorio");
+            }
+        }
+    }
+    dados_do_app
+        .map(|pasta| pasta.join("laboratorio"))
+        .unwrap_or_else(|| std::path::PathBuf::from("laboratorio"))
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -159,8 +232,8 @@ fn main() {
             let caminho = dados_do_app
                 .as_ref()
                 .map(|pasta| pasta.join("banco_de_individuos.json"));
-            app.manage(Engine::start(caminho, pasta_de_gravacoes(dados_do_app)));
-            app.manage(petri::Petri::iniciar());
+            app.manage(Engine::start(caminho, pasta_de_gravacoes(dados_do_app.clone())));
+            app.manage(petri::Petri::iniciar(pasta_do_laboratorio(dados_do_app)));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -178,6 +251,12 @@ fn main() {
             petri_comando,
             petri_quadro,
             petri_demografia,
+            petri_carregar,
+            petri_encerrar,
+            baterias_listar,
+            bateria_salvar,
+            bateria_apagar,
+            execucao_resumo,
             command
         ])
         .run(tauri::generate_context!())

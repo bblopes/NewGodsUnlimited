@@ -9,6 +9,7 @@
 //! As placas rodam em paralelo (uma por núcleo) e nunca param: o experimento
 //! só pausa quando a pessoa pausa.
 
+use std::path::PathBuf;
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -16,7 +17,9 @@ use std::time::{Duration, Instant};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use new_gods_unlimited::laboratorio::bateria::Bateria;
 use new_gods_unlimited::laboratorio::placa::{corrente_da_placa, Placa};
+use new_gods_unlimited::laboratorio::registro::{self, agora_unix_ms, Evento, Execucao};
 use new_gods_unlimited::simulation::genome::Genome;
 
 use crate::engine::EnvSettings;
@@ -57,6 +60,19 @@ pub struct PetriQuadro {
     pub lado: f32,
     pub versao: u64,
     pub placas: Vec<PlacaQuadro>,
+    /// V13.4.0: a bateria carregada (vazio se a placa foi montada sem bateria).
+    pub bateria_id: String,
+    pub bateria_nome: String,
+    /// Já rodou: as regras e os fatores não mudam mais até encerrar.
+    pub travada: bool,
+    /// Ponto de conclusão da bateria (0 = sem ponto).
+    pub ate_tick: u64,
+    /// Chegou ao ponto de conclusão e pausou sozinha.
+    pub concluido: bool,
+    /// Encerrada: o log foi gravado e a placa não roda mais.
+    pub encerrado: bool,
+    /// Pasta do último log gravado.
+    pub ultimo_log: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -80,7 +96,19 @@ pub enum PetriComando {
 
 enum Ordem {
     Montar(Experimento, Genome),
+    Carregar(Box<Bateria>, Genome),
+    Encerrar { nota: String, por: String, resposta: mpsc::Sender<Result<String, String>> },
     Simples(PetriComando),
+}
+
+/// Uma bateria em curso: o que vai para o log ao encerrar.
+struct EmCurso {
+    bateria: Bateria,
+    eventos: Vec<Evento>,
+    inicio_unix_ms: u128,
+    travada: bool,
+    concluido: bool,
+    encerrado: bool,
 }
 
 fn quadro_da_placa(p: &Placa) -> PlacaQuadro {
@@ -108,27 +136,48 @@ struct Compartilhado {
 pub struct Petri {
     ordens: Mutex<mpsc::Sender<Ordem>>,
     shared: Arc<Compartilhado>,
+    /// `4 - Dados/Laboratorio` (ou a pasta de dados do app).
+    pub laboratorio: PathBuf,
 }
 
 impl Petri {
-    pub fn iniciar() -> Self {
+    pub fn iniciar(laboratorio: PathBuf) -> Self {
         let (tx, rx) = mpsc::channel();
         let shared = Arc::new(Compartilhado {
             quadro: Mutex::new(Arc::new(PetriQuadro { lado: LADO_DA_PLACA, ..Default::default() })),
             demografia: Mutex::new((0, Vec::new())),
         });
         let s = Arc::clone(&shared);
+        let execucoes = crate::baterias::pasta_execucoes(&laboratorio);
         thread::Builder::new()
             .name("placa-de-petri".into())
-            .spawn(move || trabalhador(rx, s))
+            .spawn(move || trabalhador(rx, s, execucoes))
             .expect("thread da Placa de Petri");
-        Self { ordens: Mutex::new(tx), shared }
+        Self { ordens: Mutex::new(tx), shared, laboratorio }
     }
 
     pub fn montar(&self, experimento: Experimento, genoma: Genome) {
         if let Ok(tx) = self.ordens.lock() {
             let _ = tx.send(Ordem::Montar(experimento, genoma));
         }
+    }
+
+    /// V13.4.0: carrega a bateria pausada. Só roda quando a pessoa der Rodar.
+    pub fn carregar(&self, bateria: Bateria, genoma: Genome) {
+        if let Ok(tx) = self.ordens.lock() {
+            let _ = tx.send(Ordem::Carregar(Box::new(bateria), genoma));
+        }
+    }
+
+    /// V13.4.0: grava o log da bateria em curso e devolve a pasta.
+    pub fn encerrar(&self, nota: String, por: String) -> Result<String, String> {
+        let (tx, rx) = mpsc::channel();
+        self.ordens
+            .lock()
+            .map_err(|e| e.to_string())?
+            .send(Ordem::Encerrar { nota, por, resposta: tx })
+            .map_err(|e| e.to_string())?;
+        rx.recv_timeout(Duration::from_secs(60)).map_err(|e| e.to_string())?
     }
 
     pub fn comando(&self, comando: PetriComando) {
@@ -152,7 +201,7 @@ impl Petri {
     }
 }
 
-fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>) {
+fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes: PathBuf) {
     let flow = corrente_da_placa();
     let mut placas: Vec<Placa> = Vec::new();
     let mut rodando = false;
@@ -161,8 +210,12 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>) {
     let mut tps = 0.0f32;
     let mut ultimo_quadro = Instant::now() - Duration::from_secs(1);
     let mut janela = (Instant::now(), 0u64);
+    let mut curso: Option<EmCurso> = None;
+    let mut ultimo_log = String::new();
+    // Mudança que ainda não saiu no quadro (o quadro sai no máximo a cada 30 ms).
+    let mut a_publicar = false;
     loop {
-        let mut mudou = false;
+        let mut mudou = std::mem::take(&mut a_publicar);
         // Sem nada para fazer, espera a próxima ordem em vez de girar.
         let primeira = if rodando && !placas.is_empty() {
             rx.try_recv().ok()
@@ -187,10 +240,84 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>) {
                         .collect();
                     versao += 1;
                     rodando = false;
+                    curso = None;
                 }
-                Ordem::Simples(PetriComando::Rodar { valor }) => rodando = valor,
-                Ordem::Simples(PetriComando::Velocidade { valor }) => velocidade = valor.min(LOTES.len() - 1),
+                Ordem::Carregar(bateria, genoma) => {
+                    placas = bateria.montar(&genoma);
+                    versao += 1;
+                    rodando = false;
+                    let eventos = vec![Evento::novo(0, "carregar", serde_json::json!({
+                        "bateria_id": bateria.id,
+                        "placas": placas.len(),
+                    }))];
+                    curso = Some(EmCurso {
+                        bateria: *bateria,
+                        eventos,
+                        inicio_unix_ms: agora_unix_ms(),
+                        travada: false,
+                        concluido: false,
+                        encerrado: false,
+                    });
+                }
+                Ordem::Encerrar { nota, por, resposta } => {
+                    let r = match curso.as_mut() {
+                        None => Err("nenhuma bateria carregada".to_owned()),
+                        Some(c) if c.encerrado => Err("esta bateria já foi encerrada".to_owned()),
+                        Some(c) => {
+                            rodando = false;
+                            let tick = placas.first().map(|p| p.world.tick).unwrap_or(0);
+                            // Uma última amostra no tick do encerramento.
+                            for p in placas.iter_mut() {
+                                if p.amostras.last().map(|a| a.tick) != Some(tick) {
+                                    p.amostrar();
+                                }
+                            }
+                            c.eventos.push(Evento::novo(tick, "encerrar", serde_json::json!({ "por": por, "nota": nota })));
+                            let exec = Execucao {
+                                programa: "interface".into(),
+                                versao: env!("CARGO_PKG_VERSION").into(),
+                                inicio_unix_ms: c.inicio_unix_ms,
+                                encerrado_por: por,
+                                nota,
+                            };
+                            registro::gravar(&execucoes, &c.bateria, &placas, &c.eventos, &exec)
+                                .map(|p| p.display().to_string())
+                                .map_err(|e| e.to_string())
+                                .inspect(|pasta| {
+                                    c.encerrado = true;
+                                    ultimo_log = pasta.clone();
+                                })
+                        }
+                    };
+                    let _ = resposta.send(r);
+                }
+                Ordem::Simples(PetriComando::Rodar { valor }) => {
+                    let tick = placas.first().map(|p| p.world.tick).unwrap_or(0);
+                    match curso.as_mut() {
+                        // Encerrada ou no ponto de conclusão: não roda mais.
+                        Some(c) if valor && (c.encerrado || c.concluido) => {}
+                        Some(c) => {
+                            if valor != rodando {
+                                c.eventos.push(Evento::novo(tick, if valor { "rodar" } else { "pausar" }, serde_json::Value::Null));
+                            }
+                            c.travada |= valor;
+                            rodando = valor;
+                        }
+                        None => rodando = valor,
+                    }
+                }
+                Ordem::Simples(PetriComando::Velocidade { valor }) => {
+                    velocidade = valor.min(LOTES.len() - 1);
+                    if let Some(c) = curso.as_mut() {
+                        let tick = placas.first().map(|p| p.world.tick).unwrap_or(0);
+                        c.eventos.push(Evento::novo(tick, "velocidade", serde_json::json!(velocidade)));
+                    }
+                }
                 Ordem::Simples(PetriComando::Regras { placa, env }) => {
+                    // Bateria rodando ou já rodada: as regras não mudam.
+                    if curso.as_ref().is_some_and(|c| c.travada) {
+                        continue;
+                    }
                     for (i, p) in placas.iter_mut().enumerate() {
                         if placa.is_none() || placa == Some(i) {
                             p.aplicar_regras(env.clone());
@@ -201,7 +328,24 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>) {
                     placas.clear();
                     versao += 1;
                     rodando = false;
+                    curso = None;
                 }
+            }
+        }
+
+        // Quanto falta até o ponto de conclusão (u64::MAX = sem ponto).
+        let tick_atual = placas.first().map(|p| p.world.tick).unwrap_or(0);
+        let falta = curso
+            .as_ref()
+            .and_then(|c| c.bateria.conclusao.ate_tick)
+            .map(|ate| ate.saturating_sub(tick_atual))
+            .unwrap_or(u64::MAX);
+        if rodando && falta == 0 {
+            rodando = false;
+            mudou = true;
+            if let Some(c) = curso.as_mut() {
+                c.concluido = true;
+                c.eventos.push(Evento::novo(tick_atual, "conclusao", serde_json::Value::Null));
             }
         }
 
@@ -209,6 +353,7 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>) {
             let inicio = Instant::now();
             let lote = LOTES[velocidade];
             if lote > 0 {
+                let lote = (lote as u64).min(falta) as u32;
                 placas.par_iter_mut().for_each(|p| {
                     for _ in 0..lote {
                         p.passo(&flow);
@@ -224,13 +369,14 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>) {
             } else {
                 // Máxima: lotes de 64 até ~30 ms.
                 let mut feitos = 0u64;
-                while inicio.elapsed() < Duration::from_millis(30) {
+                while inicio.elapsed() < Duration::from_millis(30) && feitos < falta {
+                    let n = 64u64.min(falta - feitos);
                     placas.par_iter_mut().for_each(|p| {
-                        for _ in 0..64 {
+                        for _ in 0..n {
                             p.passo(&flow);
                         }
                     });
-                    feitos += 64;
+                    feitos += n;
                 }
                 janela.1 += feitos;
             }
@@ -242,7 +388,9 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>) {
             mudou = true;
         }
 
-        if mudou && ultimo_quadro.elapsed() >= Duration::from_millis(30) {
+        if mudou && ultimo_quadro.elapsed() < Duration::from_millis(30) {
+            a_publicar = true;
+        } else if mudou {
             ultimo_quadro = Instant::now();
             let quadro = PetriQuadro {
                 montado: !placas.is_empty(),
@@ -253,6 +401,13 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>) {
                 lado: LADO_DA_PLACA,
                 versao,
                 placas: placas.iter().map(quadro_da_placa).collect(),
+                bateria_id: curso.as_ref().map(|c| c.bateria.id.clone()).unwrap_or_default(),
+                bateria_nome: curso.as_ref().map(|c| c.bateria.nome.clone()).unwrap_or_default(),
+                travada: curso.as_ref().is_some_and(|c| c.travada),
+                ate_tick: curso.as_ref().and_then(|c| c.bateria.conclusao.ate_tick).unwrap_or(0),
+                concluido: curso.as_ref().is_some_and(|c| c.concluido),
+                encerrado: curso.as_ref().is_some_and(|c| c.encerrado),
+                ultimo_log: ultimo_log.clone(),
             };
             if let Ok(mut q) = shared.quadro.lock() {
                 *q = Arc::new(quadro);
@@ -286,5 +441,49 @@ mod tests {
         assert_eq!(q.vivas, 1);
         assert_eq!(q.n_fitos, p.world.food.len());
         assert_eq!(q.rotulo, "A");
+    }
+
+    /// Carrega pausada, roda até o ponto de conclusão, para sozinha, trava as
+    /// regras e grava o log ao encerrar.
+    #[test]
+    fn bateria_carrega_pausada_para_no_ponto_e_grava_o_log() {
+        let base = std::env::temp_dir().join(format!("ngu-petri-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let petri = Petri::iniciar(base.clone());
+        let mut b = new_gods_unlimited::laboratorio::bateria::exemplo();
+        b.id = "BAT-0001".into();
+        b.conclusao.ate_tick = Some(300);
+        b.amostra_a_cada = 100;
+        let g = b.genoma().unwrap();
+        petri.carregar(b, g);
+        let espera = |cond: &dyn Fn(&PetriQuadro) -> bool| {
+            for _ in 0..400 {
+                let q = petri.quadro();
+                if cond(&q) {
+                    return q;
+                }
+                thread::sleep(Duration::from_millis(25));
+            }
+            panic!("tempo esgotado: {:?}", petri.quadro().tick);
+        };
+        let q = espera(&|q| q.montado);
+        assert!(!q.rodando && !q.travada && q.tick == 0 && q.bateria_id == "BAT-0001");
+        petri.comando(PetriComando::Velocidade { valor: 5 });
+        petri.comando(PetriComando::Rodar { valor: true });
+        let q = espera(&|q| q.concluido);
+        assert_eq!(q.tick, 300);
+        assert!(q.travada && !q.rodando);
+        // Rodar de novo não passa do ponto.
+        petri.comando(PetriComando::Rodar { valor: true });
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(petri.quadro().tick, 300);
+        let pasta = petri.encerrar("teste".into(), "pessoa".into()).unwrap();
+        let m: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(std::path::Path::new(&pasta).join("manifesto.json")).unwrap()).unwrap();
+        assert_eq!(m["bateria_id"], "BAT-0001");
+        assert_eq!(m["nota"], "teste");
+        assert_eq!(m["ticks"], 300);
+        assert!(petri.encerrar(String::new(), "pessoa".into()).is_err());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
