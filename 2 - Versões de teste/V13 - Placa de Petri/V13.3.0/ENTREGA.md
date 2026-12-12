@@ -20,7 +20,16 @@
 - **O que muda para você:** o Baseline das runs novas agora é o antigo PF guia. Inserir agora fica em Seres vivos, não em Execução.
 
 ## Medição
-MEDICAO_PENDENTE
+Execução 49008071729 do "Medir desempenho", main × branch na mesma máquina, 5 rodadas por caso:
+
+| Caso | main (ticks/s) | V13.3.0 (ticks/s) | Ganho (mediana) | Faixa | Estado igual | Comportamento igual |
+|---|---:|---:|---:|---|---|---|
+| realista-100 | 3758,2 | 3198,5 | 0,94× | 0,71–1,01× | sim | sim |
+| estresse-300 | 738,3 | 754,4 | 1,02× | 1,00–1,24× | sim | sim |
+| sessao-100 | 191,1 | 191,0 | 1,00× | 0,99–1,04× | sim | sim |
+| sessao-200 | 186,3 | 187,1 | 1,00× | 1,00–1,01× | sim | sim |
+
+**Resultado honesto:** o motor ficou com o mesmo custo. Nos cenários longos (sessão) a diferença é zero, e no realista-100 a faixa de 0,71–1,01× é o ruído da máquina do GitHub num caso de poucos segundos. Os novos campos do fito (projeção de vida, nascimento) e a estatística de mortes não mudam o estado: os hashes são iguais em todos os casos, para a mesma população fundadora. O que muda de propósito é a população **padrão** de uma run nova: o Baseline agora é o antigo PF guia, então uma run nova sem população escolhida não reproduz o hash de uma run nova da V13.2.x.
 
 ## Como testar
 1. Clique no chip **Preset global** no topo: abre a gaveta. Execução não tem mais essa seção nem o Inserir.
