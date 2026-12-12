@@ -19,9 +19,10 @@
 ## Medição
 - Testes do motor: 163 passam, 15 deles novos do laboratório. Entre eles: a mesma bateria rodada duas vezes dá o mesmo hash em todas as placas, medir a cada tick ou a cada 1.000 dá o mesmo mundo, e o log escrito e lido de volta é idêntico.
 - `ngu-placa` no Linux (contêiner do Claude): bateria de exemplo, 3 placas × 20.000 ticks em 2,9 s.
-- Comparação Linux × Windows: ver o CI "Laboratório sem tela" do PR.
+- Mesma máquina, duas vezes: hash igual (local e no CI, no Linux e no Windows).
+- **Linux × Windows: hash diferente.** E até entre duas máquinas Linux a placa que viveu mais divergiu. A causa provável: seno, cosseno, exponencial, tangente hiperbólica e potência vêm da biblioteca matemática do sistema, que muda o último bit conforme o sistema e o processador. Hoje uma bateria rodada sem tela no Linux não se repete bit a bit no .exe do Windows.
 
-**Resultado honesto:** é uma mudança de lugar, não de regra. O código da placa foi movido sem alteração e o hash de estado deve ser o mesmo da V13.3.0. A medição do CI (main × branch) confirma isso no Sandbox. Os indicadores novos ainda não aparecem na tela: por enquanto só saem no log do `ngu-placa`.
+**Resultado honesto:** a promessa "rodou na nuvem, repete igual no .exe" ainda não vale; a correção (funções matemáticas próprias, iguais em qualquer máquina) é a V13.3.2 e muda o hash uma vez. Fora isso, é uma mudança de lugar, não de regra. O código da placa foi movido sem alteração e o hash de estado deve ser o mesmo da V13.3.0. A medição do CI (main × branch) confirma isso no Sandbox. Os indicadores novos ainda não aparecem na tela: por enquanto só saem no log do `ngu-placa`.
 
 ## Como testar
 1. Abra a Placa de Petri, monte um experimento e rode: tudo igual à V13.3.0.
