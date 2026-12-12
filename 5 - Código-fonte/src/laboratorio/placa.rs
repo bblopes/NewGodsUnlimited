@@ -102,13 +102,25 @@ pub struct Placa {
     pub rotulo: String,
     pub amostras: Vec<Indicadores>,
     pub amostra_a_cada: u64,
+    /// V13.4.2: lado da placa (300 até a V13.4.1).
+    pub lado: f32,
     anterior: Anterior,
 }
 
 /// Abiogênese proporcional à área: a placa recebe a mesma densidade de fito
 /// espontâneo que o mundo inteiro receberia.
 pub fn fracao_da_area() -> f32 {
-    (LADO_DA_PLACA * LADO_DA_PLACA) / (WORLD_WIDTH * WORLD_HEIGHT)
+    fracao_da_area_de(LADO_DA_PLACA)
+}
+
+pub fn fracao_da_area_de(lado: f32) -> f32 {
+    (lado * lado) / (WORLD_WIDTH * WORLD_HEIGHT)
+}
+
+/// V13.4.2: menor e maior lado aceitos (o mundo inteiro é o limite).
+pub const LADO_MINIMO: f32 = 100.0;
+pub fn lado_maximo() -> f32 {
+    WORLD_WIDTH.min(WORLD_HEIGHT)
 }
 
 /// Seed em texto: um número vira ele mesmo; texto livre vira uma seed estável.
@@ -132,15 +144,21 @@ impl Placa {
     /// `celulas`: quantas células fundadoras (V13.3.2). A primeira nasce no
     /// mesmo lugar de sempre; as outras, num anel em volta do centro.
     pub fn nova_com_intervalo(spec: PlacaSpec, genoma: &Genome, fitos: usize, celulas: usize, amostra_a_cada: u64) -> Self {
+        Self::nova_com_lado(spec, genoma, fitos, celulas, amostra_a_cada, LADO_DA_PLACA)
+    }
+
+    /// V13.4.2: placa de lado escolhido.
+    pub fn nova_com_lado(spec: PlacaSpec, genoma: &Genome, fitos: usize, celulas: usize, amostra_a_cada: u64, lado: f32) -> Self {
+        let lado = lado.clamp(LADO_MINIMO, lado_maximo());
         let env = spec.env.sanitized();
         let mut map = MapDefinition::empty();
         // Luz em toda a placa: quem regula é a intensidade do sol nas regras.
         let luz = vec![255u8; map.cell_count()];
         map.set_sunlight_values(&luz);
-        map.arena = vec2(LADO_DA_PLACA, LADO_DA_PLACA);
+        map.arena = vec2(lado, lado);
         let mut world = World::new_with_map(seed_de(&spec.seed), 0, map);
         aplicar_regras_na_placa(&mut world, &env);
-        let centro = LADO_DA_PLACA * 0.5;
+        let centro = lado * 0.5;
         for i in 0..fitos.clamp(1, 200) {
             let p = if i == 0 {
                 vec2(centro, centro)
@@ -151,7 +169,7 @@ impl Placa {
             };
             world.insert_phytoplankton_at(p);
         }
-        world.insert_organism_with_genome_at(vec2(LADO_DA_PLACA * 0.15, centro), genoma.clone());
+        world.insert_organism_with_genome_at(vec2(lado * 0.15, centro), genoma.clone());
         // As demais em girassol (espiral áurea) pela placa: cada ponto é uma
         // tentativa; o mundo recusa o que encosta em outra célula.
         let alvo = celulas.clamp(1, MAX_FUNDADORAS);
@@ -161,7 +179,7 @@ impl Placa {
                 break;
             }
             let a = k as f32 * 2.399_963;
-            let r = LADO_DA_PLACA * 0.44 * ((k as f32 + 0.5) / tentativas as f32).sqrt();
+            let r = lado * 0.44 * ((k as f32 + 0.5) / tentativas as f32).sqrt();
             world.insert_organism_with_genome_at(vec2(centro + r * a.dcos(), centro + r * a.dsin()), genoma.clone());
         }
         let mut placa = Self {
@@ -171,6 +189,7 @@ impl Placa {
             rotulo: spec.rotulo,
             amostras: Vec::new(),
             amostra_a_cada: amostra_a_cada.max(1),
+            lado,
             anterior: Anterior::default(),
         };
         placa.amostrar();
@@ -187,7 +206,7 @@ impl Placa {
         if self.env.pressure_wave_on {
             self.world.sun.intensity = self.env.wave_intensity(self.world.tick);
         }
-        let emissao = self.env.emission * fracao_da_area();
+        let emissao = self.env.emission * fracao_da_area_de(self.lado);
         self.world.tick(
             flow,
             emissao,
