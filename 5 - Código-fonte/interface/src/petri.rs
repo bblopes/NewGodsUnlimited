@@ -13,52 +13,23 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use macroquad::prelude::vec2;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use new_gods_unlimited::config::{WORLD_HEIGHT, WORLD_WIDTH};
-use new_gods_unlimited::environment::flow::FlowField;
-use new_gods_unlimited::environment::map::MapDefinition;
+use new_gods_unlimited::laboratorio::placa::{corrente_da_placa, Placa};
 use new_gods_unlimited::simulation::genome::Genome;
-use new_gods_unlimited::simulation::world::World;
 
-use crate::engine::{aplicar_regras_na_placa, EnvSettings};
+use crate::engine::EnvSettings;
 
-/// Lado da placa, em unidades do mundo.
-pub const LADO_DA_PLACA: f32 = 300.0;
-/// Uma amostra de demografia a cada tantos ticks.
-const AMOSTRA_A_CADA: u64 = 250;
-/// Amostras guardadas por placa (250 × 40.000 = 10 milhões de ticks).
-const MAX_AMOSTRAS: usize = 40_000;
+/// V13.3.1: a placa, a bateria e os indicadores moram na biblioteca
+/// (`laboratorio`), para a mesma bateria rodar também no `ngu-placa`.
+pub use new_gods_unlimited::laboratorio::bateria::Experimento;
+pub use new_gods_unlimited::laboratorio::placa::{Indicadores as Amostra, LADO_DA_PLACA};
+
 /// Fitos desenhados por placa (a contagem continua exata).
 const MAX_FITOS_NO_QUADRO: usize = 2_000;
 /// Ticks por lote em cada velocidade; a última roda o máximo que der.
 const LOTES: [u32; 6] = [1, 4, 16, 64, 256, 0];
-
-/// O que a interface manda para montar uma placa.
-#[derive(Clone, Debug, Deserialize)]
-pub struct PlacaSpec {
-    pub env: EnvSettings,
-    /// Texto, porque seeds de 64 bits não cabem num número do JavaScript.
-    pub seed: String,
-    #[serde(default)]
-    pub rotulo: String,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-pub struct Experimento {
-    pub placas: Vec<PlacaSpec>,
-    /// Indivíduo da célula de cada placa (mesma chave da população inicial).
-    pub neural: String,
-    /// Fitos colocados no centro no começo (cada um vira uma colônia).
-    #[serde(default = "um")]
-    pub fitos: usize,
-}
-
-fn um() -> usize {
-    1
-}
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct PlacaQuadro {
@@ -88,16 +59,6 @@ pub struct PetriQuadro {
     pub placas: Vec<PlacaQuadro>,
 }
 
-#[derive(Clone, Copy, Debug, Default, Serialize)]
-pub struct Amostra {
-    pub tick: u64,
-    pub vivas: usize,
-    pub fitos: usize,
-    pub energia_media: f32,
-    pub nascimentos: u64,
-    pub mortes: u64,
-}
-
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct PetriDemografia {
     /// Muda a cada montagem: a interface descarta o que tinha.
@@ -122,116 +83,19 @@ enum Ordem {
     Simples(PetriComando),
 }
 
-struct Placa {
-    world: World,
-    env: EnvSettings,
-    seed: String,
-    rotulo: String,
-    amostras: Vec<Amostra>,
-}
-
-/// Abiogênese proporcional à área: a placa recebe a mesma densidade de fito
-/// espontâneo que o mundo inteiro receberia.
-fn fracao_da_area() -> f32 {
-    (LADO_DA_PLACA * LADO_DA_PLACA) / (WORLD_WIDTH * WORLD_HEIGHT)
-}
-
-fn seed_de(texto: &str) -> u64 {
-    texto.trim().parse::<u64>().unwrap_or_else(|_| {
-        // FNV-1a: texto livre vira uma seed estável.
-        texto.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3))
-    })
-}
-
-impl Placa {
-    fn nova(spec: PlacaSpec, genoma: &Genome, fitos: usize) -> Self {
-        let env = spec.env.sanitized();
-        let mut map = MapDefinition::empty();
-        // Luz em toda a placa: quem regula é a intensidade do sol nas regras.
-        let luz = vec![255u8; map.cell_count()];
-        map.set_sunlight_values(&luz);
-        map.arena = vec2(LADO_DA_PLACA, LADO_DA_PLACA);
-        let mut world = World::new_with_map(seed_de(&spec.seed), 0, map);
-        aplicar_regras_na_placa(&mut world, &env);
-        let centro = LADO_DA_PLACA * 0.5;
-        for i in 0..fitos.clamp(1, 200) {
-            let p = if i == 0 {
-                vec2(centro, centro)
-            } else {
-                let a = i as f32 * 2.399_963; // ângulo áureo
-                let r = 9.0 * (i as f32).sqrt();
-                vec2(centro + r * a.cos(), centro + r * a.sin())
-            };
-            world.insert_phytoplankton_at(p);
-        }
-        world.insert_organism_with_genome_at(vec2(LADO_DA_PLACA * 0.15, centro), genoma.clone());
-        let mut placa = Self { world, env, seed: spec.seed, rotulo: spec.rotulo, amostras: Vec::new() };
-        placa.amostrar();
-        placa
-    }
-
-    fn passo(&mut self, flow: &FlowField) {
-        if self.env.pressure_wave_on {
-            self.world.sun.intensity = self.env.wave_intensity(self.world.tick);
-        }
-        let emissao = self.env.emission * fracao_da_area();
-        self.world.tick(
-            flow,
-            emissao,
-            emissao,
-            self.env.lifetime,
-            self.env.food_energy,
-            self.env.mental,
-            self.env.min_repro,
-            self.env.limit,
-        );
-        if self.world.tick % AMOSTRA_A_CADA == 0 {
-            self.amostrar();
-        }
-    }
-
-    fn energia_media(&self) -> f32 {
-        let n = self.world.organisms.len();
-        if n == 0 {
-            0.0
-        } else {
-            self.world.organisms.iter().map(|o| o.energy).sum::<f32>() / n as f32
-        }
-    }
-
-    fn amostrar(&mut self) {
-        if self.amostras.len() >= MAX_AMOSTRAS {
-            return;
-        }
-        self.amostras.push(Amostra {
-            tick: self.world.tick,
-            vivas: self.world.organisms.len(),
-            fitos: self.world.food.len(),
-            energia_media: self.energia_media(),
-            nascimentos: self.world.births_total,
-            mortes: self.world.deaths_total,
-        });
-    }
-
-    fn quadro(&self) -> PlacaQuadro {
-        let passo = (self.world.food.len() / MAX_FITOS_NO_QUADRO).max(1);
-        PlacaQuadro {
-            rotulo: self.rotulo.clone(),
-            seed: self.seed.clone(),
-            celulas: self
-                .world
-                .organisms
-                .iter()
-                .map(|o| [o.position.x, o.position.y, o.physical_radius()])
-                .collect(),
-            fitos: self.world.food.iter().step_by(passo).map(|f| [f.position.x, f.position.y]).collect(),
-            vivas: self.world.organisms.len(),
-            n_fitos: self.world.food.len(),
-            energia_media: self.energia_media(),
-            nascimentos: self.world.births_total,
-            mortes: self.world.deaths_total,
-            sol: self.world.sun.intensity,
-        }
+fn quadro_da_placa(p: &Placa) -> PlacaQuadro {
+    let passo = (p.world.food.len() / MAX_FITOS_NO_QUADRO).max(1);
+    PlacaQuadro {
+        rotulo: p.rotulo.clone(),
+        seed: p.seed.clone(),
+        celulas: p.world.organisms.iter().map(|o| [o.position.x, o.position.y, o.physical_radius()]).collect(),
+        fitos: p.world.food.iter().step_by(passo).map(|f| [f.position.x, f.position.y]).collect(),
+        vivas: p.world.organisms.len(),
+        n_fitos: p.world.food.len(),
+        energia_media: p.energia_media(),
+        nascimentos: p.world.births_total,
+        mortes: p.world.deaths_total,
+        sol: p.world.sun.intensity,
     }
 }
 
@@ -289,7 +153,7 @@ impl Petri {
 }
 
 fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>) {
-    let flow = FlowField::new(1).with_intensity(0.0);
+    let flow = corrente_da_placa();
     let mut placas: Vec<Placa> = Vec::new();
     let mut rodando = false;
     let mut velocidade = 2usize;
@@ -323,11 +187,9 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>) {
                 Ordem::Simples(PetriComando::Rodar { valor }) => rodando = valor,
                 Ordem::Simples(PetriComando::Velocidade { valor }) => velocidade = valor.min(LOTES.len() - 1),
                 Ordem::Simples(PetriComando::Regras { placa, env }) => {
-                    let env = env.sanitized();
                     for (i, p) in placas.iter_mut().enumerate() {
                         if placa.is_none() || placa == Some(i) {
-                            p.env = env.clone();
-                            aplicar_regras_na_placa(&mut p.world, &p.env);
+                            p.aplicar_regras(env.clone());
                         }
                     }
                 }
@@ -386,7 +248,7 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>) {
                 tps: if rodando { tps } else { 0.0 },
                 lado: LADO_DA_PLACA,
                 versao,
-                placas: placas.iter().map(Placa::quadro).collect(),
+                placas: placas.iter().map(quadro_da_placa).collect(),
             };
             if let Ok(mut q) = shared.quadro.lock() {
                 *q = Arc::new(quadro);
@@ -409,28 +271,16 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use new_gods_unlimited::laboratorio::placa::PlacaSpec;
 
+    /// A placa da interface é a mesma da biblioteca: o quadro reflete o mundo.
     #[test]
-    fn placas_com_a_mesma_seed_e_as_mesmas_regras_dao_o_mesmo_resultado() {
-        let spec = |seed: &str| PlacaSpec { env: EnvSettings::default(), seed: seed.into(), rotulo: String::new() };
-        let genoma = Genome::baseline();
-        let flow = FlowField::new(1).with_intensity(0.0);
-        let mut a = Placa::nova(spec("42"), &genoma, 3);
-        let mut b = Placa::nova(spec("42"), &genoma, 3);
-        let mut c = Placa::nova(spec("43"), &genoma, 3);
-        for _ in 0..2_000 {
-            a.passo(&flow);
-            b.passo(&flow);
-            c.passo(&flow);
-        }
-        let estado = |p: &Placa| {
-            let mut v = Vec::new();
-            p.world.write_checkpoint(&mut v).unwrap();
-            v
-        };
-        assert_eq!(estado(&a), estado(&b));
-        assert!(a.world.food.iter().all(|f| f.position.x <= LADO_DA_PLACA && f.position.y <= LADO_DA_PLACA));
-        assert_eq!(a.amostras.len(), 1 + 2_000 / AMOSTRA_A_CADA as usize);
-        let _ = c;
+    fn quadro_mostra_a_placa() {
+        let spec = PlacaSpec { env: EnvSettings::default(), seed: "42".into(), rotulo: "A".into() };
+        let p = Placa::nova(spec, &Genome::baseline(), 3);
+        let q = quadro_da_placa(&p);
+        assert_eq!(q.vivas, 1);
+        assert_eq!(q.n_fitos, p.world.food.len());
+        assert_eq!(q.rotulo, "A");
     }
 }
