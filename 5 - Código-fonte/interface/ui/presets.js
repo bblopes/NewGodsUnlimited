@@ -105,18 +105,12 @@ function libSummary(t, it) {
 function libUniq(t, n) { let x = n, i = 2; while (libFind(t, x) || x === FAB) x = `${n} (${i++})`; return x; }
 
 /* ---------- Seletor ---------- */
-function libBar(t) {
-  const cur = LIB.cur[t] || FAB, w = libWhy(t), open = S.libPop === t;
-  const ab = libData()?.abertura;
+/* Lista que abre sob um seletor (na seção ou numa linha de um geral). */
+function libPopList(t) {
+  const cur = LIB.cur[t] || FAB, ab = libData()?.abertura;
   const filt = S.libFilt || 'todos', q = (S.libQ || '').toLowerCase();
   const list = libItems(t).filter(x => (filt === 'todos' || x.origem === filt) && x.nome.toLowerCase().includes(q));
-  return `<div class="pbar">
-    <button class="pick" data-act="libPop" data-v="${t}" title="Escolher outro preset">
-      <span class="pkc"><span class="kd">${esc(LIB_NOME[t])} · preset${t === 'simulacao' && cur === ab ? ' · <b class="opn">abre com este</b>' : ''} <span class="alt" data-lib-alt="${t}" title="${esc(w.join('\n'))}">${w.length ? '● alterado' : ''}</span></span><span class="nm">${esc(cur)}</span></span>
-      <span class="chev2">${ic('chev')}</span></button>
-    <button class="btn" data-act="libSave" data-v="${t}" title="Salvar">${ic('save')}</button>
-    <button class="btn icon" data-act="libInfo" data-v="${t}" data-n="${esc(cur)}" title="Ver o que tem neste preset">${ic('eye')}</button>
-    ${open ? `<div class="pop" data-stop="1">
+  return `<div class="pop" data-stop="1">
       <input class="txt" data-g="libQ" placeholder="Buscar preset" value="${esc(S.libQ || '')}">
       <div class="filters">${[['todos', 'Todos'], ['fabrica', 'Fábrica'], ['meu', 'Meus'], ['petri', 'Placa de Petri']].map(([f, l]) => `<button class="chip ${filt === f ? 'on' : ''}" data-act="libFilt" data-v="${f}">${l}</button>`).join('')}</div>
       <div class="plist">${list.map(x => `<div class="pitem ${x.nome === cur ? 'cur' : ''}" data-act="libPick" data-k="${t}" data-v="${esc(x.nome)}">
@@ -124,7 +118,18 @@ function libBar(t) {
         <div class="sum">${libSummary(t, x)}</div></div>
         <button class="info" data-act="libInfo" data-v="${t}" data-n="${esc(x.nome)}" title="Detalhes sem carregar">detalhes ›</button></div>`).join('') || '<div class="hint" style="padding:8px">Nenhum preset com esse filtro.</div>'}</div>
       <div class="hint" style="padding:2px 4px">Clicar num preset carrega na hora. “detalhes” mostra o conteúdo sem carregar.</div>
-    </div>` : ''}
+    </div>`;
+}
+function libBar(t) {
+  const cur = LIB.cur[t] || FAB, w = libWhy(t), open = S.libPop === t;
+  const ab = libData()?.abertura;
+  return `<div class="pbar">
+    <button class="pick" data-act="libPop" data-v="${t}" title="Escolher outro preset">
+      <span class="pkc"><span class="kd">${esc(LIB_NOME[t])} · preset${t === 'simulacao' && cur === ab ? ' · <b class="opn">abre com este</b>' : ''} <span class="alt" data-lib-alt="${t}" title="${esc(w.join('\n'))}">${w.length ? '● alterado' : ''}</span></span><span class="nm">${esc(cur)}</span></span>
+      <span class="chev2">${ic('chev')}</span></button>
+    <button class="btn" data-act="libSave" data-v="${t}" title="Salvar">${ic('save')}</button>
+    <button class="btn icon" data-act="libInfo" data-v="${t}" data-n="${esc(cur)}" title="Ver o que tem neste preset">${ic('eye')}</button>
+    ${open ? libPopList(t) : ''}
   </div>`;
 }
 /* Linhas "parte → preset" de um geral ou do global. */
@@ -132,9 +137,13 @@ function libComp(t) {
   const it = libFind(t, LIB.cur[t] || FAB); if (!it) return '';
   return `<div class="comp">${LIB_PARTES[t].map(p => {
     const now = LIB.cur[p] || FAB, salvo = it.partes?.[p] || FAB, troc = now !== salvo, alt = !troc && libDirty(p);
-    return `<button class="crow ${troc || alt ? 'warn' : ''}" data-act="libGoto" data-v="${p}" title="Ir até ${esc(LIB_NOME[p])}">
-      <span class="k">${esc(LIB_NOME[p])}</span><span class="v">${esc(now)}</span>
-      ${troc ? `<span class="alt" title="o preset salvo aponta para ${esc(salvo)}">trocado</span>` : alt ? '<span class="alt">● alterado</span>' : '<span class="muted" style="font-size:11px" title="igual ao salvo">✓</span>'}${ic('right')}</button>`;
+    const open = S.libPop === p;
+    return `<div class="crow cpick ${troc || alt ? 'warn' : ''}">
+      <span class="k">${esc(LIB_NOME[p])}</span>
+      <button class="cbtn" data-act="libPop" data-v="${p}" title="Escolher o preset de ${esc(LIB_NOME[p])}"><span class="v">${esc(now)}</span>${ic('chev')}</button>
+      ${troc ? `<span class="alt" title="o preset salvo aponta para ${esc(salvo)}">trocado</span>` : alt ? '<span class="alt">● alterado</span>' : '<span class="muted" style="font-size:11px" title="igual ao salvo">✓</span>'}
+      <button class="btn icon sm" data-act="libGoto" data-v="${p}" title="Abrir ${esc(LIB_NOME[p])} para mexer nos valores">${ic('right')}</button>
+      ${open ? libPopList(p) : ''}</div>`;
   }).join('')}${t === 'simulacao' ? `<div class="crow" style="cursor:default"><span class="k">Condições iniciais</span><span class="v">seed ${esc(it.init?.seed ?? '')} · ${fmt(it.init?.cells)} células</span><span class="muted" style="font-size:11px">ao reiniciar</span></div>` : ''}</div>`;
 }
 function libBox(t) {
@@ -143,7 +152,7 @@ function libBox(t) {
 function libGlobalBox() {
   const ab = libData()?.abertura || FAB;
   return `<div class="gbox" id="lib-simulacao"><h4>${ic('session')}Preset global da simulação</h4>
-    <div class="hint">O orquestrador: aponta para os presets gerais (Células, Fito e biomassa, Mundo), que apontam para as partes. Clique numa linha para ir até ela. Pressão fica fora.</div>
+    <div class="hint">O orquestrador: aponta para os presets gerais (Células, Fito e biomassa, Mundo), que apontam para as partes. Escolha o preset de cada linha aqui mesmo e salve; a seta abre a seção. Pressão fica fora.</div>
     <div class="openbox">${ic('flag')}<span style="flex:1;min-width:0"><span class="lbl">O programa abre com</span><br><b>${esc(ab)}</b></span><button class="btn sm" data-act="libOpenPick">Trocar</button></div>
     ${libBar('simulacao')}${libComp('simulacao')}</div>`;
 }
@@ -294,7 +303,7 @@ const LIB_ACT = {
   grpAll(ids) { S.grpOpen = S.grpOpen || {}; const l = ids.split(','), all = l.every(i => S.grpOpen[i]); l.forEach(i => { S.grpOpen[i] = !all; }); renderPanel(); },
 };
 /* Clique fora do seletor fecha a lista. */
-document.addEventListener('mousedown', e => { if (S.libPop && !e.target.closest('.pbar')) { S.libPop = null; renderPanel(); } }, true);
+document.addEventListener('mousedown', e => { if (S.libPop && !e.target.closest('.pbar, .cpick')) { S.libPop = null; renderPanel(); } }, true);
 
 /* ---------- Campos de Biologia em grupos recolhíveis ----------
    Campo: [caminho, rótulo, min, max, passo, unidade, rodapé, escala, casas]
