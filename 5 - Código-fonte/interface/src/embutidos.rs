@@ -288,7 +288,26 @@ fn mapa_de(construcao: &[u8], sol: &MapDefinition) -> MapDefinition {
 }
 
 /// Grava os embutidos que faltarem nas três pastas.
+/// V13.0.0: nomes dos presets de Sol ou de Construção que o programa gera.
+pub fn nomes_embutidos(tipo: &str) -> &'static [String] {
+    static SOIS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    static CONSTRUCOES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    match tipo {
+        crate::biblioteca::SOL => SOIS.get_or_init(|| sois_embutidos().into_iter().map(|(n, _, _)| n.to_owned()).collect()),
+        crate::biblioteca::CONSTRUCAO => CONSTRUCOES.get_or_init(|| construcoes_embutidas().into_iter().map(|(n, _)| n.to_owned()).collect()),
+        _ => &[],
+    }
+}
+
 pub fn garantir_embutidos(base: &Path) {
+    // V13.0.0: Sol e Construção "Padrão de fábrica", tirados do mapa de abertura.
+    let fabrica = crate::biblioteca::FABRICA;
+    if !pasta_sol(base).join(format!("{fabrica}.{EXTENSAO_SOL}")).exists() {
+        let _ = salvar_sol(base, &PresetDeSol::novo(fabrica, &crate::padrao::mapa_de_fabrica(), &crate::padrao::env_de_fabrica()));
+    }
+    if !pasta_construcao(base).join(format!("{fabrica}.{EXTENSAO_CONSTRUCAO}")).exists() {
+        let _ = salvar_construcao(base, &PresetDeConstrucao::novo(fabrica, &crate::padrao::mapa_de_fabrica()));
+    }
     let padrao = EnvSettings::default();
     let sois = sois_embutidos();
     for (nome, mapa, basal) in &sois {

@@ -99,6 +99,8 @@ pub struct Armazenamento {
     pub opening_preset: Option<String>,
     /// V9.4.0: "Padrão de abertura" de cada seção.
     pub openings: std::collections::BTreeMap<String, String>,
+    /// V13.0.0: biblioteca de presets (global → gerais → locais).
+    pub biblioteca: crate::biblioteca::Biblioteca,
 }
 
 /// V9.1.0: seções que têm presets de parâmetros.
@@ -252,6 +254,10 @@ pub fn listar(base: &Path) -> Armazenamento {
             .iter()
             .filter_map(|secao| preset_de_abertura_da_secao(base, secao).map(|arquivo| ((*secao).to_owned(), arquivo)))
             .collect(),
+        biblioteca: {
+            let (env, init) = crate::padrao::fabrica_em_json();
+            crate::biblioteca::listar(base, &env, &init)
+        },
     }
 }
 
