@@ -94,9 +94,13 @@ async fn petri_montar(
     petri: State<'_, petri::Petri>,
     experimento: petri::Experimento,
 ) -> Result<(), String> {
-    let genoma = engine
-        .genoma_para_placa(&experimento.neural)
-        .ok_or_else(|| format!("indivíduo não encontrado: {}", experimento.neural))?;
+    // V13.3.1: o genoma embutido na bateria vale mais que a chave do banco.
+    let genoma = match &experimento.genoma {
+        Some(hex) => new_gods_unlimited::laboratorio::bateria::genoma_de_hex(hex)?,
+        None => engine
+            .genoma_para_placa(&experimento.neural)
+            .ok_or_else(|| format!("indivíduo não encontrado: {}", experimento.neural))?,
+    };
     petri.montar(experimento, genoma);
     Ok(())
 }

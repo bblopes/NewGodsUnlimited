@@ -1,0 +1,72 @@
+# V13.3.1: confere o laboratório sem tela (`ngu-placa`).
+#
+# Roda a bateria de exemplo no Linux e no Windows e compara o hash de cada
+# placa (só avisa; quem falha é a repetição na mesma máquina). Se der igual, uma bateria rodada sem tela numa máquina Linux (nuvem,
+# GitHub Actions) se repete igual no .exe do Windows.
+name: Laboratório sem tela
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - '5 - Código-fonte/src/**'
+      - '5 - Código-fonte/Cargo.*'
+      - '.github/workflows/laboratorio.yml'
+  workflow_dispatch:
+
+jobs:
+  conferir:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: '5 - Código-fonte'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            5 - Código-fonte/target
+          key: lab-${{ runner.os }}-${{ hashFiles('5 - Código-fonte/Cargo.lock') }}
+
+      - name: Compilar ngu-placa
+        run: cargo build --release --bin ngu-placa
+
+      - name: Rodar a bateria de exemplo
+        run: |
+          ./target/release/ngu-placa exemplo > exemplo.json
+          ./target/release/ngu-placa rodar exemplo.json --ate 30000 --saida execucoes | tee hashes-${{ runner.os }}.txt
+          grep '^placa' hashes-${{ runner.os }}.txt > so-hashes-${{ runner.os }}.txt
+          cat execucoes/*/RESUMO.md
+
+      - name: Mesma máquina, duas vezes (tem que dar igual)
+        run: |
+          ./target/release/ngu-placa conferir exemplo.json --ate 30000 | grep '^placa' > de-novo.txt
+          diff so-hashes-${{ runner.os }}.txt de-novo.txt && echo "IGUAL na mesma máquina."
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hashes-${{ runner.os }}
+          path: '5 - Código-fonte/so-hashes-${{ runner.os }}.txt'
+
+  comparar:
+    needs: conferir
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+      - name: Linux × Windows
+        run: |
+          cat hashes-Linux/so-hashes-Linux.txt
+          cat hashes-Windows/so-hashes-Windows.txt
+          if diff hashes-Linux/so-hashes-Linux.txt hashes-Windows/so-hashes-Windows.txt; then
+            echo "IGUAL: a mesma bateria dá o mesmo resultado no Linux e no Windows."
+          else
+            echo "::warning::DIFERENTE: o resultado muda entre Linux e Windows (seno, exponencial e potência vêm da biblioteca do sistema). Ver V13.3.2."
+          fi

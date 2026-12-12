@@ -1,0 +1,248 @@
+//! Bateria: o preset de execução da Placa de Petri.
+//!
+//! Uma bateria guarda tudo o que um experimento precisa para ser repetido
+//! igual: as placas (regras e seed de cada uma), a célula inicial, o fito
+//! inicial, o ponto de conclusão e, para quem for ler depois, a pergunta e a
+//! previsão. O mesmo arquivo roda no .exe e no `ngu-placa`.
+
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+
+use crate::laboratorio::placa::{corrente_da_placa, Placa, PlacaSpec, AMOSTRA_A_CADA};
+use crate::simulation::genome::{Genome, GENOME_BYTES};
+
+/// Versão do formato do arquivo de bateria.
+pub const FORMATO_DA_BATERIA: u32 = 1;
+
+fn formato_atual() -> u32 {
+    FORMATO_DA_BATERIA
+}
+
+fn um() -> usize {
+    1
+}
+
+fn amostra_padrao() -> u64 {
+    AMOSTRA_A_CADA
+}
+
+/// O experimento em si: o que a interface manda para montar as placas.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Experimento {
+    pub placas: Vec<PlacaSpec>,
+    /// Indivíduo da célula de cada placa (mesma chave da população inicial).
+    pub neural: String,
+    /// Genoma da célula em hexadecimal. Quando existe, vale mais que `neural`:
+    /// é o que garante que a bateria roda igual em qualquer máquina, mesmo
+    /// sem o banco de indivíduos de quem a criou.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub genoma: Option<String>,
+    /// Fitos colocados no centro no começo (cada um vira uma colônia).
+    #[serde(default = "um")]
+    pub fitos: usize,
+}
+
+/// Quando o experimento termina sozinho. Sem nada, só quando alguém encerra.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Conclusao {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ate_tick: Option<u64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Bateria {
+    #[serde(default = "formato_atual")]
+    pub formato: u32,
+    pub nome: String,
+    /// Nome da bateria de que esta é uma variação.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deriva_de: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub descricao: String,
+    /// A pergunta e a previsão escritas antes de rodar.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pergunta: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub previsao: String,
+    /// Tese ou hipótese que a bateria testa (por exemplo "H4").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tese: Option<String>,
+    /// Como as placas foram montadas: "manual", "iguais" ou "fatores", e os
+    /// fatores (campo, de, até, passos). Só para leitura: as placas já vêm
+    /// prontas em `experimento.placas`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub modo: String,
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    pub fatores: serde_json::Value,
+    #[serde(default = "um")]
+    pub replicas: usize,
+    pub experimento: Experimento,
+    #[serde(default)]
+    pub conclusao: Conclusao,
+    #[serde(default = "amostra_padrao")]
+    pub amostra_a_cada: u64,
+}
+
+impl Bateria {
+    pub fn ler(texto: &str) -> Result<Self, String> {
+        let bateria: Self = serde_json::from_str(texto).map_err(|e| format!("bateria inválida: {e}"))?;
+        if bateria.formato > FORMATO_DA_BATERIA {
+            return Err(format!(
+                "bateria no formato {} (este programa lê até o {})",
+                bateria.formato, FORMATO_DA_BATERIA
+            ));
+        }
+        if bateria.experimento.placas.is_empty() {
+            return Err("a bateria não tem placas".into());
+        }
+        Ok(bateria)
+    }
+
+    pub fn texto(&self) -> String {
+        serde_json::to_string_pretty(self).unwrap_or_default()
+    }
+
+    /// O genoma da célula inicial: o embutido no arquivo ou um indivíduo
+    /// embutido do programa.
+    pub fn genoma(&self) -> Result<Genome, String> {
+        if let Some(hex) = &self.experimento.genoma {
+            return genoma_de_hex(hex);
+        }
+        genoma_embutido(&self.experimento.neural).ok_or_else(|| {
+            format!(
+                "o indivíduo \"{}\" não é embutido e a bateria não traz o genoma",
+                self.experimento.neural
+            )
+        })
+    }
+
+    /// Monta as placas (em paralelo, uma por núcleo).
+    pub fn montar(&self, genoma: &Genome) -> Vec<Placa> {
+        let fitos = self.experimento.fitos;
+        let intervalo = self.amostra_a_cada.max(1);
+        self.experimento
+            .placas
+            .clone()
+            .into_par_iter()
+            .map(|spec| Placa::nova_com_intervalo(spec, genoma, fitos, intervalo))
+            .collect()
+    }
+}
+
+/// Roda as placas até `ate_tick`, em lotes, chamando `progresso` entre os
+/// lotes com o tick atual. `progresso` devolve `false` para parar antes.
+pub fn rodar_ate(placas: &mut [Placa], ate_tick: u64, mut progresso: impl FnMut(u64) -> bool) {
+    const LOTE: u64 = 1_000;
+    let flow = corrente_da_placa();
+    loop {
+        let agora = placas.first().map(|p| p.world.tick).unwrap_or(ate_tick);
+        if agora >= ate_tick || !progresso(agora) {
+            return;
+        }
+        let passos = (ate_tick - agora).min(LOTE);
+        placas.par_iter_mut().for_each(|p| {
+            for _ in 0..passos {
+                p.passo(&flow);
+            }
+        });
+    }
+}
+
+/// Indivíduos que todo NGU conhece pelo nome.
+pub fn genoma_embutido(chave: &str) -> Option<Genome> {
+    match chave {
+        "baseline" | "pfguia" => {
+            let guia = Genome::food_gradient_ideal();
+            Some(guia.with_last_hour_reproduction().unwrap_or(guia))
+        }
+        "baseline_auto" => Some(Genome::baseline_automutation()),
+        _ => None,
+    }
+}
+
+pub fn genoma_em_hex(genoma: &Genome) -> String {
+    genoma.bytes().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub fn genoma_de_hex(hex: &str) -> Result<Genome, String> {
+    let hex = hex.trim();
+    if hex.len() != GENOME_BYTES * 2 {
+        return Err(format!("genoma com {} dígitos; esperado {}", hex.len(), GENOME_BYTES * 2));
+    }
+    let mut bytes = [0u8; GENOME_BYTES];
+    for (i, b) in bytes.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).map_err(|_| "genoma com dígito inválido".to_string())?;
+    }
+    Ok(Genome::from_bytes(bytes))
+}
+
+/// Uma bateria pequena de exemplo: 3 placas iguais com seeds diferentes.
+pub fn exemplo() -> Bateria {
+    use crate::laboratorio::regras::EnvSettings;
+    Bateria {
+        formato: FORMATO_DA_BATERIA,
+        nome: "Exemplo · 3 placas iguais".into(),
+        deriva_de: None,
+        descricao: "Três placas com as regras padrão e seeds diferentes.".into(),
+        pergunta: "As seeds variam muito entre si com as regras padrão?".into(),
+        previsao: "A população das três fica na mesma ordem de grandeza.".into(),
+        tese: None,
+        modo: "iguais".into(),
+        fatores: serde_json::Value::Null,
+        replicas: 3,
+        experimento: Experimento {
+            placas: (1..=3)
+                .map(|i| PlacaSpec { env: EnvSettings::default(), seed: i.to_string(), rotulo: format!("Placa {i}") })
+                .collect(),
+            neural: "baseline".into(),
+            genoma: None,
+            fitos: 1,
+        },
+        conclusao: Conclusao { ate_tick: Some(20_000) },
+        amostra_a_cada: 1_000,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bateria_vai_e_volta_em_json() {
+        let b = exemplo();
+        let c = Bateria::ler(&b.texto()).unwrap();
+        assert_eq!(c.experimento.placas.len(), 3);
+        assert_eq!(c.conclusao.ate_tick, Some(20_000));
+    }
+
+    #[test]
+    fn genoma_vai_e_volta_em_hex() {
+        let g = genoma_embutido("baseline_auto").unwrap();
+        let h = genoma_em_hex(&g);
+        assert_eq!(genoma_de_hex(&h).unwrap().bytes(), g.bytes());
+    }
+
+    /// A mesma bateria rodada duas vezes dá o mesmo hash em todas as placas.
+    #[test]
+    fn mesma_bateria_mesmo_resultado() {
+        let b = exemplo();
+        let g = b.genoma().unwrap();
+        let mut x = b.montar(&g);
+        let mut y = b.montar(&g);
+        rodar_ate(&mut x, 3_000, |_| true);
+        rodar_ate(&mut y, 3_000, |_| true);
+        let hx: Vec<_> = x.iter().map(Placa::hash_do_estado).collect();
+        let hy: Vec<_> = y.iter().map(Placa::hash_do_estado).collect();
+        assert_eq!(hx, hy);
+        assert!(x.iter().all(|p| p.world.tick == 3_000));
+    }
+
+    /// Campos que a bateria não conhece não quebram a leitura (arquivos de
+    /// versões mais novas do mesmo formato).
+    #[test]
+    fn campos_desconhecidos_sao_ignorados() {
+        let mut v: serde_json::Value = serde_json::from_str(&exemplo().texto()).unwrap();
+        v["campo_novo"] = serde_json::json!(1);
+        assert!(Bateria::ler(&v.to_string()).is_ok());
+    }
+}

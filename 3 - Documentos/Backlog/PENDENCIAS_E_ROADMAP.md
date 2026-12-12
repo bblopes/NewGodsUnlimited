@@ -10,6 +10,7 @@ conferido contra o código. Agrupado por tema, na ordem de dependência sugerida
 - V13.2.0 ✨: sensor de claridade do sol (Lz, Lzx, Lzy nos slots 28–30); o cérebro vai a 62 slots e sobram 2 dos 64 endereços do genoma.
 - ✅ V13.2.1 🖥️: escolher o preset de cada parte direto no preset geral e no global.
 - ✅ V13.3.0 ✨: Inserir em Seres vivos (célula e fito), fito indivíduo com vida projetada × vivida, população inicial padrão, preset global só no topo, Baseline/Ideal renomeados.
+- ✅ V13.3.1 🧰: laboratório sem tela: Placa na biblioteca, arquivo de bateria, indicadores por placa, log de execução e `ngu-placa`. Próximas do laboratório: V13.4.0 ✨ baterias em Presets › Placa de Petri com Encerrar experimento; V13.5.0 ✨ Claude no controle com o .exe aberto; V13.5.1 🧰 rodar sem tela no Linux, acionável pelo celular.
 - Pendente (12/12): efeito da colônia na vida projetada do fito, a partir da tabela projetado × vivido por tamanho de colônia; "juntar à colônia mais próxima" ao inserir fito.
 - Próximas: salvar experimento e placa como preset (origem "Placa de Petri") e exportar resultados; campos de química e feromônio na escala da placa; marca de fator travado no resumo dos grupos recolhidos; campos novos do desenho de presets (constantes fixas expostas, intensidade de fagocitar, taxa de doar, força e decaimento dos sinais, divisão da energia na reprodução); renumerar a antiga V13.0.0 "Motor organizado" (PR #69).
 
