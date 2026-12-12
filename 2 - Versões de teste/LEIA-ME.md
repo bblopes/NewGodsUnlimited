@@ -84,6 +84,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 | `V13 - Placa de Petri/V13.2.1/` | 🖥️ Escolher o preset de cada parte direto no preset geral (e no global), com busca e detalhes; a seta abre a seção | 12/12/2026 |
 | `V13 - Placa de Petri/V13.3.0/` | ✨ Inserir em Seres vivos (célula: embutidos, salvos e indivíduo médio; fito com genes escolhidos), fito indivíduo com vida projetada × vivida, população inicial padrão no preset global, preset global só no topo; Baseline = antigo PF guia, Ideal = antigo Baseline automutação | 12/12/2026 |
 | `V13 - Placa de Petri/V13.3.1/` | 🧰 Laboratório sem tela: a Placa de Petri vai para a biblioteca do motor, arquivo de bateria, indicadores por placa, log de execução e o programa `ngu-placa`, que roda baterias sem tela (Linux e Windows) | 12/12/2026 |
+| `V13 - Placa de Petri/V13.3.2/` | 🐛 Mesmo resultado em qualquer máquina: funções matemáticas do `libm` (hash muda uma vez), pânico da membrana grande na Placa corrigido, várias células fundadoras por placa | 12/12/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.4/` | Sensor de contato com membrana (Mb) e motor Queimar (Qm); Baseline já perfura; membrana segura a comida; empuxo × coesão, adesão e fagocitose pela colônia | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.7/` | Pré-aquecimento: a run abre só com fito e as células entram com 3000 fitos; abre e já roda | 29/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.6/` | Membrana só em colônia com 8+ fitos, fina (<6) não bloqueia, teto de 40; a Baseline volta a comer | 29/11/2026 |

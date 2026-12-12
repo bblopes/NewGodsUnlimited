@@ -29,7 +29,8 @@ Desde a V13.3.1, a Placa de Petri mora na biblioteca do motor (`5 - Código-font
     "placas": [{ "env": { "...": "EnvSettings completo" }, "seed": "1", "rotulo": "perda 10% · seed 1" }],
     "neural": "baseline_auto",
     "genoma": "hex opcional; quando existe, vale mais que neural",
-    "fitos": 1
+    "fitos": 1,
+    "celulas": 1
   },
   "conclusao": { "ate_tick": 2000000 },
   "amostra_a_cada": 1000
@@ -59,4 +60,4 @@ ngu-placa conferir <bateria.json> [--ate TICK]
 ngu-placa exemplo
 ```
 
-O CI "Laboratório sem tela" roda a bateria de exemplo no Linux e no Windows e compara os hashes.
+O CI "Laboratório sem tela" roda a bateria de exemplo no Linux e no Windows e compara os hashes. Desde a V13.3.2 eles têm que ser iguais: as funções matemáticas do motor vêm do `libm` (`simulation::mat`). Código novo do motor deve usar `Det` (`.dsin()`, `.dexp()`, `.dpowf()`…) e nunca `f32::sin` e afins.

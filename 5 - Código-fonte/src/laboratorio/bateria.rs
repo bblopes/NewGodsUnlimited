@@ -40,6 +40,9 @@ pub struct Experimento {
     /// Fitos colocados no centro no começo (cada um vira uma colônia).
     #[serde(default = "um")]
     pub fitos: usize,
+    /// V13.3.2: células fundadoras por placa (todas com o mesmo genoma).
+    #[serde(default = "um")]
+    pub celulas: usize,
 }
 
 /// Quando o experimento termina sozinho. Sem nada, só quando alguém encerra.
@@ -119,12 +122,13 @@ impl Bateria {
     /// Monta as placas (em paralelo, uma por núcleo).
     pub fn montar(&self, genoma: &Genome) -> Vec<Placa> {
         let fitos = self.experimento.fitos;
+        let celulas = self.experimento.celulas;
         let intervalo = self.amostra_a_cada.max(1);
         self.experimento
             .placas
             .clone()
             .into_par_iter()
-            .map(|spec| Placa::nova_com_intervalo(spec, genoma, fitos, intervalo))
+            .map(|spec| Placa::nova_com_intervalo(spec, genoma, fitos, celulas, intervalo))
             .collect()
     }
 }
@@ -197,6 +201,7 @@ pub fn exemplo() -> Bateria {
             neural: "baseline".into(),
             genoma: None,
             fitos: 1,
+            celulas: 1,
         },
         conclusao: Conclusao { ate_tick: Some(20_000) },
         amostra_a_cada: 1_000,

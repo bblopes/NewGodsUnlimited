@@ -24,7 +24,7 @@ use crate::engine::EnvSettings;
 /// V13.3.1: a placa, a bateria e os indicadores moram na biblioteca
 /// (`laboratorio`), para a mesma bateria rodar também no `ngu-placa`.
 pub use new_gods_unlimited::laboratorio::bateria::Experimento;
-pub use new_gods_unlimited::laboratorio::placa::{Indicadores as Amostra, LADO_DA_PLACA};
+pub use new_gods_unlimited::laboratorio::placa::{Indicadores as Amostra, AMOSTRA_A_CADA, LADO_DA_PLACA};
 
 /// Fitos desenhados por placa (a contagem continua exata).
 const MAX_FITOS_NO_QUADRO: usize = 2_000;
@@ -179,8 +179,12 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>) {
             mudou = true;
             match ordem {
                 Ordem::Montar(exp, genoma) => {
-                    let fitos = exp.fitos;
-                    placas = exp.placas.into_par_iter().map(|spec| Placa::nova(spec, &genoma, fitos)).collect();
+                    let (fitos, celulas) = (exp.fitos, exp.celulas);
+                    placas = exp
+                        .placas
+                        .into_par_iter()
+                        .map(|spec| Placa::nova_com_intervalo(spec, &genoma, fitos, celulas, AMOSTRA_A_CADA))
+                        .collect();
                     versao += 1;
                     rodando = false;
                 }

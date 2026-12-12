@@ -2036,8 +2036,10 @@ impl World {
             } else {
                 FOOD_RADIUS
             };
-            particle.position.x = particle.position.x.clamp(body, map.arena.x - body);
-            particle.position.y = particle.position.y.clamp(body, map.arena.y - body);
+            // V13.3.2: numa placa de 300 × 300 a membrana pode ficar maior
+            // que meia placa; o clamp simples entrava em pânico (min > max).
+            particle.position.x = clamp_coordinate_to_world(particle.position.x, body, map.arena.x);
+            particle.position.y = clamp_coordinate_to_world(particle.position.y, body, map.arena.y);
             particle.position = map.constrain_to_walls_fast(
                 particle.position,
                 previous_position,
@@ -4952,8 +4954,8 @@ impl World {
             let previous = item.position;
             let radius = item.radius().clamp(FOOD_RADIUS, 4.0 * FOOD_RADIUS);
             item.position += step;
-            item.position.x = item.position.x.clamp(radius, map.arena.x - radius);
-            item.position.y = item.position.y.clamp(radius, map.arena.y - radius);
+            item.position.x = clamp_coordinate_to_world(item.position.x, radius, map.arena.x);
+            item.position.y = clamp_coordinate_to_world(item.position.y, radius, map.arena.y);
             item.position = map.constrain_to_walls_fast(item.position, previous, radius, clearance);
         }
         // V9.4.0: a reserva fica no centro da colônia e anda com ela (não
