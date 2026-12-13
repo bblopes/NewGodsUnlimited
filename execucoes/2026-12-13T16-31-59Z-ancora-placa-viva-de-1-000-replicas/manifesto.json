@@ -1,0 +1,61 @@
+{
+  "bateria": "Âncora: placa viva de 1.000 (réplicas)",
+  "bateria_id": "BAT-0008",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-13T16:52:50Z",
+  "formato": 1,
+  "inicio": "2026-12-13T16:31:59Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "Rodada 1 do loop (Claude) · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/49134585016",
+  "origem": "claude",
+  "placas": [
+    {
+      "amostras": 301,
+      "hash": "f5a1d3c8a1912b51",
+      "indice": 1,
+      "rotulo": "seed 81",
+      "seed": "81",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "596c2b27eb444b30",
+      "indice": 2,
+      "rotulo": "seed 82",
+      "seed": "82",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "be9f57561fe290a6",
+      "indice": 3,
+      "rotulo": "seed 83",
+      "seed": "83",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "ec2a3a13554225b3",
+      "indice": 4,
+      "rotulo": "seed 84",
+      "seed": "84",
+      "tick": 300000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 1250.605,
+  "tese": "calibração",
+  "ticks": 300000,
+  "versao": "1.1.0"
+}
