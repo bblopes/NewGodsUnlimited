@@ -30,7 +30,7 @@ input,select{font:inherit;color:inherit}
 .muted{color:var(--mu)}
 svg.i{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 
-#app{display:grid;grid-template-rows:52px 1fr 28px;height:100vh}
+#app{display:grid;grid-template-rows:52px auto 1fr 28px;height:100vh}
 
 /* ---------- Barra superior ---------- */
 .top{display:flex;align-items:center;gap:10px;padding:0 10px 0 14px;border-bottom:1px solid var(--bd);background:var(--s1);min-width:0}
@@ -407,6 +407,7 @@ table.res.mono th,table.res.mono td{padding:5px 6px;white-space:normal}
 <body>
 <div id="app">
   <header class="top" id="top"></header>
+  <div id="clFaixa"></div>
   <div class="main" id="main">
     <div class="stage" id="stage">
       <canvas id="arena"></canvas>
@@ -432,5 +433,6 @@ table.res.mono th,table.res.mono td{padding:5px 6px;white-space:normal}
 <script src="app.js"></script>
 <script src="petri.js"></script>
 <script src="seres.js"></script>
+<script src="controle.js"></script>
 </body>
 </html>

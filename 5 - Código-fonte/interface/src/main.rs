@@ -6,6 +6,7 @@ mod baterias;
 mod biblioteca;
 mod embutidos;
 mod banco;
+mod controle;
 mod engine;
 mod gravador;
 mod padrao;
@@ -183,6 +184,34 @@ async fn petri_demografia(
     Ok(petri.demografia(versao, desde))
 }
 
+/// V13.5.0: anota no log da bateria em curso (Claude no controle, Assumir…).
+#[tauri::command]
+async fn petri_evento(petri: State<'_, petri::Petri>, tipo: String, dados: serde_json::Value) -> Result<(), String> {
+    petri.evento(tipo, dados);
+    Ok(())
+}
+
+/// V13.5.0: a fila de roteiros do Claude (`4 - Dados/Laboratorio/Fila`).
+#[tauri::command]
+async fn fila_ler(petri: State<'_, petri::Petri>) -> Result<controle::LeituraDaFila, String> {
+    Ok(controle::ler(&controle::pasta_fila(&petri.laboratorio)))
+}
+
+/// Pega o roteiro para este .exe. `false`: outro .exe aberto já pegou.
+#[tauri::command]
+async fn fila_reservar(petri: State<'_, petri::Petri>, id: String) -> Result<bool, String> {
+    controle::reservar(&controle::pasta_fila(&petri.laboratorio), &id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn fila_estado(
+    petri: State<'_, petri::Petri>,
+    id: String,
+    estado: controle::EstadoDoRoteiro,
+) -> Result<controle::EstadoDoRoteiro, String> {
+    controle::gravar_estado(&controle::pasta_fila(&petri.laboratorio), &id, estado).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn command(engine: State<'_, Engine>, cmd: UiCommand) -> Result<(), String> {
     engine.send(cmd);
@@ -257,6 +286,10 @@ fn main() {
             bateria_salvar,
             bateria_apagar,
             execucao_resumo,
+            petri_evento,
+            fila_ler,
+            fila_reservar,
+            fila_estado,
             command
         ])
         .run(tauri::generate_context!())
