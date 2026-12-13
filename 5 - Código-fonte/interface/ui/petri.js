@@ -427,9 +427,23 @@ function petriScope(html) {
 function petriPanel() { return S.tab === 'pdemo' ? petriDemo() : petriExp(); }
 function petriStep(act, v, label) { return `<div class="row"><span style="flex:1">${label}</span><button class="btn sm icon" data-act="${act}" data-v="-1" aria-label="menos">−</button><b class="mono" style="min-width:26px;text-align:center">${v}</b><button class="btn sm icon" data-act="${act}" data-v="1" aria-label="mais">+</button></div>`; }
 function petriExecucoes(id) { return (PETRI.lista?.execucoes || []).filter(e => id && e.bateria_id === id); }
+/* V13.6.3: quantas vezes rodou e quando foi a última. */
+function petriQuando(iso) {
+  const t = Date.parse(iso); if (!isFinite(t)) return { data: iso || '—', ha: '' };
+  const d = new Date(t), m = Math.round((Date.now() - t) / 60000);
+  const ha = m < 1 ? 'agora há pouco' : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : `há ${Math.round(m / 1440)} ${Math.round(m / 1440) === 1 ? 'dia' : 'dias'}`;
+  return { data: d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), ha };
+}
+function petriExecResumo(id) {
+  const ex = petriExecucoes(id); if (!ex.length) return null;
+  const u = ex.reduce((a, e) => (e.inicio > a.inicio ? e : a), ex[0]);
+  return { n: ex.length, ultima: petriQuando(u.inicio), ticks: ex.reduce((t, e) => t + (e.ticks || 0), 0) };
+}
+function petriExecCurto(id) { const r = petriExecResumo(id); return r ? `${r.n}× · última ${r.ultima.ha}` : 'nunca rodou'; }
 function petriExecHtml(id) {
-  const ex = petriExecucoes(id);
-  return ex.length ? `<div class="petri-list">${ex.map(e => `<button class="petri-li" data-act="petriLogOpen" data-v="${esc(e.pasta)}">${ic('folder')}<span><b>${esc(e.inicio)} · ${fmt(e.ticks)} ticks</b><small>encerrada por ${esc(petriPor(e.encerrado_por))}</small></span></button>`).join('')}</div>` : '<div class="hint">Nenhuma execução encerrada ainda. Ao encerrar, o log aparece aqui.</div>';
+  const ex = petriExecucoes(id), r = petriExecResumo(id);
+  const topo = r ? `<div class="petri-exsum"><div><b class="mono">${r.n}</b><small>${r.n === 1 ? 'execução' : 'execuções'}</small></div><div><b>${esc(r.ultima.data)}</b><small>última · ${esc(r.ultima.ha)}</small></div><div><b class="mono">${fmt(r.ticks)}</b><small>ticks no total</small></div></div>` : '';
+  return ex.length ? topo + `<div class="petri-list">${ex.map(e => `<button class="petri-li" data-act="petriLogOpen" data-v="${esc(e.pasta)}">${ic('folder')}<span><b>${esc(petriQuando(e.inicio).data)} · ${fmt(e.ticks)} ticks</b><small>encerrada por ${esc(petriPor(e.encerrado_por))}</small></span></button>`).join('')}</div>` : '<div class="hint">Nenhuma execução encerrada ainda. Ao encerrar, o log aparece aqui.</div>';
 }
 function petriPor(p) { return { pessoa: 'você', conclusao: 'conclusão', claude: 'Claude' }[p] || p || '—'; }
 function petriPlacasHtml() {
@@ -593,7 +607,7 @@ function petriBatsHtml() {
       <div class="petri-dlg-list">
         <div class="row" style="gap:6px">${[['todas', 'Todas'], ['claude', 'Do Claude'], ['minhas', 'Minhas']].map(([f, l]) => `<button class="chip ${bm.filt === f ? 'on' : ''}" data-act="petriBmFilt" data-v="${f}">${l}</button>`).join('')}</div>
         <input class="txt" data-pg="bmq" placeholder="buscar por id, nome ou tese" value="${esc(bm.q)}">
-        ${list.map(x => `<button class="petri-pick ${b && x.id === b.id ? 'on' : ''}" data-act="petriBmSel" data-v="${esc(x.id)}"><span class="row" style="gap:6px"><b class="mono" style="font-size:11.5px">${esc(x.id)}</b>${org(x)}${aberta(x) ? '<span class="pill ok">aberta</span>' : ''}</span><span>${esc(x.nome)}</span><small>${x.tese ? esc(x.tese) + ' · ' : ''}${x.deriva_de ? 'variação de ' + esc(x.deriva_de) + ' · ' : ''}${petriResumoBat(x)}${nEx(x.id) ? ` · ${nEx(x.id)} ${nEx(x.id) === 1 ? 'execução' : 'execuções'}` : ''}</small></button>`).join('') || '<div class="hint">Nada aqui.</div>'}
+        ${list.map(x => `<button class="petri-pick ${b && x.id === b.id ? 'on' : ''}" data-act="petriBmSel" data-v="${esc(x.id)}"><span class="row" style="gap:6px"><b class="mono" style="font-size:11.5px">${esc(x.id)}</b>${org(x)}${aberta(x) ? '<span class="pill ok">aberta</span>' : ''}</span><span>${esc(x.nome)}</span><small>${x.tese ? esc(x.tese) + ' · ' : ''}${x.deriva_de ? 'variação de ' + esc(x.deriva_de) + ' · ' : ''}${petriResumoBat(x)}</small><small class="petri-exline ${nEx(x.id) ? '' : 'nunca'}">${petriExecCurto(x.id)}</small></button>`).join('') || '<div class="hint">Nada aqui.</div>'}
         ${L.erros.length ? `<div class="hint" style="color:var(--wa)">${L.erros.length} arquivo(s) não abriram: ${esc(L.erros.join('; '))}</div>` : ''}
         <div class="hint mono" style="margin-top:auto;word-break:break-all">${esc(L.pasta)}</div>
       </div>
@@ -1068,6 +1082,10 @@ setInterval(petriPollDemo, 1000);
   .petri-pick .row{display:flex;align-items:center}
   .petri-tabs{display:flex;flex-wrap:wrap;gap:4px} .petri-tabs button{border:1px solid var(--bd2);background:var(--s2);color:var(--mu);border-radius:6px;padding:3px 8px;font-size:12px} .petri-tabs button.on{background:var(--acs);color:var(--ac);border-color:var(--acb)}
   .petri-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+  .petri-exsum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:6px}
+  .petri-exsum div{background:var(--s2);border:1px solid var(--bd);border-radius:7px;padding:6px 9px;display:flex;flex-direction:column}
+  .petri-exsum small{font-size:10.5px;color:var(--mu)}
+  .petri-pick small.petri-exline{color:var(--ac)} .petri-pick small.petri-exline.nunca{color:var(--mu);opacity:.7}
   .petri-thr{display:flex;align-items:center;gap:5px;color:var(--mu)} .petri-thr select{height:28px;width:78px;padding:0 4px} .petri-thr small{font-size:10.5px;white-space:nowrap}
   `;
   document.head.appendChild(st);
