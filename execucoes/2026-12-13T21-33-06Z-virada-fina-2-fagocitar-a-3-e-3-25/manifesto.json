@@ -1,0 +1,93 @@
+{
+  "bateria": "Virada fina 2: fagocitar a 3 e 3,25",
+  "bateria_id": "BAT-0027",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-13T21:53:33Z",
+  "formato": 1,
+  "inicio": "2026-12-13T21:33:06Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "Rodada 6 · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/49166663793",
+  "origem": "claude",
+  "placas": [
+    {
+      "amostras": 101,
+      "hash": "f0f12a1ff6bde504",
+      "indice": 1,
+      "rotulo": "fagocitar custa 3 · seed 181",
+      "seed": "181",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "022e6fa072e66143",
+      "indice": 2,
+      "rotulo": "fagocitar custa 3 · seed 182",
+      "seed": "182",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "a93d506fd2d2e1e9",
+      "indice": 3,
+      "rotulo": "fagocitar custa 3 · seed 183",
+      "seed": "183",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "3553d54d3f22696b",
+      "indice": 4,
+      "rotulo": "fagocitar custa 3 · seed 184",
+      "seed": "184",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "32f204cdf16c4b8f",
+      "indice": 5,
+      "rotulo": "fagocitar custa 3.25 · seed 181",
+      "seed": "181",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "460265f9479ac0a6",
+      "indice": 6,
+      "rotulo": "fagocitar custa 3.25 · seed 182",
+      "seed": "182",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "d2606dc627eb44b6",
+      "indice": 7,
+      "rotulo": "fagocitar custa 3.25 · seed 183",
+      "seed": "183",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "f2d9a22cdeb80e6c",
+      "indice": 8,
+      "rotulo": "fagocitar custa 3.25 · seed 184",
+      "seed": "184",
+      "tick": 100000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 1226.238,
+  "tese": "estratégia",
+  "ticks": 100000,
+  "versao": "1.1.0"
+}
