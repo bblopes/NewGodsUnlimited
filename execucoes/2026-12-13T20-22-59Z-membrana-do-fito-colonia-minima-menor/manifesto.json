@@ -1,0 +1,93 @@
+{
+  "bateria": "Membrana do fito: colônia mínima menor",
+  "bateria_id": "BAT-0021",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-13T20:35:10Z",
+  "formato": 1,
+  "inicio": "2026-12-13T20:22:59Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "Rodada 4 · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/49159161261",
+  "origem": "claude",
+  "placas": [
+    {
+      "amostras": 101,
+      "hash": "5745b6d556000914",
+      "indice": 1,
+      "rotulo": "colônia mínima 3 · seed 211",
+      "seed": "211",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "030a81a0c8f779a3",
+      "indice": 2,
+      "rotulo": "colônia mínima 3 · seed 212",
+      "seed": "212",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "21a2e825007782cc",
+      "indice": 3,
+      "rotulo": "colônia mínima 3 · seed 213",
+      "seed": "213",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "fc9136019be70823",
+      "indice": 4,
+      "rotulo": "colônia mínima 3 · seed 214",
+      "seed": "214",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "a9c268315d0e2e7b",
+      "indice": 5,
+      "rotulo": "colônia mínima 8 · seed 211",
+      "seed": "211",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "a3e19a064dc0a472",
+      "indice": 6,
+      "rotulo": "colônia mínima 8 · seed 212",
+      "seed": "212",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "0e4ed55662c5504c",
+      "indice": 7,
+      "rotulo": "colônia mínima 8 · seed 213",
+      "seed": "213",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "6daff203f04e9fe3",
+      "indice": 8,
+      "rotulo": "colônia mínima 8 · seed 214",
+      "seed": "214",
+      "tick": 100000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 730.305,
+  "tese": "ambiente",
+  "ticks": 100000,
+  "versao": "1.1.0"
+}
