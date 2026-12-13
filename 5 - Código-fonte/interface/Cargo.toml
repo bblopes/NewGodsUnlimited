@@ -1,6 +1,6 @@
 [package]
 name = "new_gods_unlimited_interface"
-version = "13.6.2"
+version = "13.5.0"
 edition = "2021"
 description = "Interface nova do New Gods Unlimited (Tauri), sobre o mesmo motor de simulação."
 

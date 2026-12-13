@@ -103,6 +103,8 @@ enum Ordem {
     Carregar(Box<Bateria>, Genome),
     Encerrar { nota: String, por: String, resposta: mpsc::Sender<Result<String, String>> },
     Simples(PetriComando),
+    /// V13.5.0: um evento para o log da bateria em curso (Claude, Assumir…).
+    Evento { tipo: String, dados: serde_json::Value },
 }
 
 /// Uma bateria em curso: o que vai para o log ao encerrar.
@@ -184,6 +186,13 @@ impl Petri {
             .send(Ordem::Encerrar { nota, por, resposta: tx })
             .map_err(|e| e.to_string())?;
         rx.recv_timeout(Duration::from_secs(60)).map_err(|e| e.to_string())?
+    }
+
+    /// V13.5.0: anota um evento no log da bateria em curso (se houver).
+    pub fn evento(&self, tipo: String, dados: serde_json::Value) {
+        if let Ok(tx) = self.ordens.lock() {
+            let _ = tx.send(Ordem::Evento { tipo, dados });
+        }
     }
 
     pub fn comando(&self, comando: PetriComando) {
@@ -328,6 +337,12 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes:
                         if placa.is_none() || placa == Some(i) {
                             p.aplicar_regras(env.clone());
                         }
+                    }
+                }
+                Ordem::Evento { tipo, dados } => {
+                    if let Some(c) = curso.as_mut().filter(|c| !c.encerrado) {
+                        let tick = placas.first().map(|p| p.world.tick).unwrap_or(0);
+                        c.eventos.push(Evento::novo(tick, &tipo, dados));
                     }
                 }
                 Ordem::Simples(PetriComando::Limpar) => {
