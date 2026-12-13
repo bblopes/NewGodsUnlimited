@@ -1,0 +1,2 @@
+{"tick":0,"unix_ms":1797203555323,"tipo":"montar","dados":{"ate_tick":300000,"placas":4}}
+{"tick":300000,"unix_ms":1797204631751,"tipo":"encerrar","dados":{"ate_tick":300000,"por":"conclusao"}}
