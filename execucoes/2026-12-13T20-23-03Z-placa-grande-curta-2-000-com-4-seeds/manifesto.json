@@ -1,0 +1,61 @@
+{
+  "bateria": "Placa grande curta: 2.000 com 4 seeds",
+  "bateria_id": "BAT-0022",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-13T20:45:35Z",
+  "formato": 1,
+  "inicio": "2026-12-13T20:23:03Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "Rodada 4 · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/49159161261",
+  "origem": "claude",
+  "placas": [
+    {
+      "amostras": 101,
+      "hash": "ef304afc6ccbde8b",
+      "indice": 1,
+      "rotulo": "2.000 · seed 221",
+      "seed": "221",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "ce27dd2876308a4b",
+      "indice": 2,
+      "rotulo": "2.000 · seed 222",
+      "seed": "222",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "451a5c412dbe60b1",
+      "indice": 3,
+      "rotulo": "2.000 · seed 223",
+      "seed": "223",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "6be8d89ffbfe5952",
+      "indice": 4,
+      "rotulo": "2.000 · seed 224",
+      "seed": "224",
+      "tick": 100000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 1351.974,
+  "tese": "escala",
+  "ticks": 100000,
+  "versao": "1.1.0"
+}
