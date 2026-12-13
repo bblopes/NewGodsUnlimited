@@ -1,0 +1,93 @@
+{
+  "bateria": "Cérebro de graça: sensor sem custo na âncora longa",
+  "bateria_id": "BAT-0028",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-13T22:20:06Z",
+  "formato": 1,
+  "inicio": "2026-12-13T21:32:46Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "Rodada 6 · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/49166663793",
+  "origem": "claude",
+  "placas": [
+    {
+      "amostras": 301,
+      "hash": "33bcdf5644ce2941",
+      "indice": 1,
+      "rotulo": "sensor custa 0 · seed 171",
+      "seed": "171",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "af88b243c9c23317",
+      "indice": 2,
+      "rotulo": "sensor custa 0 · seed 172",
+      "seed": "172",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "e9eeb2ebfb6d13e8",
+      "indice": 3,
+      "rotulo": "sensor custa 0 · seed 173",
+      "seed": "173",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "6c3665b44d8ed23b",
+      "indice": 4,
+      "rotulo": "sensor custa 0 · seed 174",
+      "seed": "174",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "ed0709f9ed82b768",
+      "indice": 5,
+      "rotulo": "sensor custa 0.0015 · seed 171",
+      "seed": "171",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "371538612f0cb80d",
+      "indice": 6,
+      "rotulo": "sensor custa 0.0015 · seed 172",
+      "seed": "172",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "49259f54bb420881",
+      "indice": 7,
+      "rotulo": "sensor custa 0.0015 · seed 173",
+      "seed": "173",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "2baaf39a15b3a764",
+      "indice": 8,
+      "rotulo": "sensor custa 0.0015 · seed 174",
+      "seed": "174",
+      "tick": 300000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 2839.867,
+  "tese": "mente",
+  "ticks": 300000,
+  "versao": "1.1.0"
+}
