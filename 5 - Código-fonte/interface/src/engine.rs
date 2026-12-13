@@ -49,7 +49,7 @@ pub const SPEED_MULTIPLIERS: [f32; 7] = [
 /// Intervalo padrão de coleta da Demografia; a interface pode trocar (mínimo 250).
 const DEFAULT_TELEMETRY_INTERVAL_TICKS: u64 = 500;
 
-fn max_threads() -> usize {
+pub(crate) fn max_threads() -> usize {
     thread::available_parallelism().map_or(1, |count| count.get())
 }
 
@@ -59,7 +59,7 @@ fn default_threads() -> usize {
 }
 
 /// 0 = um thread por núcleo lógico.
-fn build_pool(threads: usize) -> Result<rayon::ThreadPool, rayon::ThreadPoolBuildError> {
+pub(crate) fn build_pool(threads: usize) -> Result<rayon::ThreadPool, rayon::ThreadPoolBuildError> {
     rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
         .thread_name(|index| format!("motor-{index}"))
@@ -3492,7 +3492,7 @@ fn binary_entropy(probability: f32) -> f32 {
 
 /// Cor do fito pela mistura dos genes: verde (estoque, fotossintetizante),
 /// marrom (membrana, cascudo) e amarelo (coesão, "alfinete").
-fn phyto_style(particle: &Phytoplankton, stock_limit: f32) -> u32 {
+pub(crate) fn phyto_style(particle: &Phytoplankton, stock_limit: f32) -> u32 {
     let full = (particle.fullness(stock_limit) * 255.0) as u32;
     // V9.0.0: fito vermelho (Doomsday Protocol).
     if particle.red {

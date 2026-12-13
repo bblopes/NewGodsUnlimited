@@ -14,6 +14,8 @@ const PETRI = {
   specs: [], mountedSpecs: null, saved: null, layout: null,
   // V13.4.1: zoom e deslocamento da vista das placas (z = 1: grade inteira).
   cam: { z: 1, x: 0, y: 0 },
+  // V13.6.1: threads das placas (0 = todos os núcleos) e a placa vista por dentro.
+  threads: (() => { try { return +(localStorage.getItem('ngu-petri-threads') || 0) || 0; } catch { return 0; } })(), focoEnviado: undefined,
   // V13.4.0
   bat: null, snap: null, fixas: null, lista: null,
   bm: { filt: 'todas', q: '', sel: null, del: false, loadAsk: false }, varNome: '', endNote: '', log: null,
@@ -250,7 +252,7 @@ ACT.mode = v => {
     if (!PETRI.base) PETRI.base = pclone(S.envApplied);
     if (!PETRI.neural || !CATALOG.options.some(o => o.key === PETRI.neural)) PETRI.neural = S.init?.neural || 'baseline';
     if (F && !F.paused) { send({ type: 'pause', value: true }); say('O Sandbox foi pausado enquanto a Placa roda'); }
-    petriLoadSel(); S.tab = 'pexp'; S.collapsed = false;
+    petriLoadSel(); S.tab = 'pexp'; S.collapsed = false; petriThreads(PETRI.threads);
     if (!PETRI.bat) { PETRI.modal = 'bats'; PETRI.bm.sel = null; }
     petriListar().then(() => { petriModal(); if (S.mode === 'petri') renderPanel(); });
   } else if (v !== 'petri' && S.mode === 'petri') {
@@ -272,6 +274,9 @@ Object.assign(ACT, {
     invoke('petri_comando', { cmd: { type: 'rodar', valor: true } });
   },
   petriFit() { petriFit(); },
+  petriDemoModo(v) { if (v === 'sel') return; PETRI.demoModo = v; if (PETRI.sel != null) { PETRI.sel = null; petriLoadSel(); } renderAll(); },
+  petriDemoGrupo(v) { PETRI.demoGrupo = v; renderPanel(); },
+  petriEntrar() { if (PETRI.sel != null) petriFocusIndex(PETRI.sel); },
   petriSpeed(v) { PETRI.speed = +v; invoke('petri_comando', { cmd: { type: 'velocidade', valor: PETRI.speed } }); renderTop(); },
   petriRecomecar() { petriCarregar(false); },
   petriSave() { petriSalvar(false); },
@@ -345,7 +350,7 @@ function petriSelect(i) {
   if (i == null || i < 0) { PETRI.sel = null; petriLoadSel(); renderAll(); return; }
   if (envPending().length && PETRI.mode === 'manual') say('Mudanças não aplicadas foram descartadas', false);
   PETRI.sel = PETRI.sel === i ? null : i;
-  petriLoadSel(); renderAll();
+  petriLoadSel(); renderAll(); petriCamCtl();
 }
 
 /* ---------------- Barra de cima, trilho e painel ---------------- */
@@ -379,6 +384,7 @@ function petriTop() {
     <div class="grow"></div>
     ${petriTravada() ? `<span class="pill ac" style="white-space:nowrap" title="Durante a execução só dá para navegar e mudar a velocidade">${Q.concluido ? 'concluída' : run ? 'rodando' : 'pausada'} · travada</span>` : ''}
     ${acts}
+    ${petriThreadsSel()}
     <div class="seg" style="width:auto" title="Velocidade das placas">${PETRI_SPEEDS.map((s, i) => `<button style="flex:0 0 auto;padding:0 8px" class="${PETRI.speed === i ? 'on' : ''}" data-act="petriSpeed" data-v="${i}">${s}</button>`).join('')}</div>
     ${petriEditavel() && !PETRI.fixas ? `<div class="vsep"></div>
     <div class="pend">
@@ -386,6 +392,18 @@ function petriTop() {
       <button class="btn ${ep ? 'warn' : ''}" data-act="apply" ${ep ? '' : 'disabled'}>Aplicar</button>
       <button class="btn ghost" data-act="revert" ${ep ? '' : 'disabled'}>Reverter</button>
     </div>` : ''}`;
+}
+/* V13.6.1: quantas threads as placas usam. Cada placa roda numa thread; com
+   várias instâncias abertas, limite aqui para uma não roubar a máquina da outra. */
+function petriThreadsSel() {
+  const Q = PETRI.Q, max = Q?.threads_max || navigator.hardwareConcurrency || 1, cur = PETRI.threads;
+  const opts = [[0, `Auto (${max})`]].concat([1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64].filter(n => n < max).map(n => [n, String(n)])).concat(max > 1 ? [[max, String(max)]] : []);
+  return `<label class="petri-thr" title="Threads de cálculo da Placa: cada placa roda numa thread, várias placas rodam em paralelo. Com várias instâncias abertas, divida os núcleos entre elas. O resultado é o mesmo com qualquer número; só muda a velocidade.">${ic('bolt')}<select class="txt" data-pg="threads">${opts.map(([n, l]) => `<option value="${n}" ${n === cur ? 'selected' : ''}>${l}</option>`).join('')}</select><small class="mono" data-plive="thr">${Q?.threads_em_uso ? 'em uso ' + Q.threads_em_uso : ''}</small></label>`;
+}
+function petriThreads(n) {
+  PETRI.threads = Math.max(0, n | 0);
+  try { localStorage.setItem('ngu-petri-threads', String(PETRI.threads)); } catch { }
+  if (TAURI) invoke('petri_comando', { cmd: { type: 'threads', valor: PETRI.threads } }).catch(console.error);
 }
 function petriRail() {
   $('#rail').innerHTML = PETRI_TABS.map(t => `<button class="${t.id === S.tab && !S.collapsed ? 'on' : ''}" data-act="tab" data-v="${t.id}" title="${t.label}">${ic(t.icon)}${t.label}</button>`).join('') +
@@ -507,7 +525,7 @@ document.addEventListener('input', e => {
   if (PETRI.draft && ['from', 'to', 'steps'].includes(k)) { const v = parseFloat(e.target.value); if (!isNaN(v)) { PETRI.draft[k] = v; petriDraftPreview(); } }
 });
 
-document.addEventListener('change', e => { if (S.mode === 'petri' && (e.target?.dataset?.pb || ['name', 'seed', 'neural', 'lado', 'aquecer'].includes(e.target?.dataset?.pg))) renderPanel(); });
+document.addEventListener('change', e => { if (S.mode === 'petri' && e.target?.dataset?.pg === 'threads') { petriThreads(+e.target.value); return; } if (S.mode === 'petri' && (e.target?.dataset?.pb || ['name', 'seed', 'neural', 'lado', 'aquecer'].includes(e.target?.dataset?.pg))) renderPanel(); });
 
 /* ---------------- Modais: baterias, variação, início, fator, encerrar, log ---------------- */
 function petriModalEl() { let el = $('#petriModal'); if (!el) { el = document.createElement('div'); el.id = 'petriModal'; document.body.appendChild(el); } return el; }
@@ -710,9 +728,20 @@ function petriFocus(mx, my) {
   PETRI.cam = { z, x: -x0 * z, y: -y0 * z };
   petriCamCtl(); renderStage();
 }
+function petriFocusIndex(i) {
+  const L = PETRI.layout, p = L?.plates?.[i]; if (!p) return;
+  const [cw, ch] = petriCanvasSize(), C = PETRI.cam;
+  const R0 = p.R / C.z, x0 = (p.x - cw / 2 - C.x) / C.z, y0 = (p.y - ch / 2 - C.y) / C.z;
+  const z = clamp(Math.min(cw, ch) * 0.47 / R0, 1, PETRI_ZOOM_MAX);
+  PETRI.cam = { z, x: -x0 * z, y: -y0 * z };
+  petriCamCtl(); renderStage();
+}
+/** V13.6.1: placa grande o bastante na tela para ver por dentro. */
+const PETRI_DENTRO_R = 110;
 function petriCamCtl() {
   const el = $('#camCtl'); if (!el || S.mode !== 'petri') return;
-  el.innerHTML = `<button class="btn sm" data-act="petriFit" title="Ver a grade inteira">${ic('fit')}Encaixar</button><span class="pill mono" style="height:26px;background:var(--ov)" title="Roda do mouse: zoom · arrastar: mover · duplo clique numa placa: enquadrar">${Math.round(PETRI.cam.z * 100)}%</span>`;
+  const dentro = PETRI.Q?.foco != null && PETRI.cam.z > 1.5;
+  el.innerHTML = (PETRI.sel != null && !dentro ? `<button class="btn sm" data-act="petriEntrar" title="Ver a placa por dentro: células e fitos com as cores e as membranas">${ic('search')}Entrar na placa ${PETRI.sel + 1}</button>` : '') + `<button class="btn sm" data-act="petriFit" title="Ver a grade inteira">${ic('fit')}Encaixar</button><span class="pill mono" style="height:26px;background:var(--ov)" title="Roda do mouse: zoom · arrastar: mover · duplo clique numa placa: enquadrar">${Math.round(PETRI.cam.z * 100)}%</span>`;
 }
 const PETRI_RIM = 'rgba(255,255,255,.16)';
 function petriDraw(ctx, cw, ch) {
@@ -752,12 +781,14 @@ function petriDraw(ctx, cw, ch) {
       ctx.restore();
     }
     ctx.strokeStyle = light ? 'rgba(0,0,0,.08)' : 'rgba(255,255,255,.06)'; ctx.lineWidth = 1; ctx.strokeRect(x0, y0, s, s);
-    if (pl) {
+    if (pl && pl.detalhe && p.R >= PETRI_DENTRO_R) petriDentro(ctx, pl, x0, y0, k, cw, ch, light);
+    else if (pl) {
       ctx.fillStyle = '#5fbf86';
       const fr = Math.max(0.8, 5 * k);
       for (const f of pl.fitos) { ctx.beginPath(); ctx.arc(x0 + f[0] * k, y0 + f[1] * k, fr, 0, Math.PI * 2); ctx.fill(); }
-      ctx.fillStyle = '#5aa9e6'; ctx.strokeStyle = light ? '#1b2026' : '#e6e8ea'; ctx.lineWidth = 1;
-      for (const c of pl.celulas) { ctx.beginPath(); ctx.arc(x0 + c[0] * k, y0 + c[1] * k, Math.max(2, c[2] * k), 0, Math.PI * 2); ctx.fill(); if (p.R > 40) ctx.stroke(); }
+      // V13.6.1: cada célula com a sua cor genética, como no Sandbox.
+      ctx.strokeStyle = light ? '#1b2026' : '#e6e8ea'; ctx.lineWidth = 1;
+      pl.celulas.forEach((c, j) => { const v = pl.cores?.[j]; ctx.fillStyle = v != null ? '#' + (v & 0xFFFFFF).toString(16).padStart(6, '0') : '#5aa9e6'; ctx.beginPath(); ctx.arc(x0 + c[0] * k, y0 + c[1] * k, Math.max(2, c[2] * k), 0, Math.PI * 2); ctx.fill(); if (p.R > 40) ctx.stroke(); });
     }
     ctx.restore();
     const sel = PETRI.sel === p.i, dead = pl && pl.vivas === 0;
@@ -773,6 +804,11 @@ function petriDraw(ctx, cw, ch) {
       lines.forEach((t, li) => { const y = p.y + p.R - 8 - (lines.length - 1 - li) * (fs + 3); const w = ctx.measureText(t).width + 8; ctx.fillStyle = light ? 'rgba(255,255,255,.85)' : 'rgba(14,16,18,.75)'; ctx.fillRect(p.x - w / 2, y - fs, w, fs + 4); ctx.fillStyle = light ? '#1b2026' : '#c9ced3'; ctx.fillText(t, p.x, y); });
     }
   }
+  // V13.6.1: a placa do centro, grande na tela, recebe o detalhe (vista por dentro).
+  const quer = mounted && foco && PETRI.cam.z > 1.5 && foco.R >= PETRI_DENTRO_R ? foco.i : null;
+  if (quer !== PETRI.focoEnviado && TAURI) { PETRI.focoEnviado = quer; invoke('petri_comando', { cmd: { type: 'foco', placa: quer } }).catch(console.error); petriCamCtl(); }
+  if (PETRI.hover && !(foco && quer === foco.i)) PETRI.hover = null;
+  const tip = $('#tip'); if (tip && S.mode === 'petri') { if (PETRI.hover) { const h = PETRI.hover; tip.style.display = 'block'; tip.style.left = (mouse.x + 14) + 'px'; tip.style.top = (mouse.y + 12) + 'px'; tip.innerHTML = `<b>Célula #${h.id}</b><br><span class="muted">energia</span> <span class="mono">${fmt(h.e)}</span> · <span class="muted">raio</span> <span class="mono">${fmt(h.r, 1)}</span>`; } else tip.style.display = 'none'; }
   // V13.4.1: com zoom, a etiqueta da placa do centro fica fixa no canto.
   if (foco && PETRI.cam.z > 1.5) {
     const pl = mounted ? Q.placas[foco.i] : null, sp = specs[foco.i];
@@ -783,6 +819,65 @@ function petriDraw(ctx, cw, ch) {
     ctx.fillStyle = light ? '#1b2026' : '#c9ced3'; ctx.fillText(t, 17, ch - 19);
   }
   ctx.textAlign = 'left';
+}
+/* V13.6.1: a placa por dentro, desenhada como o Sandbox: membranas das colônias,
+   fitos com a cor dos genes e o tamanho pelo estoque, células com a cor genética.
+   Sem as ligações entre fitos e sem biomassa. */
+let petriMemCv = null;
+function petriDentro(ctx, pl, x0, y0, k, cw, ch, light) {
+  const n = pl.fitos.length, col = pl.fito_colonia || [], th = pl.fito_membrana || [], st = pl.fito_estilo || [];
+  const sx = new Float32Array(n), sy = new Float32Array(n);
+  for (let i = 0; i < n; i++) { sx[i] = x0 + pl.fitos[i][0] * k; sy[i] = y0 + pl.fitos[i][1] * k; }
+  // Membranas: borda (círculos maiores nos nós) menos o miolo, numa tela à parte.
+  // A grossura desenhada para em 30 (com sol pleno a membrana passa de 900 e
+  // viraria um disco cobrindo a placa).
+  if (col.length === n && n) {
+    const d = window.devicePixelRatio || 1, pw = Math.round(cw * d), ph = Math.round(ch * d);
+    if (!petriMemCv) petriMemCv = document.createElement('canvas');
+    if (petriMemCv.width !== pw || petriMemCv.height !== ph) { petriMemCv.width = pw; petriMemCv.height = ph; }
+    const m = petriMemCv.getContext('2d'); m.setTransform(1, 0, 0, 1, 0, 0); m.clearRect(0, 0, pw, ph); m.setTransform(d, 0, 0, d, 0, 0);
+    const groups = new Map(); for (let i = 0; i < n; i++) { if (!col[i]) continue; let g = groups.get(col[i]); if (!g) groups.set(col[i], g = []); g.push(i); }
+    const burning = new Set(pl.fito_queima || []), rIn = 27 * k;
+    const edge = light ? 'rgba(90,170,40,.9)' : 'rgba(184,239,122,.9)', inner = light ? 'rgba(120,190,90,.14)' : 'rgba(120,200,110,.12)';
+    const vis = i => sx[i] > -60 && sy[i] > -60 && sx[i] < cw + 60 && sy[i] < ch + 60;
+    for (const idx of groups.values()) {
+      if (!idx.some(i => th[i] > 0.5) || !idx.some(vis)) continue;
+      m.globalCompositeOperation = 'source-over'; m.fillStyle = edge; m.beginPath();
+      for (const i of idx) { const t = th[i], w = (t > 0.5 ? 0.6 + Math.min(t, 30) / 5 : 0) * k * (burning.has(i) ? 0.5 : 1); m.moveTo(sx[i] + rIn + w, sy[i]); m.arc(sx[i], sy[i], rIn + w, 0, 6.2832); }
+      m.fill();
+      m.globalCompositeOperation = 'destination-out'; m.beginPath();
+      for (const i of idx) { m.moveTo(sx[i] + rIn, sy[i]); m.arc(sx[i], sy[i], rIn, 0, 6.2832); }
+      m.fill();
+      const hot = idx.filter(i => burning.has(i));
+      if (hot.length) { m.globalCompositeOperation = 'source-atop'; m.fillStyle = 'rgba(240,200,60,.95)'; m.beginPath(); for (const i of hot) { const r = rIn + (0.6 + Math.min(th[i], 30) / 5) * k + 2; m.moveTo(sx[i] + r, sy[i]); m.arc(sx[i], sy[i], r, 0, 6.2832); } m.fill(); }
+      m.globalCompositeOperation = 'source-over'; m.fillStyle = inner; m.beginPath();
+      for (const i of idx) { m.moveTo(sx[i] + rIn, sy[i]); m.arc(sx[i], sy[i], rIn, 0, 6.2832); }
+      m.fill();
+    }
+    ctx.drawImage(petriMemCv, 0, 0, cw, ch);
+  }
+  // Fitos: quadradinhos com a cor dos genes; o tamanho cresce com o estoque.
+  const fr = Math.max(1.1, 5 * k);
+  ctx.fillStyle = 'rgba(140,210,140,.85)';
+  for (let i = 0; i < n; i++) {
+    if (sx[i] < -4 || sy[i] < -4 || sx[i] > cw + 4 || sy[i] > ch + 4) continue;
+    let r = fr;
+    if (st.length === n) { const v = st[i] >>> 0; ctx.fillStyle = '#' + (v & 0xFFFFFF).toString(16).padStart(6, '0'); r = fr * Math.sqrt(1 + (v >>> 24) / 255); }
+    ctx.fillRect(sx[i] - r, sy[i] - r, r * 2, r * 2);
+  }
+  // Células: cor genética, brilho, e a do mouse com anel e balão.
+  let hover = null;
+  const [mx, my] = [mouse.x, mouse.y];
+  pl.celulas.forEach((c, j) => {
+    const x = x0 + c[0] * k, y = y0 + c[1] * k, r = Math.max(2.4, c[2] * k);
+    if (x < -r - 4 || y < -r - 4 || x > cw + r + 4 || y > ch + r + 4) return;
+    const v = pl.cores?.[j] ?? 0x5aa9e6, R = v >> 16 & 255, G = v >> 8 & 255, B = v & 255;
+    ctx.fillStyle = `rgba(${R},${G},${B},.92)`; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+    if (r > 4) { ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.beginPath(); ctx.arc(x - r * 0.28, y - r * 0.28, r * 0.3, 0, 6.283); ctx.fill(); }
+    if (mouse.inside && (mx - x) ** 2 + (my - y) ** 2 <= (r + 2) ** 2) hover = { id: pl.ids?.[j], e: pl.energias?.[j], r: c[2], x, y, rr: r };
+  });
+  if (hover) { ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(hover.x, hover.y, hover.rr + 3, 0, 6.283); ctx.stroke(); }
+  PETRI.hover = hover;
 }
 function petriClick(mx, my) {
   const L = PETRI.layout; if (!L) return;
@@ -804,40 +899,75 @@ function petriStage(ov) {
   $('#stageBanner').innerHTML = `<div class="petri-banner"><span>${fmt(n)} placas em favo${L ? ' · ' + L.rows.join('-') + ' por linha' : ''}</span><span>cada placa: ${fmt(Q?.lado && petriMounted() ? Q.lado : PETRI.lado)} × ${fmt(Q?.lado && petriMounted() ? Q.lado : PETRI.lado)}</span>${aviso}</div>`;
 }
 
-/* ---------------- Demografia: média de todas ou a placa selecionada ---------------- */
+/* ---------------- Demografia (V13.6.1: completa) ----------------
+   Média das placas, a placa selecionada ou todas lado a lado (uma linha por placa). */
+const PETRI_CORES = ['#5aa9e6', '#e3a14a', '#5fbf86', '#d68cff', '#e5686b', '#e3d34a', '#4ad3c9', '#f08fb8', '#9aa5ff', '#b8d86b', '#ff9f6b', '#8fd1ff', '#c9a27e', '#7be0a3', '#ff7bd5', '#a0a0a0'];
+const PETRI_MOTORES = ['nado', 'reproduzir', 'fagocitar', 'PG', 'P1', 'P2', 'P3', 'doar', 'queimar'];
+const PETRI_DEMO_GRUPOS = [
+  ['pop', 'População'], ['mortes', 'Mortes e nascimentos'], ['idade', 'Idade e gerações'], ['mente', 'Cérebro e sentidos'], ['comp', 'Comportamento'], ['sol', 'Sol e estações'], ['lin', 'Linhagens'],
+];
+function petriSerie(a, k) {
+  // Valores por amostra; taxas (_taxa) viram eventos por 1k ticks entre duas amostras.
+  if (k.endsWith('_taxa')) { const b = k.slice(0, -5); return a.map((x, j) => j ? (x[b] - a[j - 1][b]) / Math.max(1, x.tick - a[j - 1].tick) * 1000 : 0).slice(1); }
+  if (k.startsWith('motor')) { const m = +k.slice(5); return a.map(x => (x.motores?.[m] || 0) * 100); }
+  if (k === 'segue') return a.map(x => (x.luz_da_placa || 0) > 0 ? (x.luz_nas_celulas || 0) / x.luz_da_placa : 0);
+  if (k === 'n_linhagens') return a.map(x => (x.linhagens || []).length);
+  if (k === 'top_linhagem') return a.map(x => { const v = x.vivas || 0; return v ? ((x.linhagens?.[0]?.[1] || 0) / v) * 100 : 0; });
+  return a.map(x => +x[k] || 0);
+}
 function petriDemo() {
   const P = PETRI.demo.placas || [];
-  const sel = PETRI.sel != null && P[PETRI.sel] ? PETRI.sel : null;
-  const src = sel != null ? [P[sel]] : P.filter(a => a.length);
-  const len = src.length ? Math.min(...src.map(a => a.length)) : 0;
-  const ticks = [], viv = [], fit = [], en = [], nas = [], mor = [], epv = [], segue = [];
-  for (let j = 0; j < len; j++) {
-    ticks.push(src[0][j].tick);
-    const avg = k => src.reduce((t, a) => t + a[j][k], 0) / src.length;
-    viv.push(avg('vivas')); fit.push(avg('fitos')); en.push(avg('energia_media'));
-    epv.push(avg('estacoes_por_vida') || 0);
-    segue.push(src.reduce((t, a) => t + ((a[j].luz_da_placa || 0) > 0 ? (a[j].luz_nas_celulas || 0) / a[j].luz_da_placa : 0), 0) / src.length);
-    if (j > 0) { const dt = Math.max(1, src[0][j].tick - src[0][j - 1].tick) / 1000; nas.push(src.reduce((t, a) => t + a[j].nascimentos - a[j - 1].nascimentos, 0) / src.length / dt); mor.push(src.reduce((t, a) => t + a[j].mortes - a[j - 1].mortes, 0) / src.length / dt); }
-  }
-  const last = i => (i.length ? i[i.length - 1] : 0);
-  const card = (t, right, svg, legend = '') => `<div class="chartcard"><div class="ct"><b>${t}</b><span class="mono">${right}</span></div>${svg}${legend}</div>`;
+  const modo = PETRI.demoModo || 'media';
+  const sel = modo !== 'todas' && PETRI.sel != null && P[PETRI.sel] ? PETRI.sel : null;
+  const idx = sel != null ? [sel] : P.map((a, i) => a.length ? i : -1).filter(i => i >= 0);
+  const len = idx.length ? Math.min(...idx.map(i => P[i].length)) : 0;
+  const lado = modo === 'todas' && sel == null && idx.length > 1;
+  const ticks = len ? P[idx[0]].slice(0, len).map(x => x.tick) : [];
+  const grupo = PETRI.demoGrupo || 'pop';
+  const last = d => (d.length ? d[d.length - 1] : 0);
   const lg = items => `<div class="legend">${items.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('')}</div>`;
-  const title = sel != null ? `Placa ${sel + 1}${PETRI.mountedSpecs?.[sel]?.rotulo ? ' · ' + esc(PETRI.mountedSpecs[sel].rotulo) : ''}` : `Média de ${src.length} placas`;
-  const charts = len < 2 ? '<div class="hint">Os gráficos aparecem depois das primeiras amostras (uma a cada 250 ticks).</div>' : [
-    card('Células vivas', fmt(last(viv), 1), lineChart(ticks, [{ d: viv, c: 'var(--ac)' }], { h: 90 })),
-    card('Fitoplâncton', fmt(last(fit), 1), lineChart(ticks, [{ d: fit, c: 'var(--ok)' }], { h: 90 })),
-    card('Energia média', fmt(last(en), 1), lineChart(ticks, [{ d: en, c: '#e3a14a' }], { h: 90 })),
-    card('Nascimentos e mortes', 'por 1k ticks', lineChart(ticks.slice(1), [{ d: nas, c: 'var(--ok)' }, { d: mor, c: 'var(--dg)' }], { h: 90 }), lg([['var(--ok)', 'nascimentos'], ['var(--dg)', 'mortes']])),
-    ...(epv.some(v => v > 0) ? [card('Estações por vida', fmt(last(epv), 2), lineChart(ticks, [{ d: epv, c: 'var(--wa)' }, { d: epv.map(() => 2), c: 'var(--bd2)' }, { d: epv.map(() => 3), c: 'var(--bd2)' }], { h: 90 }), lg([['var(--wa)', 'idade média ao morrer ÷ meio período'], ['var(--bd2)', 'faixa de 2 a 3']]))] : []),
-    card('As células seguem o sol?', fmt(last(segue), 2) + '×', lineChart(ticks, [{ d: segue, c: '#e3a14a' }, { d: segue.map(() => 1), c: 'var(--bd2)' }], { h: 90 }), lg([['#e3a14a', 'luz onde as células estão ÷ luz média da placa'], ['var(--bd2)', '1 = ao acaso']])),
-  ].join('');
+  // Uma métrica: média (ou a placa) numa linha, ou uma linha por placa.
+  const metric = (t, k, cor, unid = '', dig = 1) => {
+    const taxa = k.endsWith('_taxa'), tk = taxa ? ticks.slice(1) : ticks;
+    const series = idx.map(i => petriSerie(P[i].slice(0, len), k));
+    let svg, right;
+    if (lado) { svg = lineChart(tk, series.map((d, n) => ({ d, c: PETRI_CORES[idx[n] % PETRI_CORES.length] })), { h: 90 }); right = 'por placa'; }
+    else { const d = series[0] ? series[0].map((_, j) => series.reduce((s, x) => s + x[j], 0) / series.length) : []; svg = lineChart(tk, [{ d, c: cor }], { h: 90 }); right = fmt(last(d), dig) + unid; }
+    return `<div class="chartcard"><div class="ct"><b>${t}</b><span class="mono">${right}</span></div>${svg}</div>`;
+  };
+  // Várias métricas no mesmo gráfico (só na média ou na placa).
+  const multi = (t, ks, unid = '', nota = '') => {
+    const taxa = ks[0][0].endsWith('_taxa'), tk = taxa ? ticks.slice(1) : ticks;
+    const series = ks.map(([k, c]) => { const per = idx.map(i => petriSerie(P[i].slice(0, len), k)); return { d: per[0] ? per[0].map((_, j) => per.reduce((s, x) => s + x[j], 0) / per.length) : [], c }; });
+    return `<div class="chartcard"><div class="ct"><b>${t}</b><span class="mono">${unid}</span></div>${lineChart(tk, series, { h: 96 })}${lg(ks.map(([, c, l]) => [c, l]))}${nota}</div>`;
+  };
+  let charts = '';
+  if (len < 2) charts = '<div class="hint">Os gráficos aparecem depois das primeiras amostras.</div>';
+  else if (grupo === 'pop') charts = [metric('Células vivas', 'vivas', 'var(--ac)'), metric('Fitoplâncton', 'fitos', 'var(--ok)'), metric('Energia média', 'energia_media', '#e3a14a'), metric('Comida por célula por tick', 'comida', '#5fbf86', '', 3)].join('');
+  else if (grupo === 'mortes') charts = (lado ? [metric('Nascimentos por 1k ticks', 'nascimentos_taxa', 'var(--ok)'), metric('Mortes por 1k ticks', 'mortes_taxa', 'var(--dg)'), metric('Mortes de fome por 1k ticks', 'mortes_fome_taxa', '#e3a14a'), metric('Mortes por idade por 1k ticks', 'mortes_idade_taxa', '#9aa5ff'), metric('Comidas (fagocitose) por 1k ticks', 'mortes_fagocitose_taxa', '#e5686b')]
+    : [multi('Nascimentos e mortes', [['nascimentos_taxa', 'var(--ok)', 'nascimentos'], ['mortes_taxa', 'var(--dg)', 'mortes']], 'por 1k ticks'), multi('Causa da morte', [['mortes_fome_taxa', '#e3a14a', 'fome'], ['mortes_idade_taxa', '#9aa5ff', 'idade'], ['mortes_fagocitose_taxa', '#e5686b', 'comida por outra']], 'por 1k ticks')]).join('');
+  else if (grupo === 'idade') charts = [metric('Idade média das vivas', 'idade_media', 'var(--ac)', ' ticks', 0), metric('Idade média ao morrer', 'idade_ao_morrer', 'var(--dg)', ' ticks', 0), metric('Idade da mãe ao dividir', 'idade_ao_dividir', 'var(--ok)', ' ticks', 0), metric('Vida máxima pelo gene', 'vida_do_gene', '#d68cff', ' ticks', 0), metric('Geração média', 'geracao_media', '#e3a14a'), metric('Geração máxima', 'geracao_max', '#e3d34a', '', 0)].join('');
+  else if (grupo === 'mente') charts = [metric('Sensores externos lidos', 'sensores_lidos', 'var(--ac)', ' por tick', 2), metric('Nós ativos por célula', 'nos_ativos', '#d68cff', '', 1), metric('Ligações por célula', 'ligacoes', '#4ad3c9', '', 1)].join('') + '<div class="hint">Sensores lidos: quantos sensores de fora a célula usa por tick. É o termômetro de "a informação vale a pena".</div>';
+  else if (grupo === 'comp') charts = (lado ? PETRI_MOTORES.map((m, i) => metric(`Motor ${m}`, 'motor' + i, PETRI_CORES[i], '%')) : [multi('Motores ligados', PETRI_MOTORES.slice(0, 3).map((m, i) => ['motor' + i, PETRI_CORES[i], m]), '% das células-tick'), multi('Feromônios e outros', PETRI_MOTORES.slice(3).map((m, i) => ['motor' + (i + 3), PETRI_CORES[i + 3], m]), '% das células-tick')]).join('');
+  else if (grupo === 'sol') charts = [metric('As células seguem o sol?', 'segue', '#e3a14a', '×', 2), metric('Estações por vida', 'estacoes_por_vida', 'var(--wa)', '', 2), metric('Luz onde as células estão', 'luz_nas_celulas', '#e3d34a', '', 3), metric('Luz média da placa', 'luz_da_placa', '#c9a27e', '', 3)].join('') + '<div class="hint">Seguir o sol: luz onde as células estão ÷ luz média da placa. 1 = ao acaso; acima de 1, elas vão atrás da luz.</div>';
+  else if (grupo === 'lin') {
+    charts = [metric('Linhagens vivas (no top)', 'n_linhagens', 'var(--ac)', '', 0), metric('Fatia da maior linhagem', 'top_linhagem', '#d68cff', '%', 0)].join('');
+    const tops = idx.map(i => { const a = P[i][len - 1]; return `<tr><td class="mono">${i + 1}</td><td>${(a?.linhagens || []).slice(0, 5).map(([n, v]) => `<span class="mono">#${n}</span> ${v}`).join(' · ') || '—'}</td></tr>`; }).join('');
+    charts += `<div class="grp">Maiores linhagens agora</div><div class="petri-tbl"><table><thead><tr><th>#</th><th>nó · vivas</th></tr></thead><tbody>${tops}</tbody></table></div>`;
+  }
   if (typeof DEMO === 'object') DEMO.pending.length = 0;
-  const rows = (PETRI.Q?.placas || []).map((p, i) => `<tr class="${PETRI.sel === i ? 'on' : ''}" data-act="petriSelect" data-v="${i}"><td class="mono">${i + 1}</td><td>${esc(PETRI.mountedSpecs?.[i]?.rotulo || '—')}</td><td class="mono">${p.vivas}</td><td class="mono">${p.n_fitos}</td><td class="mono">${fmt(p.energia_media)}</td></tr>`).join('');
-  return head('Demografia', esc(title), sel != null ? '<button class="btn sm" data-act="petriClearSel">Ver a média</button>' : '') +
-    `<div class="side-body"><div class="sec-b" style="padding-top:12px">${charts}
+  const title = sel != null ? `Placa ${sel + 1}${PETRI.mountedSpecs?.[sel]?.rotulo ? ' · ' + esc(PETRI.mountedSpecs[sel].rotulo) : ''}` : lado ? `${idx.length} placas lado a lado` : `Média de ${idx.length} placas`;
+  const legenda = lado ? lg(idx.map(i => [PETRI_CORES[i % PETRI_CORES.length], `${i + 1}${PETRI.mountedSpecs?.[i]?.rotulo ? ' · ' + esc(PETRI.mountedSpecs[i].rotulo) : ''}`])) : '';
+  const rows = (PETRI.Q?.placas || []).map((p, i) => `<tr class="${PETRI.sel === i ? 'on' : ''}" data-act="petriSelect" data-v="${i}"><td class="mono"><i class="petri-dot" style="background:${PETRI_CORES[i % PETRI_CORES.length]}"></i>${i + 1}</td><td>${esc(PETRI.mountedSpecs?.[i]?.rotulo || '—')}</td><td class="mono">${p.vivas}</td><td class="mono">${p.n_fitos}</td><td class="mono">${fmt(p.energia_media)}</td><td class="mono">${fmt(p.nascimentos)}</td><td class="mono">${fmt(p.mortes)}</td></tr>`).join('');
+  const seg = (act, cur, opts) => `<div class="seg">${opts.map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" data-act="${act}" data-v="${v}">${l}</button>`).join('')}</div>`;
+  return head('Demografia', esc(title), sel != null ? '<button class="btn sm" data-act="petriClearSel">Ver todas</button>' : '') +
+    `<div class="side-body"><div class="sec-b" style="padding-top:12px;display:flex;flex-direction:column;gap:10px">
+      ${seg('petriDemoModo', sel != null ? 'sel' : modo, [['media', 'Média'], ['todas', 'Placa a placa']].concat(sel != null ? [['sel', 'Placa ' + (sel + 1)]] : []))}
+      <div class="petri-tabs">${PETRI_DEMO_GRUPOS.map(([v, l]) => `<button class="${grupo === v ? 'on' : ''}" data-act="petriDemoGrupo" data-v="${v}">${l}</button>`).join('')}</div>
+      ${legenda}${charts}
       <div class="grp">Placas agora</div>
-      ${rows ? `<div class="petri-tbl"><table><thead><tr><th>#</th><th>Condição</th><th>Cél.</th><th>Fito</th><th>Energia</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="hint">Nenhuma placa montada.</div>'}
-      <div class="hint">Clique numa placa (aqui ou na arena) para ver só a demografia dela.</div></div></div>`;
+      ${rows ? `<div class="petri-tbl"><table><thead><tr><th>#</th><th>Condição</th><th>Cél.</th><th>Fito</th><th>Energia</th><th>Nasc.</th><th>Mortes</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="hint">Nenhuma placa montada.</div>'}
+      <div class="hint">Clique numa placa (aqui ou na arena) para ver só ela. "Placa a placa" põe uma linha por placa em cada gráfico.</div></div></div>`;
 }
 
 /* ---------------- Laços ---------------- */
@@ -848,7 +978,7 @@ async function petriPoll() {
     const q = await invoke('petri_quadro'); const prev = PETRI.Q; PETRI.Q = q;
     // V13.6.2: o gráfico das Estações acompanha o tick das placas.
     { const wv = document.getElementById('waveBox'); if (wv && (q.tick >> 7) !== PETRI.waveK) { PETRI.waveK = q.tick >> 7; wv.innerHTML = waveSvg(); } }
-    const key = `${q.montado}|${q.rodando}|${q.velocidade}|${q.placas.length}|${q.versao}|${q.bateria_id}|${q.travada}|${q.concluido}|${q.encerrado}`;
+    const key = `${q.montado}|${q.rodando}|${q.velocidade}|${q.placas.length}|${q.versao}|${q.bateria_id}|${q.travada}|${q.concluido}|${q.encerrado}|${q.threads_em_uso}`;
     if (key !== petriLastKey) {
       petriLastKey = key; renderTop(); renderStage();
       if (!prev || prev.versao !== q.versao || prev.travada !== q.travada || prev.encerrado !== q.encerrado) renderPanel();
@@ -936,6 +1066,9 @@ setInterval(petriPollDemo, 1000);
   .petri-md{display:flex;flex-direction:column;gap:8px;font-size:13px}
   .petri-md code{font-size:11px}
   .petri-pick .row{display:flex;align-items:center}
+  .petri-tabs{display:flex;flex-wrap:wrap;gap:4px} .petri-tabs button{border:1px solid var(--bd2);background:var(--s2);color:var(--mu);border-radius:6px;padding:3px 8px;font-size:12px} .petri-tabs button.on{background:var(--acs);color:var(--ac);border-color:var(--acb)}
+  .petri-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+  .petri-thr{display:flex;align-items:center;gap:5px;color:var(--mu)} .petri-thr select{height:28px;width:78px;padding:0 4px} .petri-thr small{font-size:10.5px;white-space:nowrap}
   `;
   document.head.appendChild(st);
 })();
