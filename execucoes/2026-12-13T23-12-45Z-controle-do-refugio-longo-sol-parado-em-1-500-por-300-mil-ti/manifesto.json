@@ -1,0 +1,61 @@
+{
+  "bateria": "Controle do refúgio longo: sol parado em 1.500 por 300 mil ticks",
+  "bateria_id": "BAT-0035",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-13T23:19:17Z",
+  "formato": 1,
+  "inicio": "2026-12-13T23:12:45Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "Rodada 8 · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/49177230354",
+  "origem": "claude",
+  "placas": [
+    {
+      "amostras": 301,
+      "hash": "7556ae322b496608",
+      "indice": 1,
+      "rotulo": "sol parado · seed 235",
+      "seed": "235",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "764749d4b05e7eb2",
+      "indice": 2,
+      "rotulo": "sol parado · seed 236",
+      "seed": "236",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "4a3ead4872bd3a79",
+      "indice": 3,
+      "rotulo": "sol parado · seed 237",
+      "seed": "237",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "c46aa1aebe40c038",
+      "indice": 4,
+      "rotulo": "sol parado · seed 238",
+      "seed": "238",
+      "tick": 300000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 392.38,
+  "tese": "ambiente",
+  "ticks": 300000,
+  "versao": "1.1.0"
+}
