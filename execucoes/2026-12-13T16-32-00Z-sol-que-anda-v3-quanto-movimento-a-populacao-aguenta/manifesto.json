@@ -1,0 +1,61 @@
+{
+  "bateria": "Sol que anda (v3): quanto movimento a população aguenta?",
+  "bateria_id": "BAT-0012",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-13T16:40:19Z",
+  "formato": 1,
+  "inicio": "2026-12-13T16:32:00Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "Rodada 1 do loop (Claude) · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/49134585016",
+  "origem": "claude",
+  "placas": [
+    {
+      "amostras": 301,
+      "hash": "364c4171cb59ba88",
+      "indice": 1,
+      "rotulo": "sol parado",
+      "seed": "91",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "50c1815f0c2f6e0d",
+      "indice": 2,
+      "rotulo": "sol anda 0.25",
+      "seed": "91",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "29b0126c9e2ffffc",
+      "indice": 3,
+      "rotulo": "sol anda 0.5",
+      "seed": "91",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "6758c8d030a52600",
+      "indice": 4,
+      "rotulo": "sol anda 1",
+      "seed": "91",
+      "tick": 300000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 499.03,
+  "tese": "informação",
+  "ticks": 300000,
+  "versao": "1.1.0"
+}
