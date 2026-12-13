@@ -1,0 +1,93 @@
+{
+  "bateria": "Sol que anda (v4): o limite de velocidade",
+  "bateria_id": "BAT-0013",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-13T17:29:17Z",
+  "formato": 1,
+  "inicio": "2026-12-13T17:16:47Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "Rodada 2 do loop (Claude) · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/49139342012",
+  "origem": "claude",
+  "placas": [
+    {
+      "amostras": 301,
+      "hash": "4001d6db627160ed",
+      "indice": 1,
+      "rotulo": "sol parado · seed 131",
+      "seed": "131",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "fbaddf806d9bef81",
+      "indice": 2,
+      "rotulo": "sol parado · seed 132",
+      "seed": "132",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "8e8806aa9d5069dd",
+      "indice": 3,
+      "rotulo": "sol anda 0.05 · seed 131",
+      "seed": "131",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "b36b1c6bfcd3effa",
+      "indice": 4,
+      "rotulo": "sol anda 0.05 · seed 132",
+      "seed": "132",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "504bb204ec63d97a",
+      "indice": 5,
+      "rotulo": "sol anda 0.1 · seed 131",
+      "seed": "131",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "bb30ad3769545488",
+      "indice": 6,
+      "rotulo": "sol anda 0.1 · seed 132",
+      "seed": "132",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "2665f1cc7e21b910",
+      "indice": 7,
+      "rotulo": "sol anda 0.2 · seed 131",
+      "seed": "131",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "48d0eddc2b8f9634",
+      "indice": 8,
+      "rotulo": "sol anda 0.2 · seed 132",
+      "seed": "132",
+      "tick": 300000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 750.809,
+  "tese": "informação",
+  "ticks": 300000,
+  "versao": "1.1.0"
+}
