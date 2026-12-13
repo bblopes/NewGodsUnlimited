@@ -34,7 +34,9 @@ Desde a V13.3.1, a Placa de Petri mora na biblioteca do motor (`5 - Código-font
     "neural": "baseline_auto",
     "genoma": "hex opcional; quando existe, vale mais que neural",
     "fitos": 1,
-    "celulas": 1
+    "celulas": 1,
+    "lado": 300,
+    "aquecer": 0
   },
   "conclusao": { "ate_tick": 2000000 },
   "amostra_a_cada": 1000,
@@ -51,6 +53,7 @@ Campos que o programa não conhece são ignorados.
 - **`ui`**: o estado da tela (modo, fatores, base, réplicas…) para a bateria abrir no .exe do jeito que foi montada. O motor não lê. Sem `ui`, a tela mostra as placas do arquivo como estão, só para leitura.
 - **Pastas:** `4 - Dados/Laboratorio/Baterias/` (uma bateria por arquivo) e `4 - Dados/Laboratorio/Execucoes/` (um log por experimento encerrado). Fora da pasta do projeto, ficam na pasta de dados do app (`laboratorio/`).
 - **Na tela:** carregar monta as placas pausadas. Rodar trava a bateria: até encerrar, só dá para navegar e mudar a velocidade. Mudou alguma coisa? Precisa salvar para rodar. No ponto de conclusão as placas pausam sozinhas; **Encerrar experimento** grava o log (com a nota de quem encerrou) e mostra o `RESUMO.md`.
+- **V13.4.2:** `experimento.lado` (100 a 7.200, padrão 300) e `experimento.aquecer` (fitos antes de as células entrarem; 0 desliga). Em placas maiores que 300 os fitos iniciais se espalham pela placa toda; as fundadoras ficam no raio da placa de 300. Na placa de 300 nada muda (mesmo hash).
 - O .exe e o `ngu-placa` dão o mesmo hash para a mesma bateria (conferido na V13.4.0 com 3 placas × 3.000 ticks). `formato` maior que o suportado é recusado.
 
 ## Log de execução

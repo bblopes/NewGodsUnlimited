@@ -398,7 +398,7 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes:
                 rodando,
                 velocidade,
                 tps: if rodando { tps } else { 0.0 },
-                lado: LADO_DA_PLACA,
+                lado: placas.first().map(|p| p.lado).unwrap_or(LADO_DA_PLACA),
                 versao,
                 placas: placas.iter().map(quadro_da_placa).collect(),
                 bateria_id: curso.as_ref().map(|c| c.bateria.id.clone()).unwrap_or_default(),
