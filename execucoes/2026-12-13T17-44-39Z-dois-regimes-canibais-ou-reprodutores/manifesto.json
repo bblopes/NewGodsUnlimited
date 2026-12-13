@@ -1,0 +1,93 @@
+{
+  "bateria": "Dois regimes: canibais ou reprodutores?",
+  "bateria_id": "BAT-0017",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-13T18:01:02Z",
+  "formato": 1,
+  "inicio": "2026-12-13T17:44:39Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "Rodada 3 do loop (Claude) · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/49142311796",
+  "origem": "claude",
+  "placas": [
+    {
+      "amostras": 101,
+      "hash": "fc3618791e9f3fc0",
+      "indice": 1,
+      "rotulo": "seed 101",
+      "seed": "101",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "e847a635460aacd4",
+      "indice": 2,
+      "rotulo": "seed 171",
+      "seed": "171",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "36aee1f855a1cb1d",
+      "indice": 3,
+      "rotulo": "seed 172",
+      "seed": "172",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "751a9359bd97c3ff",
+      "indice": 4,
+      "rotulo": "seed 173",
+      "seed": "173",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "f892587904f9a112",
+      "indice": 5,
+      "rotulo": "seed 174",
+      "seed": "174",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "8508f3d420942ad3",
+      "indice": 6,
+      "rotulo": "seed 175",
+      "seed": "175",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "4365ac2efe86f884",
+      "indice": 7,
+      "rotulo": "seed 176",
+      "seed": "176",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "a35b6a3cdfb56c96",
+      "indice": 8,
+      "rotulo": "seed 177",
+      "seed": "177",
+      "tick": 100000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 983.295,
+  "tese": "degeneração",
+  "ticks": 100000,
+  "versao": "1.1.0"
+}
