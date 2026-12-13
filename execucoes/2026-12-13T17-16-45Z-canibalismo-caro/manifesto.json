@@ -1,0 +1,61 @@
+{
+  "bateria": "Canibalismo caro",
+  "bateria_id": "BAT-0014",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-13T17:51:43Z",
+  "formato": 1,
+  "inicio": "2026-12-13T17:16:45Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "Rodada 2 do loop (Claude) · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/49139342012",
+  "origem": "claude",
+  "placas": [
+    {
+      "amostras": 301,
+      "hash": "263249e0801327cc",
+      "indice": 1,
+      "rotulo": "fagocitar custa 0.4",
+      "seed": "141",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "0d4538937b95c1f9",
+      "indice": 2,
+      "rotulo": "fagocitar custa 1.2",
+      "seed": "141",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "c39f3e92a028db20",
+      "indice": 3,
+      "rotulo": "fagocitar custa 2.5",
+      "seed": "141",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "6837c024b2cd3cc7",
+      "indice": 4,
+      "rotulo": "fagocitar custa 5",
+      "seed": "141",
+      "tick": 300000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 2097.498,
+  "tese": "estratégia",
+  "ticks": 300000,
+  "versao": "1.1.0"
+}
