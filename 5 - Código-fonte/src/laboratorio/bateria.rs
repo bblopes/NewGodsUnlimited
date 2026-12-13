@@ -99,6 +99,14 @@ pub struct Bateria {
     /// Tese ou hipótese que a bateria testa (por exemplo "H4").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tese: Option<String>,
+    /// V13.6.3: o que a bateria assume, em frases curtas (fundadoras, comida,
+    /// sol, tamanho, o que ficou de fora). É o ponto de ancoragem para ir
+    /// refinando as próximas baterias.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub premissas: Vec<String>,
+    /// V13.6.3: de qual bateria esta aprendeu e o que mudou (só texto).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub aprendizado: String,
     /// Como as placas foram montadas: "manual", "iguais" ou "fatores", e os
     /// fatores (campo, de, até, passos). Só para leitura: as placas já vêm
     /// prontas em `experimento.placas`.
@@ -241,6 +249,8 @@ pub fn exemplo() -> Bateria {
         pergunta: "As seeds variam muito entre si com as regras padrão?".into(),
         previsao: "A população das três fica na mesma ordem de grandeza.".into(),
         tese: None,
+        premissas: Vec::new(),
+        aprendizado: String::new(),
         modo: "iguais".into(),
         fatores: serde_json::Value::Null,
         replicas: 3,

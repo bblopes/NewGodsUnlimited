@@ -142,6 +142,13 @@ fn resumo_md(bateria: &Bateria, placas: &[Placa], execucao: &Execucao, fim: u128
     if !bateria.previsao.is_empty() {
         s += &format!("**Previsão:** {}\n\n", bateria.previsao);
     }
+    if !bateria.premissas.is_empty() {
+        s += "**O que esta bateria assume:**\n\n";
+        for p in &bateria.premissas {
+            s += &format!("- {p}\n");
+        }
+        s += "\n";
+    }
     if !execucao.nota.trim().is_empty() {
         s += &format!("**Nota de quem encerrou:** {}\n\n", execucao.nota.trim());
     }

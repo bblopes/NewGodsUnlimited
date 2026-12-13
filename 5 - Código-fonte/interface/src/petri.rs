@@ -52,6 +52,18 @@ pub struct PlacaQuadro {
     /// deslocamento dela agora (sol que anda).
     pub sol_mancha: f32,
     pub sol_desloc: [f32; 2],
+    /// V13.6.1: cor genética, id e energia de cada célula (mesma ordem de `celulas`).
+    pub cores: Vec<u32>,
+    pub ids: Vec<u64>,
+    pub energias: Vec<f32>,
+    /// V13.6.1: placa vista por dentro (a do foco): todos os fitos, com a cor
+    /// de cada um, a colônia e a grossura da membrana (-1 = não é nó).
+    pub detalhe: bool,
+    pub fito_estilo: Vec<u32>,
+    pub fito_colonia: Vec<u32>,
+    pub fito_membrana: Vec<f32>,
+    /// Índices (em `fitos`) dos nós com a membrana queimando.
+    pub fito_queima: Vec<u32>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -77,6 +89,12 @@ pub struct PetriQuadro {
     pub encerrado: bool,
     /// Pasta do último log gravado.
     pub ultimo_log: String,
+    /// V13.6.1: threads pedidas (0 = todos os núcleos), em uso e o máximo da máquina.
+    pub threads: usize,
+    pub threads_em_uso: usize,
+    pub threads_max: usize,
+    /// Placa vista por dentro (`None` = nenhuma).
+    pub foco: Option<usize>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -96,6 +114,10 @@ pub enum PetriComando {
     /// Regras novas para uma placa (`placa`) ou para todas (`None`).
     Regras { placa: Option<usize>, env: EnvSettings },
     Limpar,
+    /// V13.6.1: quantas threads as placas usam (0 = todos os núcleos).
+    Threads { valor: usize },
+    /// V13.6.1: placa vista por dentro (manda o detalhe só dela).
+    Foco { placa: Option<usize> },
 }
 
 enum Ordem {
@@ -115,22 +137,49 @@ struct EmCurso {
     encerrado: bool,
 }
 
-fn quadro_da_placa(p: &Placa) -> PlacaQuadro {
-    let passo = (p.world.food.len() / MAX_FITOS_NO_QUADRO).max(1);
-    PlacaQuadro {
+fn quadro_da_placa(p: &Placa, detalhe: bool) -> PlacaQuadro {
+    let w = &p.world;
+    let passo = if detalhe { 1 } else { (w.food.len() / MAX_FITOS_NO_QUADRO).max(1) };
+    let mut q = PlacaQuadro {
         rotulo: p.rotulo.clone(),
         seed: p.seed.clone(),
-        celulas: p.world.organisms.iter().map(|o| [o.position.x, o.position.y, o.physical_radius()]).collect(),
-        fitos: p.world.food.iter().step_by(passo).map(|f| [f.position.x, f.position.y]).collect(),
-        vivas: p.world.organisms.len(),
-        n_fitos: p.world.food.len(),
+        celulas: w.organisms.iter().map(|o| [o.position.x, o.position.y, o.physical_radius()]).collect(),
+        fitos: w.food.iter().step_by(passo).map(|f| [f.position.x, f.position.y]).collect(),
+        vivas: w.organisms.len(),
+        n_fitos: w.food.len(),
         energia_media: p.energia_media(),
-        nascimentos: p.world.births_total,
-        mortes: p.world.deaths_total,
-        sol: p.world.sun.intensity,
+        nascimentos: w.births_total,
+        mortes: w.deaths_total,
+        sol: w.sun.intensity,
         sol_mancha: p.env.sun_spot_radius,
-        sol_desloc: [p.world.map.sun_offset.x, p.world.map.sun_offset.y],
+        sol_desloc: [w.map.sun_offset.x, w.map.sun_offset.y],
+        cores: w
+            .organisms
+            .iter()
+            .map(|o| {
+                let [r, g, b] = o.genome.genetic_rgb();
+                ((r as u32) << 16) | ((g as u32) << 8) | b as u32
+            })
+            .collect(),
+        ids: w.organisms.iter().map(|o| o.id).collect(),
+        energias: w.organisms.iter().map(|o| o.energy).collect(),
+        detalhe,
+        ..Default::default()
+    };
+    if detalhe {
+        let limite = w.phytoplankton_stock_limit;
+        q.fito_estilo = w.food.iter().map(|f| crate::engine::phyto_style(f, limite)).collect();
+        q.fito_colonia = w.food.iter().map(|f| f.colony).collect();
+        q.fito_membrana = w.food.iter().map(|f| if f.node { f.membrane } else { -1.0 }).collect();
+        q.fito_queima = w
+            .food
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.node && f.is_burning())
+            .map(|(i, _)| i as u32)
+            .collect();
     }
+    q
 }
 
 struct Compartilhado {
@@ -155,9 +204,10 @@ impl Petri {
         });
         let s = Arc::clone(&shared);
         let execucoes = crate::baterias::pasta_execucoes(&laboratorio);
+        let status = laboratorio.join("Status").join(format!("instancia-{}.json", std::process::id()));
         thread::Builder::new()
             .name("placa-de-petri".into())
-            .spawn(move || trabalhador(rx, s, execucoes))
+            .spawn(move || trabalhador(rx, s, execucoes, status))
             .expect("thread da Placa de Petri");
         Self { ordens: Mutex::new(tx), shared, laboratorio }
     }
@@ -207,7 +257,43 @@ impl Petri {
     }
 }
 
-fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes: PathBuf) {
+/// V13.6.3: status ao vivo da instância, para acompanhar de fora (o Claude lê
+/// `4 - Dados/Laboratorio/Status`). Sai a cada ~5 s enquanto há placas.
+#[derive(Serialize)]
+struct StatusAoVivo<'a> {
+    pid: u32,
+    versao: &'a str,
+    atualizado_unix_ms: u128,
+    bateria_id: &'a str,
+    bateria_nome: &'a str,
+    rodando: bool,
+    concluido: bool,
+    encerrado: bool,
+    tick: u64,
+    ate_tick: u64,
+    /// Ticks por segundo agora e na média do tempo rodando.
+    tps: f32,
+    tps_medio: f32,
+    segundos_rodando: f32,
+    /// Segundos até o ponto de conclusão, pela velocidade média (0 = sem ponto).
+    previsao_fim_s: f32,
+    threads: usize,
+    placas: Vec<[usize; 2]>,
+}
+
+fn gravar_status(caminho: &std::path::Path, s: &StatusAoVivo) {
+    if let Some(pasta) = caminho.parent() {
+        let _ = std::fs::create_dir_all(pasta);
+    }
+    if let Ok(texto) = serde_json::to_string_pretty(s) {
+        let tmp = caminho.with_extension("tmp");
+        if std::fs::write(&tmp, texto).is_ok() {
+            let _ = std::fs::rename(&tmp, caminho);
+        }
+    }
+}
+
+fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes: PathBuf, status: PathBuf) {
     let flow = corrente_da_placa();
     let mut placas: Vec<Placa> = Vec::new();
     let mut rodando = false;
@@ -220,6 +306,13 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes:
     let mut ultimo_log = String::new();
     // Mudança que ainda não saiu no quadro (o quadro sai no máximo a cada 30 ms).
     let mut a_publicar = false;
+    // V13.6.1: pool próprio da Placa; 0 = um thread por núcleo (como antes).
+    let mut threads = 0usize;
+    let mut pool = crate::engine::build_pool(threads).expect("pool da Placa de Petri");
+    let mut foco: Option<usize> = None;
+    let mut ultimo_status = Instant::now() - Duration::from_secs(60);
+    // Tempo rodando e ticks feitos desde o carregamento (para a média).
+    let mut rodado = (Duration::ZERO, 0u64, 0u64);
     loop {
         let mut mudou = std::mem::take(&mut a_publicar);
         // Sem nada para fazer, espera a próxima ordem em vez de girar.
@@ -239,17 +332,18 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes:
             match ordem {
                 Ordem::Montar(exp, genoma) => {
                     let (fitos, celulas) = (exp.fitos, exp.celulas);
-                    placas = exp
-                        .placas
-                        .into_par_iter()
-                        .map(|spec| Placa::nova_com_intervalo(spec, &genoma, fitos, celulas, AMOSTRA_A_CADA))
-                        .collect();
+                    placas = pool.install(|| {
+                        exp.placas
+                            .into_par_iter()
+                            .map(|spec| Placa::nova_com_intervalo(spec, &genoma, fitos, celulas, AMOSTRA_A_CADA))
+                            .collect()
+                    });
                     versao += 1;
                     rodando = false;
                     curso = None;
                 }
                 Ordem::Carregar(bateria, genoma) => {
-                    placas = bateria.montar(&genoma);
+                    placas = pool.install(|| bateria.montar(&genoma));
                     versao += 1;
                     rodando = false;
                     let eventos = vec![Evento::novo(0, "carregar", serde_json::json!({
@@ -330,6 +424,16 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes:
                         }
                     }
                 }
+                Ordem::Simples(PetriComando::Threads { valor }) => {
+                    let valor = valor.min(crate::engine::max_threads());
+                    if valor != threads {
+                        if let Ok(novo) = crate::engine::build_pool(valor) {
+                            pool = novo;
+                            threads = valor;
+                        }
+                    }
+                }
+                Ordem::Simples(PetriComando::Foco { placa }) => foco = placa,
                 Ordem::Simples(PetriComando::Limpar) => {
                     placas.clear();
                     versao += 1;
@@ -357,13 +461,16 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes:
 
         if rodando && !placas.is_empty() {
             let inicio = Instant::now();
+            let tick_antes = placas.first().map(|p| p.world.tick).unwrap_or(0);
             let lote = LOTES[velocidade];
             if lote > 0 {
                 let lote = (lote as u64).min(falta) as u32;
-                placas.par_iter_mut().for_each(|p| {
-                    for _ in 0..lote {
-                        p.passo(&flow);
-                    }
+                pool.install(|| {
+                    placas.par_iter_mut().for_each(|p| {
+                        for _ in 0..lote {
+                            p.passo(&flow);
+                        }
+                    })
                 });
                 janela.1 += lote as u64;
                 // Velocidades baixas: ~60 lotes por segundo.
@@ -377,15 +484,19 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes:
                 let mut feitos = 0u64;
                 while inicio.elapsed() < Duration::from_millis(30) && feitos < falta {
                     let n = 64u64.min(falta - feitos);
-                    placas.par_iter_mut().for_each(|p| {
-                        for _ in 0..n {
-                            p.passo(&flow);
-                        }
+                    pool.install(|| {
+                        placas.par_iter_mut().for_each(|p| {
+                            for _ in 0..n {
+                                p.passo(&flow);
+                            }
+                        })
                     });
                     feitos += n;
                 }
                 janela.1 += feitos;
             }
+            rodado.0 += inicio.elapsed();
+            rodado.1 += placas.first().map(|p| p.world.tick).unwrap_or(0).saturating_sub(tick_antes);
             let dt = janela.0.elapsed().as_secs_f32();
             if dt >= 0.5 {
                 tps = janela.1 as f32 / dt;
@@ -394,6 +505,34 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes:
             mudou = true;
         }
 
+        if rodado.2 != versao {
+            rodado = (Duration::ZERO, 0, versao);
+        }
+        if !placas.is_empty() && ultimo_status.elapsed() >= Duration::from_secs(5) {
+            ultimo_status = Instant::now();
+            let tick = placas.first().map(|p| p.world.tick).unwrap_or(0);
+            let ate = curso.as_ref().and_then(|c| c.bateria.conclusao.ate_tick).unwrap_or(0);
+            let seg = rodado.0.as_secs_f32();
+            let medio = if seg > 0.5 { rodado.1 as f32 / seg } else { 0.0 };
+            gravar_status(&status, &StatusAoVivo {
+                pid: std::process::id(),
+                versao: env!("CARGO_PKG_VERSION"),
+                atualizado_unix_ms: agora_unix_ms(),
+                bateria_id: curso.as_ref().map(|c| c.bateria.id.as_str()).unwrap_or(""),
+                bateria_nome: curso.as_ref().map(|c| c.bateria.nome.as_str()).unwrap_or(""),
+                rodando,
+                concluido: curso.as_ref().is_some_and(|c| c.concluido),
+                encerrado: curso.as_ref().is_some_and(|c| c.encerrado),
+                tick,
+                ate_tick: ate,
+                tps: if rodando { tps } else { 0.0 },
+                tps_medio: medio,
+                segundos_rodando: seg,
+                previsao_fim_s: if ate > tick && medio > 0.0 { (ate - tick) as f32 / medio } else { 0.0 },
+                threads: pool.current_num_threads(),
+                placas: placas.iter().map(|p| [p.world.organisms.len(), p.world.food.len()]).collect(),
+            });
+        }
         if mudou && ultimo_quadro.elapsed() < Duration::from_millis(30) {
             a_publicar = true;
         } else if mudou {
@@ -406,7 +545,7 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes:
                 tps: if rodando { tps } else { 0.0 },
                 lado: placas.first().map(|p| p.lado).unwrap_or(LADO_DA_PLACA),
                 versao,
-                placas: placas.iter().map(quadro_da_placa).collect(),
+                placas: placas.iter().enumerate().map(|(i, p)| quadro_da_placa(p, foco == Some(i))).collect(),
                 bateria_id: curso.as_ref().map(|c| c.bateria.id.clone()).unwrap_or_default(),
                 bateria_nome: curso.as_ref().map(|c| c.bateria.nome.clone()).unwrap_or_default(),
                 travada: curso.as_ref().is_some_and(|c| c.travada),
@@ -414,6 +553,10 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes:
                 concluido: curso.as_ref().is_some_and(|c| c.concluido),
                 encerrado: curso.as_ref().is_some_and(|c| c.encerrado),
                 ultimo_log: ultimo_log.clone(),
+                threads,
+                threads_em_uso: pool.current_num_threads(),
+                threads_max: crate::engine::max_threads(),
+                foco,
             };
             if let Ok(mut q) = shared.quadro.lock() {
                 *q = Arc::new(quadro);
@@ -443,7 +586,9 @@ mod tests {
     fn quadro_mostra_a_placa() {
         let spec = PlacaSpec { env: EnvSettings::default(), seed: "42".into(), rotulo: "A".into() };
         let p = Placa::nova(spec, &Genome::baseline(), 3);
-        let q = quadro_da_placa(&p);
+        let q = quadro_da_placa(&p, true);
+        assert_eq!(q.fito_colonia.len(), q.n_fitos);
+        assert_eq!(q.cores.len(), q.vivas);
         assert_eq!(q.vivas, 1);
         assert_eq!(q.n_fitos, p.world.food.len());
         assert_eq!(q.rotulo, "A");
