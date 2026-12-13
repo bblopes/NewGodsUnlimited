@@ -17,7 +17,8 @@
 - **Demografia completa.** 7 grupos: População, Mortes e nascimentos (com a causa: fome, idade, comida por outra), Idade e gerações, Cérebro e sentidos (sensores lidos, nós, ligações), Comportamento (os 9 motores), Sol e estações, Linhagens. Dá para ver a **média**, **placa a placa** (uma linha por placa, com legenda de cores) ou uma placa só.
 - **Execuções na lista de baterias.** Cada bateria mostra "N× · última há X" (ou "nunca rodou"). No detalhe aparecem as execuções, a data da última e o total de ticks rodados.
 - **O que a bateria assume.** Campos novos no arquivo da bateria: `premissas` (frases curtas) e `aprendizado` (o que mudou em relação às anteriores). A lista de baterias e o painel Experimento mostram esse bloco e as **Condições** tiradas do próprio arquivo (placas e lado, fundadoras, fito no começo, sol, comida, vida, até quando). O RESUMO.md do log também traz as premissas.
-- **Baterias novas do Claude** (BAT-0002 a BAT-0007), na pasta `4 - Dados/Laboratorio/Baterias`: sol, valor do fito, placa de 600, sol que anda, réplicas de seed e mínimo de divisão.
+- **Status ao vivo.** Cada instância aberta grava a cada 5 s um `4 - Dados/Laboratorio/Status/instancia-<número>.json` com a bateria, o tick, o ponto de conclusão, a velocidade (agora e média), a previsão de fim e as células e fitos de cada placa. É assim que o Claude acompanha as baterias rodando no seu PC.
+- **Baterias novas do Claude** (BAT-0002 a BAT-0007 e, depois de ler os logs delas, BAT-0008 a BAT-0012, já calibradas no motor), na pasta `4 - Dados/Laboratorio/Baterias`.
 
 ## Medição
 - O motor não mudou: o hash das placas é o mesmo da V13.6.2.

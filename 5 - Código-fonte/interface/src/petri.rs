@@ -204,9 +204,10 @@ impl Petri {
         });
         let s = Arc::clone(&shared);
         let execucoes = crate::baterias::pasta_execucoes(&laboratorio);
+        let status = laboratorio.join("Status").join(format!("instancia-{}.json", std::process::id()));
         thread::Builder::new()
             .name("placa-de-petri".into())
-            .spawn(move || trabalhador(rx, s, execucoes))
+            .spawn(move || trabalhador(rx, s, execucoes, status))
             .expect("thread da Placa de Petri");
         Self { ordens: Mutex::new(tx), shared, laboratorio }
     }
@@ -256,7 +257,43 @@ impl Petri {
     }
 }
 
-fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes: PathBuf) {
+/// V13.6.3: status ao vivo da instância, para acompanhar de fora (o Claude lê
+/// `4 - Dados/Laboratorio/Status`). Sai a cada ~5 s enquanto há placas.
+#[derive(Serialize)]
+struct StatusAoVivo<'a> {
+    pid: u32,
+    versao: &'a str,
+    atualizado_unix_ms: u128,
+    bateria_id: &'a str,
+    bateria_nome: &'a str,
+    rodando: bool,
+    concluido: bool,
+    encerrado: bool,
+    tick: u64,
+    ate_tick: u64,
+    /// Ticks por segundo agora e na média do tempo rodando.
+    tps: f32,
+    tps_medio: f32,
+    segundos_rodando: f32,
+    /// Segundos até o ponto de conclusão, pela velocidade média (0 = sem ponto).
+    previsao_fim_s: f32,
+    threads: usize,
+    placas: Vec<[usize; 2]>,
+}
+
+fn gravar_status(caminho: &std::path::Path, s: &StatusAoVivo) {
+    if let Some(pasta) = caminho.parent() {
+        let _ = std::fs::create_dir_all(pasta);
+    }
+    if let Ok(texto) = serde_json::to_string_pretty(s) {
+        let tmp = caminho.with_extension("tmp");
+        if std::fs::write(&tmp, texto).is_ok() {
+            let _ = std::fs::rename(&tmp, caminho);
+        }
+    }
+}
+
+fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes: PathBuf, status: PathBuf) {
     let flow = corrente_da_placa();
     let mut placas: Vec<Placa> = Vec::new();
     let mut rodando = false;
@@ -273,6 +310,9 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes:
     let mut threads = 0usize;
     let mut pool = crate::engine::build_pool(threads).expect("pool da Placa de Petri");
     let mut foco: Option<usize> = None;
+    let mut ultimo_status = Instant::now() - Duration::from_secs(60);
+    // Tempo rodando e ticks feitos desde o carregamento (para a média).
+    let mut rodado = (Duration::ZERO, 0u64, 0u64);
     loop {
         let mut mudou = std::mem::take(&mut a_publicar);
         // Sem nada para fazer, espera a próxima ordem em vez de girar.
@@ -421,6 +461,7 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes:
 
         if rodando && !placas.is_empty() {
             let inicio = Instant::now();
+            let tick_antes = placas.first().map(|p| p.world.tick).unwrap_or(0);
             let lote = LOTES[velocidade];
             if lote > 0 {
                 let lote = (lote as u64).min(falta) as u32;
@@ -454,6 +495,8 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes:
                 }
                 janela.1 += feitos;
             }
+            rodado.0 += inicio.elapsed();
+            rodado.1 += placas.first().map(|p| p.world.tick).unwrap_or(0).saturating_sub(tick_antes);
             let dt = janela.0.elapsed().as_secs_f32();
             if dt >= 0.5 {
                 tps = janela.1 as f32 / dt;
@@ -462,6 +505,34 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes:
             mudou = true;
         }
 
+        if rodado.2 != versao {
+            rodado = (Duration::ZERO, 0, versao);
+        }
+        if !placas.is_empty() && ultimo_status.elapsed() >= Duration::from_secs(5) {
+            ultimo_status = Instant::now();
+            let tick = placas.first().map(|p| p.world.tick).unwrap_or(0);
+            let ate = curso.as_ref().and_then(|c| c.bateria.conclusao.ate_tick).unwrap_or(0);
+            let seg = rodado.0.as_secs_f32();
+            let medio = if seg > 0.5 { rodado.1 as f32 / seg } else { 0.0 };
+            gravar_status(&status, &StatusAoVivo {
+                pid: std::process::id(),
+                versao: env!("CARGO_PKG_VERSION"),
+                atualizado_unix_ms: agora_unix_ms(),
+                bateria_id: curso.as_ref().map(|c| c.bateria.id.as_str()).unwrap_or(""),
+                bateria_nome: curso.as_ref().map(|c| c.bateria.nome.as_str()).unwrap_or(""),
+                rodando,
+                concluido: curso.as_ref().is_some_and(|c| c.concluido),
+                encerrado: curso.as_ref().is_some_and(|c| c.encerrado),
+                tick,
+                ate_tick: ate,
+                tps: if rodando { tps } else { 0.0 },
+                tps_medio: medio,
+                segundos_rodando: seg,
+                previsao_fim_s: if ate > tick && medio > 0.0 { (ate - tick) as f32 / medio } else { 0.0 },
+                threads: pool.current_num_threads(),
+                placas: placas.iter().map(|p| [p.world.organisms.len(), p.world.food.len()]).collect(),
+            });
+        }
         if mudou && ultimo_quadro.elapsed() < Duration::from_millis(30) {
             a_publicar = true;
         } else if mudou {
