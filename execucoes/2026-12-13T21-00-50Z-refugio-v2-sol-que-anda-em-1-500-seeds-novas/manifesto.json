@@ -1,0 +1,93 @@
+{
+  "bateria": "Refúgio v2: sol que anda em 1.500, seeds novas",
+  "bateria_id": "BAT-0025",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-13T21:09:29Z",
+  "formato": 1,
+  "inicio": "2026-12-13T21:00:50Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "Rodada 5 · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/49163148102",
+  "origem": "claude",
+  "placas": [
+    {
+      "amostras": 101,
+      "hash": "b41bccb771ae09a1",
+      "indice": 1,
+      "rotulo": "sol parado · seed 235",
+      "seed": "235",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "1d472b6a820236ac",
+      "indice": 2,
+      "rotulo": "sol parado · seed 236",
+      "seed": "236",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "4ed38d817342408f",
+      "indice": 3,
+      "rotulo": "sol parado · seed 237",
+      "seed": "237",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "d6755be2d30358be",
+      "indice": 4,
+      "rotulo": "sol parado · seed 238",
+      "seed": "238",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "e88c6a194f3617a2",
+      "indice": 5,
+      "rotulo": "sol anda 0.1 · seed 235",
+      "seed": "235",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "140466196b19ecfd",
+      "indice": 6,
+      "rotulo": "sol anda 0.1 · seed 236",
+      "seed": "236",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "c12ea6c1c958612f",
+      "indice": 7,
+      "rotulo": "sol anda 0.1 · seed 237",
+      "seed": "237",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "a9489a43c2d5c819",
+      "indice": 8,
+      "rotulo": "sol anda 0.1 · seed 238",
+      "seed": "238",
+      "tick": 100000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 519.113,
+  "tese": "ambiente",
+  "ticks": 100000,
+  "versao": "1.1.0"
+}
