@@ -46,7 +46,11 @@ function petriMundoGroups() {
       ['toggle', 'env.pressure_wave_on', 'Estações ligadas'],
       ['env.pressure_wave_mean', 'Intensidade média', 0, 100, 1, '%', '', 100, 0],
       ['env.pressure_wave_amp', 'Amplitude', 0, 100, 1, '%', '', 100, 0],
-      ['env.pressure_wave_period', 'Período (um ano)', 1000, 1000000, 1000, 'ticks', '', 1, 0]]]],
+      ['env.pressure_wave_period', 'Período (um ano)', 1000, 1000000, 1000, 'ticks', '', 1, 0]]],
+    ['Sol que anda', [
+      ['env.sun_spot_radius', 'Raio da mancha de sol (0 = placa toda)', 0, 1000, 10, 'unid.', '', 1, 0],
+      ['env.sun_drift_speed', 'Velocidade da deriva', 0, 50, 0.1, 'casas/1k ticks', '', 1, 1],
+      ['env.sun_drift_angle', 'Direção da deriva', 0, 359, 1, 'graus', '', 1, 0]]]],
     'a-dens': [['Anti-cramming', [
       ['toggle', 'env.ac_on', 'Anti-cramming ligado'],
       ['env.ac_force', 'Força', 0, 1, 0.05, '', '', 1, 2],
@@ -82,7 +86,10 @@ function petriLockedRow(path, label, unit) {
 
 /* Sol na placa: sem pincel nem mapa; as Estações ficam aqui. */
 function petriSunExtra() {
-  return `<div class="hint">Na placa a luz é igual em todo lugar: quem manda é a intensidade. As Estações fazem o sol subir e descer em onda.</div>
+  return `<div class="hint">Sem mancha, a luz é igual na placa toda e quem manda é a intensidade. Com mancha, só um círculo no centro recebe sol, e a deriva leva esse círculo pela placa (ele sai por um lado e entra pelo outro). As Estações fazem o sol subir e descer em onda.</div>
+      ${slider('env.sun_spot_radius', 'Raio da mancha de sol (0 = placa toda)', 0, 1000, 10, 'unid.')}
+      ${slider('env.sun_drift_speed', 'Sol que anda: velocidade', 0, 50, 0.1, 'casas/1k ticks', '<span>uma casa = 40 unidades, um pouco mais que uma célula</span>')}
+      ${slider('env.sun_drift_angle', 'Sol que anda: direção', 0, 359, 1, 'graus', '<span>0 = leste · 90 = sul · 180 = oeste · 270 = norte</span>')}
       ${toggle('env.pressure_wave_on', 'Estações', 'O sol sobe e desce em onda: verão, inverno, verão.')}
       ${slider('env.pressure_wave_mean', 'Intensidade média', 0, 100, 1, '%', '', 100, 0)}
       ${slider('env.pressure_wave_amp', 'Amplitude (quanto sobe e desce)', 0, 100, 1, '%', '', 100, 0)}
@@ -736,6 +743,20 @@ function petriDraw(ctx, cw, ch) {
     ctx.clip();
     // A placa é o quadrado inscrito no disco.
     const s = p.R * Math.SQRT2, x0 = p.x - s / 2, y0 = p.y - s / 2, k = s / side;
+    // V13.6.0: a mancha de sol, levada pelo sol que anda (com volta pelas bordas).
+    const mancha = pl ? pl.sol_mancha : (sp?.env?.sun_spot_radius ?? 0);
+    if (mancha > 0) {
+      const d = pl?.sol_desloc || [0, 0], r = mancha * k;
+      ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, s, s); ctx.clip();
+      for (const ox of [-side, 0, side]) for (const oy of [-side, 0, side]) {
+        const cx = x0 + (side / 2 + d[0] + ox) * k, cy = y0 + (side / 2 + d[1] + oy) * k;
+        if (cx + r < x0 || cx - r > x0 + s || cy + r < y0 || cy - r > y0 + s) continue;
+        const g = ctx.createRadialGradient(cx, cy, r * 0.6, cx, cy, r);
+        g.addColorStop(0, `rgba(227,179,65,${(0.10 + clamp(sun, 0, 1.5) * 0.25).toFixed(3)})`); g.addColorStop(1, 'rgba(227,179,65,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
     ctx.strokeStyle = light ? 'rgba(0,0,0,.08)' : 'rgba(255,255,255,.06)'; ctx.lineWidth = 1; ctx.strokeRect(x0, y0, s, s);
     if (pl) {
       ctx.fillStyle = '#5fbf86';
@@ -795,11 +816,13 @@ function petriDemo() {
   const sel = PETRI.sel != null && P[PETRI.sel] ? PETRI.sel : null;
   const src = sel != null ? [P[sel]] : P.filter(a => a.length);
   const len = src.length ? Math.min(...src.map(a => a.length)) : 0;
-  const ticks = [], viv = [], fit = [], en = [], nas = [], mor = [];
+  const ticks = [], viv = [], fit = [], en = [], nas = [], mor = [], epv = [], segue = [];
   for (let j = 0; j < len; j++) {
     ticks.push(src[0][j].tick);
     const avg = k => src.reduce((t, a) => t + a[j][k], 0) / src.length;
     viv.push(avg('vivas')); fit.push(avg('fitos')); en.push(avg('energia_media'));
+    epv.push(avg('estacoes_por_vida') || 0);
+    segue.push(src.reduce((t, a) => t + ((a[j].luz_da_placa || 0) > 0 ? (a[j].luz_nas_celulas || 0) / a[j].luz_da_placa : 0), 0) / src.length);
     if (j > 0) { const dt = Math.max(1, src[0][j].tick - src[0][j - 1].tick) / 1000; nas.push(src.reduce((t, a) => t + a[j].nascimentos - a[j - 1].nascimentos, 0) / src.length / dt); mor.push(src.reduce((t, a) => t + a[j].mortes - a[j - 1].mortes, 0) / src.length / dt); }
   }
   const last = i => (i.length ? i[i.length - 1] : 0);
@@ -811,6 +834,8 @@ function petriDemo() {
     card('Fitoplâncton', fmt(last(fit), 1), lineChart(ticks, [{ d: fit, c: 'var(--ok)' }], { h: 90 })),
     card('Energia média', fmt(last(en), 1), lineChart(ticks, [{ d: en, c: '#e3a14a' }], { h: 90 })),
     card('Nascimentos e mortes', 'por 1k ticks', lineChart(ticks.slice(1), [{ d: nas, c: 'var(--ok)' }, { d: mor, c: 'var(--dg)' }], { h: 90 }), lg([['var(--ok)', 'nascimentos'], ['var(--dg)', 'mortes']])),
+    ...(epv.some(v => v > 0) ? [card('Estações por vida', fmt(last(epv), 2), lineChart(ticks, [{ d: epv, c: 'var(--wa)' }, { d: epv.map(() => 2), c: 'var(--bd2)' }, { d: epv.map(() => 3), c: 'var(--bd2)' }], { h: 90 }), lg([['var(--wa)', 'idade média ao morrer ÷ meio período'], ['var(--bd2)', 'faixa de 2 a 3']]))] : []),
+    card('As células seguem o sol?', fmt(last(segue), 2) + '×', lineChart(ticks, [{ d: segue, c: '#e3a14a' }, { d: segue.map(() => 1), c: 'var(--bd2)' }], { h: 90 }), lg([['#e3a14a', 'luz onde as células estão ÷ luz média da placa'], ['var(--bd2)', '1 = ao acaso']])),
   ].join('');
   if (typeof DEMO === 'object') DEMO.pending.length = 0;
   const rows = (PETRI.Q?.placas || []).map((p, i) => `<tr class="${PETRI.sel === i ? 'on' : ''}" data-act="petriSelect" data-v="${i}"><td class="mono">${i + 1}</td><td>${esc(PETRI.mountedSpecs?.[i]?.rotulo || '—')}</td><td class="mono">${p.vivas}</td><td class="mono">${p.n_fitos}</td><td class="mono">${fmt(p.energia_media)}</td></tr>`).join('');

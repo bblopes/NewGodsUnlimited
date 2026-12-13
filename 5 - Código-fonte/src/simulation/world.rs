@@ -669,6 +669,68 @@ impl SunSettings {
     }
 }
 
+/// V13.6.0: sol que anda. A malha de luz desliza pela arena a uma
+/// velocidade fixa, numa direção fixa, e dá a volta pelas bordas.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SunDrift {
+    /// Casas da malha (40 unidades) por 1.000 ticks. Zero = sol parado.
+    pub speed: f32,
+    /// Direção em graus: 0 = para a direita (leste), 90 = para baixo (sul).
+    pub angle_degrees: f32,
+}
+
+/// Unidades do mundo por casa da malha de luz (12.800 ÷ 320).
+pub const SUN_DRIFT_CELL: f32 = 40.0;
+
+impl SunDrift {
+    pub fn is_on(&self) -> bool {
+        self.speed > 0.0
+    }
+
+    /// Deslocamento da luz no tick, já dentro da arena. Conta em f64 a partir
+    /// do tick (sem acumular), então é o mesmo em qualquer máquina e depois
+    /// de carregar um save.
+    pub fn offset(&self, tick: u64, arena: Vec2) -> Vec2 {
+        if !self.is_on() {
+            return Vec2::ZERO;
+        }
+        let (sin, cos) = self.angle_degrees.to_radians().dsin_cos();
+        let distance = self.speed as f64 * SUN_DRIFT_CELL as f64 * tick as f64 / 1_000.0;
+        let wrap = |component: f32, size: f32| -> f32 {
+            if size <= 0.0 {
+                return 0.0;
+            }
+            // Arredondar para f32 pode cair exatamente na borda: a borda é o zero.
+            let value = (distance * component as f64).rem_euclid(size as f64) as f32;
+            if value >= size {
+                0.0
+            } else {
+                value
+            }
+        };
+        vec2(wrap(cos, arena.x), wrap(sin, arena.y))
+    }
+}
+
+/// V13.6.0: somas de idade (em ticks) ao morrer e ao dividir, desde o
+/// começo da run. Quem lê tira médias por janela pela diferença entre duas
+/// leituras.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LifeStats {
+    /// Todas as mortes (fome, velhice e fagocitose).
+    pub death_age_sum: f64,
+    pub deaths: u64,
+    /// Só as mortes por velhice.
+    pub old_age_sum: f64,
+    pub old_deaths: u64,
+    /// Idade da mãe em cada divisão.
+    pub division_age_sum: f64,
+    pub divisions: u64,
+    /// Idade da mãe na primeira divisão dela.
+    pub first_division_age_sum: f64,
+    pub first_divisions: u64,
+}
+
 /// Uma única partícula de fitoplâncton. Ela só desaparece ao ser comida
 /// (quando as células existirem) ou quando alcançar sua vida máxima.
 #[derive(Clone, Copy)]
@@ -1570,6 +1632,13 @@ pub struct World {
     pub deaths_by_phagocytosis_total: u64,
     /// Mortes ao alcançar o limite hereditário de longevidade.
     pub deaths_by_age_total: u64,
+    /// V13.6.0: sol que anda (deriva da malha de luz). Regra da sessão: não
+    /// vai no checkpoint; o deslocamento sai do tick.
+    pub sun_drift: SunDrift,
+    /// V13.6.0: idades ao morrer e ao dividir, para comparar a vida das
+    /// células com o período das Estações. Só medição: não muda nada no
+    /// mundo e não vai no checkpoint.
+    pub life_stats: LifeStats,
     /// Livro-caixa de energia das células (V6.0.0). Não vai no checkpoint.
     pub ledger: EnergyLedger,
     /// V7.0.0: medidas de comportamento (só contam).
@@ -1721,6 +1790,8 @@ impl World {
             deaths_by_starvation_total: 0,
             deaths_by_phagocytosis_total: 0,
             deaths_by_age_total: 0,
+            sun_drift: SunDrift::default(),
+            life_stats: LifeStats::default(),
             ledger: EnergyLedger::default(),
             behavior: BehaviorStats::default(),
             phagocytosis_pulls: Vec::new(),
@@ -1943,6 +2014,9 @@ impl World {
         // ── Etapa 1: tempo e limites desta rodada ────────────────────────
         observer.begin(TickPhase::Clock);
         self.tick += 1;
+        // V13.6.0: o sol que anda. Sem deriva o deslocamento fica em zero e a
+        // luz é lida exatamente como antes.
+        self.map.sun_offset = self.sun_drift.offset(self.tick, self.map.arena);
         let reproduction_minimum = reproduction_minimum.max(1.0);
         let reproduction_limit = reproduction_limit.max(reproduction_minimum);
         self.reproduction_minimum = reproduction_minimum;
@@ -2229,10 +2303,15 @@ impl World {
         let mut starvation_death_energy = 0.0f64;
         let biomass_yield = self.biomass_settings.yield_fraction;
         let mut released: Vec<Biomass> = Vec::new();
+        let life_stats = &mut self.life_stats;
         self.organisms.retain(|organism| {
             let alive = organism.energy > 0.0 && organism.age_ticks < organism.maximum_age_ticks();
             if !alive {
+                life_stats.death_age_sum += organism.age_ticks as f64;
+                life_stats.deaths += 1;
                 if organism.age_ticks >= organism.maximum_age_ticks() {
+                    life_stats.old_age_sum += organism.age_ticks as f64;
+                    life_stats.old_deaths += 1;
                     age_deaths += 1;
                     age_death_energy += organism.energy as f64;
                     // V6.1.0: quem morre de velhice deixa biomassa.
@@ -3258,6 +3337,8 @@ impl World {
             deaths_by_starvation_total,
             deaths_by_phagocytosis_total,
             deaths_by_age_total,
+            sun_drift: SunDrift::default(),
+            life_stats: LifeStats::default(),
             ledger,
             behavior: BehaviorStats::default(),
             phagocytosis_pulls: Vec::new(),
@@ -3541,6 +3622,14 @@ impl World {
                 .sum::<f32>()
                 / self.organisms.len() as f32
         }
+    }
+
+    /// V13.6.0: vida máxima média das vivas, pelo gene de longevidade.
+    pub fn average_maximum_age_ticks(&self) -> f32 {
+        if self.organisms.is_empty() {
+            return 0.0;
+        }
+        (self.organisms.iter().map(|o| o.maximum_age_ticks() as f64).sum::<f64>() / self.organisms.len() as f64) as f32
     }
 
     pub fn average_age_ticks(&self) -> f32 {
@@ -3969,6 +4058,10 @@ impl World {
             .filter(|(_, consumed)| **consumed)
             .map(|(organism, _)| organism.energy as f64)
             .sum::<f64>();
+        for (organism, _) in self.organisms.iter().zip(&consumed).filter(|(_, consumed)| **consumed) {
+            self.life_stats.death_age_sum += organism.age_ticks as f64;
+            self.life_stats.deaths += 1;
+        }
         let population_before = self.organisms.len();
         self.organisms = self
             .organisms
@@ -4237,6 +4330,10 @@ impl World {
         self.assign_genealogy_founders();
         let division_loss = self.decision_costs.division_loss;
         let mut lost_total = 0.0f64;
+        let mut division_age_sum = 0.0f64;
+        let mut divisions = 0u64;
+        let mut first_division_age_sum = 0.0f64;
+        let mut first_divisions = 0u64;
         let parents: Vec<(Vec2, Genome, LongevityGene, u32, f32, bool, u64, u32, u64)> = self
             .organisms
             .iter_mut()
@@ -4253,6 +4350,13 @@ impl World {
                 // V7.1.0: dividir custa uma fração da energia do pai.
                 let lost = organism.energy * division_loss;
                 lost_total += lost as f64;
+                // V13.6.0: idade da mãe a cada divisão (tempo de geração).
+                division_age_sum += organism.age_ticks as f64;
+                divisions += 1;
+                if organism.children_produced == 0 {
+                    first_division_age_sum += organism.age_ticks as f64;
+                    first_divisions += 1;
+                }
                 let child_energy = (organism.energy - lost) * 0.5;
                 organism.energy = child_energy;
                 organism.children_produced += 1;
@@ -4270,6 +4374,10 @@ impl World {
             })
             .collect();
         self.ledger.division_loss += lost_total;
+        self.life_stats.division_age_sum += division_age_sum;
+        self.life_stats.divisions += divisions;
+        self.life_stats.first_division_age_sum += first_division_age_sum;
+        self.life_stats.first_divisions += first_divisions;
 
         let mut births = Vec::with_capacity(parents.len());
         let mut births_by_neural_decision = 0u64;
@@ -6946,6 +7054,77 @@ mod tests {
         let basal = SunSettings { basal: 0.05, ..sun };
         table.ensure(&map, &basal, 100, 0.01);
         assert!(table.chance(&map, vec2(11_000.0, 6_500.0)) > 0.0);
+    }
+
+    /// V13.6.0: sem deriva o deslocamento é zero (a luz é lida como antes).
+    #[test]
+    fn sun_drift_off_keeps_the_light_still() {
+        let drift = SunDrift::default();
+        assert_eq!(drift.offset(123_456, vec2(300.0, 300.0)), Vec2::ZERO);
+    }
+
+    /// V13.6.0: a deriva anda pela velocidade e dá a volta na arena.
+    #[test]
+    fn sun_drift_moves_and_wraps_inside_the_arena() {
+        let east = SunDrift { speed: 10.0, angle_degrees: 0.0 };
+        // 10 casas × 40 unidades em 1.000 ticks = 400 → numa arena de 300, 100.
+        let offset = east.offset(1_000, vec2(300.0, 300.0));
+        assert!((offset.x - 100.0).abs() < 1e-3, "{offset:?}");
+        assert!(offset.y.abs() < 1e-3, "{offset:?}");
+        let south = SunDrift { speed: 1.0, angle_degrees: 90.0 };
+        let offset = south.offset(500, vec2(12_800.0, 7_200.0));
+        assert!((offset.y - 20.0).abs() < 1e-3, "{offset:?}");
+        assert!(offset.x.abs() < 1e-3 || (12_800.0 - offset.x) < 1e-2, "{offset:?}");
+        // Sempre dentro da arena, mesmo depois de muitas voltas.
+        let any = SunDrift { speed: 7.3, angle_degrees: 213.0 };
+        for tick in [1u64, 999, 1_000_000, 987_654_321] {
+            let o = any.offset(tick, vec2(300.0, 300.0));
+            assert!((0.0..300.0).contains(&o.x) && (0.0..300.0).contains(&o.y), "{tick}: {o:?}");
+        }
+    }
+
+    /// V13.6.0: com deslocamento, a luz num ponto é a pintada atrás dele, e a
+    /// tabela de luz do fito lê a mesma casa.
+    #[test]
+    fn light_follows_the_sun_offset() {
+        let mut map = MapDefinition::empty();
+        let lit = vec2(4_020.0, 3_020.0);
+        map.paint_sunlight(lit, 20.0, 1.0, 1.0, false);
+        let sun = SunSettings::default();
+        let ahead = lit + vec2(400.0, 0.0);
+        assert!(sun.light(&map, lit) > 0.5);
+        assert_eq!(sun.light(&map, ahead), 0.0);
+        let mut table = LightTable::default();
+        table.ensure(&map, &sun, 100, 0.01);
+        assert!(table.chance(&map, ahead) < 0.0);
+        map.sun_offset = vec2(400.0, 0.0);
+        assert!(sun.light(&map, ahead) > 0.5);
+        assert_eq!(sun.light(&map, lit), 0.0);
+        assert!(table.chance(&map, ahead) > 0.0);
+        // A volta pela borda: a mancha perto da borda direita aparece na esquerda.
+        map.sun_offset = vec2(12_800.0 - 4_000.0, 0.0);
+        assert!(sun.light(&map, vec2(20.0, 3_020.0)) > 0.5);
+    }
+
+    /// V13.6.0: o tick move a luz pela deriva, e as idades ao morrer e ao
+    /// dividir são contadas.
+    #[test]
+    fn world_tick_applies_the_drift_and_counts_life_stats() {
+        let mut world = World::new(9, 40);
+        world.sun_drift = SunDrift { speed: 2.0, angle_degrees: 0.0 };
+        let flow = FlowField::new(9);
+        for _ in 0..3_000 {
+            world.tick(&flow, 0.05, 0.05, 600, FOOD_ENERGY, DEFAULT_MENTAL_ENERGY_COST, 600.0, MAX_ENERGY);
+        }
+        let expected = SunDrift { speed: 2.0, angle_degrees: 0.0 }.offset(world.tick, world.map.arena);
+        assert_eq!(world.map.sun_offset, expected);
+        let stats = world.life_stats;
+        assert_eq!(stats.deaths, world.deaths_total);
+        assert_eq!(stats.divisions, world.births_total);
+        if stats.deaths > 0 {
+            assert!(stats.death_age_sum > 0.0);
+        }
+        assert!(stats.first_divisions <= stats.divisions);
     }
 
     #[test]

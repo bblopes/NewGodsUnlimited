@@ -48,6 +48,10 @@ pub struct PlacaQuadro {
     pub nascimentos: u64,
     pub mortes: u64,
     pub sol: f32,
+    /// V13.6.0: mancha de sol (raio 0 = luz na placa inteira) e o
+    /// deslocamento dela agora (sol que anda).
+    pub sol_mancha: f32,
+    pub sol_desloc: [f32; 2],
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -124,6 +128,8 @@ fn quadro_da_placa(p: &Placa) -> PlacaQuadro {
         nascimentos: p.world.births_total,
         mortes: p.world.deaths_total,
         sol: p.world.sun.intensity,
+        sol_mancha: p.env.sun_spot_radius,
+        sol_desloc: [p.world.map.sun_offset.x, p.world.map.sun_offset.y],
     }
 }
 

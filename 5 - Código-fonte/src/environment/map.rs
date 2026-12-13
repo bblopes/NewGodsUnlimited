@@ -33,6 +33,11 @@ pub struct MapDefinition {
     /// No Sandbox é o mundo inteiro; na Placa de Petri é a placa. Não vai
     /// para o arquivo: um mapa lido sempre volta ao mundo inteiro.
     pub arena: Vec2,
+    /// V13.6.0: deslocamento da luz (sol que anda). A luz num ponto é a luz
+    /// pintada em `ponto − deslocamento`, com volta pelas bordas da arena.
+    /// Zero = luz parada (igual às versões antigas). Não vai para o arquivo:
+    /// o mundo o refaz a cada tick a partir do tick e da deriva.
+    pub sun_offset: Vec2,
 }
 
 static NEXT_SUN_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -70,6 +75,7 @@ impl MapDefinition {
             sunlight: vec![0; MAP_GRID_WIDTH * MAP_GRID_HEIGHT],
             sun_revision: next_sun_revision(),
             arena: vec2(WORLD_WIDTH, WORLD_HEIGHT),
+            sun_offset: Vec2::ZERO,
         }
     }
 
@@ -85,7 +91,7 @@ impl MapDefinition {
     /// Índice da casa da malha que contém o ponto, com a mesma conta da
     /// leitura de luz; `None` fora do mundo.
     pub fn cell_index(&self, position: Vec2) -> Option<usize> {
-        self.cell_at(position).map(|(x, y)| self.index(x, y))
+        self.light_cell_at(position).map(|(x, y)| self.index(x, y))
     }
 
     /// Número de casas da malha.
@@ -94,7 +100,7 @@ impl MapDefinition {
     }
 
     pub fn is_sunlit(&self, position: Vec2) -> bool {
-        self.cell_at(position)
+        self.light_cell_at(position)
             .is_some_and(|(x, y)| self.sunlight[self.index(x, y)] != 0)
     }
 
@@ -102,7 +108,7 @@ impl MapDefinition {
     /// efetiva também depende da luz basal e da intensidade do sol, que
     /// ficam no mundo (`SunSettings`).
     pub fn sunlight_intensity(&self, position: Vec2) -> f32 {
-        self.cell_at(position)
+        self.light_cell_at(position)
             .map(|(x, y)| self.sunlight[self.index(x, y)] as f32 / 255.0)
             .unwrap_or(0.0)
     }
@@ -537,6 +543,36 @@ impl MapDefinition {
             (position.x / WORLD_WIDTH * MAP_GRID_WIDTH as f32) as usize,
             (position.y / WORLD_HEIGHT * MAP_GRID_HEIGHT as f32) as usize,
         ))
+    }
+
+    /// V13.6.0: casa da malha de luz que ilumina o ponto. Sem deslocamento é
+    /// a mesma conta de sempre (`cell_at`); com ele, o ponto recua o
+    /// deslocamento e dá a volta pelas bordas da arena, então a mancha que
+    /// sai por um lado entra pelo outro.
+    #[inline]
+    fn light_cell_at(&self, position: Vec2) -> Option<(usize, usize)> {
+        if self.sun_offset == Vec2::ZERO {
+            return self.cell_at(position);
+        }
+        self.cell_at(self.light_source_point(position))
+    }
+
+    /// V13.6.0: ponto da malha pintada que ilumina `position` agora.
+    pub fn light_source_point(&self, position: Vec2) -> Vec2 {
+        if self.sun_offset == Vec2::ZERO {
+            return position;
+        }
+        let wrap = |value: f32, offset: f32, size: f32| {
+            if size <= 0.0 {
+                value
+            } else {
+                (value - offset).rem_euclid(size)
+            }
+        };
+        vec2(
+            wrap(position.x, self.sun_offset.x, self.arena.x),
+            wrap(position.y, self.sun_offset.y, self.arena.y),
+        )
     }
 
     fn index(&self, x: usize, y: usize) -> usize {
