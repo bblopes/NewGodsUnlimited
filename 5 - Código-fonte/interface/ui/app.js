@@ -61,7 +61,7 @@ let CATALOG = { version: 0, bank_path: '', bank_error: null, options: [
 // Topologia da rede: vem do motor (INFO.topology); estes são os valores da V13.2.0.
 let TOPO = { external: 31, internal_start: 31, timer_start: 47, motor_start: 50, slot_count: 62, age_slot: 26 };
 const neuralOption = key => CATALOG.options.find(o => o.key === key) || CATALOG.options[0];
-const ENV_LABELS = { mutators_on: 'Genes mutadores', move_on: 'Peso da energia', move_ref: 'Energia que dobra o peso', move_speed: 'Peso · impacto na velocidade', move_cost: 'Peso · impacto no custo do nado', min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', membrane_knee: 'Joelho da membrana', membrane_decay: 'Desgaste da membrana', membrane_regen: 'Regeneração do trecho', membrane_tension: 'Tensão da membrana', burn_intensity: 'Queimar · intensidade', dc_idle: 'Cobrança sem alvo', dc_phago: 'Fagocitar · custo', dc_fatigue: 'Fadiga', dc_threshold: 'Limiar de ação', dc_division: 'Perda na divisão', dc_donation: 'Doar · canal aberto', dc_signal: 'Sinais químicos · custo', dc_sensor: 'Sensores · custo de órgão', burn_cost: 'Queimar · custo', membrane_adhesion: 'Adesão da membrana', biomass_yield: 'Biomassa · rendimento', biomass_gravity: 'Biomassa · gravidade', biomass_range: 'Biomassa · alcance', biomass_bite: 'Biomassa · mordida', biomass_smell: 'Biomassa · cheiro', red_chance: 'Fito vermelho · chance', red_consumption: 'Fito vermelho · consumo', phyto_metab: 'Fito · metabolismo', biomass_decay: 'Biomassa solta · degradação', membrane_min_colony: 'Membrana · colônia mínima', membrane_block: 'Membrana · grossura que bloqueia', membrane_max: 'Membrana · grossura máxima', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir', pressure_on: 'Cortes brutos de Sol', pressure_wave_on: 'Estações', pressure_wave_mean: 'Estações · média', pressure_wave_amp: 'Estações · amplitude', pressure_wave_period: 'Estações · período', pressure_survive: 'Fitos que sobrevivem (protocolo)', stab_window: 'Janela de estabilidade', stab_windows: 'Janelas seguidas', stab_tolerance: 'Variação máxima', stab_min_cells: 'População mínima', stab_quiet: 'Sem mudança manual', pressure_brake: 'Freio de extinção' };
+const ENV_LABELS = { mutators_on: 'Genes mutadores', move_on: 'Peso da energia', move_ref: 'Energia que dobra o peso', move_speed: 'Peso · impacto na velocidade', move_cost: 'Peso · impacto no custo do nado', min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', membrane_knee: 'Joelho da membrana', membrane_decay: 'Desgaste da membrana', membrane_regen: 'Regeneração do trecho', membrane_tension: 'Tensão da membrana', burn_intensity: 'Queimar · intensidade', dc_idle: 'Cobrança sem alvo', dc_phago: 'Fagocitar · custo', dc_fatigue: 'Fadiga', dc_threshold: 'Limiar de ação', dc_division: 'Perda na divisão', dc_donation: 'Doar · canal aberto', dc_signal: 'Sinais químicos · custo', dc_sensor: 'Sensores · custo de órgão', burn_cost: 'Queimar · custo', membrane_adhesion: 'Adesão da membrana', biomass_yield: 'Biomassa · rendimento', biomass_gravity: 'Biomassa · gravidade', biomass_range: 'Biomassa · alcance', biomass_bite: 'Biomassa · mordida', biomass_smell: 'Biomassa · cheiro', red_chance: 'Fito vermelho · chance', red_consumption: 'Fito vermelho · consumo', phyto_metab: 'Fito · metabolismo', biomass_decay: 'Biomassa solta · degradação', membrane_min_colony: 'Membrana · colônia mínima', membrane_block: 'Membrana · grossura que bloqueia', membrane_max: 'Membrana · grossura máxima', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir', pressure_on: 'Cortes brutos de Sol', pressure_wave_on: 'Estações', pressure_wave_mean: 'Estações · média', pressure_wave_amp: 'Estações · amplitude', pressure_wave_period: 'Estações · período', sun_drift_speed: 'Sol que anda · velocidade', sun_drift_angle: 'Sol que anda · direção', sun_spot_radius: 'Mancha de sol (placa) · raio', pressure_survive: 'Fitos que sobrevivem (protocolo)', stab_window: 'Janela de estabilidade', stab_windows: 'Janelas seguidas', stab_tolerance: 'Variação máxima', stab_min_cells: 'População mínima', stab_quiet: 'Sem mudança manual', pressure_brake: 'Freio de extinção' };
 const SLOT_NAMES = ['V<', 'V>', 'V^', 'Vv', 'Cx', 'Cy', 'En', '+1', 'Ct', 'PG', 'PGx', 'PGy', 'P1', 'P1x', 'P1y', 'P2', 'P2x', 'P2y', 'P3', 'P3x', 'P3y', 'Fx', 'Fy', 'PF', 'PFx', 'PFy', 'Id', 'Mb', 'Lz', 'Lzx', 'Lzy',
   'I0', 'I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7', 'I8', 'I9', 'I10', 'I11', 'I12', 'I13', 'I14', 'I15', 'T1', 'T2', 'T3',
   '←', '→', '↑', '↓', 'Rep', 'Fag', 'EG', 'E1', 'E2', 'E3', 'Doar', 'Qm'];
@@ -94,9 +94,7 @@ let lastBankVersion = -1;
 /* ------------------------------ Componentes ------------------------------ */
 const getF = path => { if (!path.includes('.')) return S[path]; const [g, k] = path.split('.'); return S[g][k]; };
 const setF = (path, v) => { const [g, k] = path.split('.'); S[g][k] = v;
-  // V10.1.0: um protocolo de pressão de cada vez.
-  if (g === 'env' && v === true && k === 'pressure_wave_on') S.env.pressure_on = false;
-  if (g === 'env' && v === true && k === 'pressure_on') S.env.pressure_wave_on = false;
+  // V13.6.0: Estações e Cortes brutos convivem (o corte vale por cima).
   if (g === 'env' && k.startsWith('pressure_wave')) { const wv = document.getElementById('waveBox'); if (wv) wv.innerHTML = waveSvg(); }
 };
 const isDirty = path => { const [g, k] = path.split('.'); if (g === 'env') return S.env[k] !== S.envApplied[k]; if (g === 'init') return S.init[k] !== S.initApplied[k]; return false; };
@@ -334,6 +332,7 @@ function tabSessao() {
       <div class="hint">O desenho da arena (execução headless) liga e desliga no botão do cabeçalho, ao lado de Pausar.</div>
       ${toggle('keepAwake', 'Manter Windows ativo', 'Impede a suspensão enquanto a simulação calcula')}
     `)}
+    ${S.mode === 'petri' ? '' : section('s-ciclos', 'Ciclos do mundo', ciclosBlock(), `<span data-pending="phys">${pendingPill(physPending())}</span>`)}
     ${section('s-init', 'Condições iniciais', `
       <div class="hint">Estes valores só valem quando a sessão é reiniciada.</div>
       <div class="field ${isDirty('init.seed') ? 'dirty' : ''}" data-row="init.seed"><div class="field-top"><label>Seed</label></div>
@@ -1253,10 +1252,83 @@ function waveSvg() {
     ${on ? `<circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="4" fill="var(--wa)"/>` : ''}</svg>
     <div class="hint mono">${on ? `agora: ${fmt(val(tick) * 100)}% · tick ${fmt(tick % P)} de ${fmt(P)} no ano` : 'desligado: a curva mostra como ficaria'}</div>`;
 }
+/* ------------------------------ V13.6.0 · Ciclos do mundo ------------------------------ */
+// Estações (sol em onda) e sol que anda, como relógio do próprio mundo.
+function ciclosBlock() {
+  return `
+    <div class="grp">Estações</div>
+    ${toggle('env.pressure_wave_on', 'Estações', 'O sol sobe e desce em onda: verão, inverno, verão. Pode ficar ligado junto com os Cortes brutos da aba Pressão.')}
+    ${slider('env.pressure_wave_mean', 'Intensidade média', 0, 100, 1, '%', '', 100, 0)}
+    ${slider('env.pressure_wave_amp', 'Amplitude (quanto sobe e desce)', 0, 100, 1, '%', '', 100, 0)}
+    ${slider('env.pressure_wave_period', 'Período (um ano = verão + inverno)', 1000, 1000000, 100, 'ticks')}
+    <div id="waveBox">${waveSvg()}</div>
+    <div class="hint">Intensidade = média + amplitude × seno(2π × tick ÷ período), entre 0% e 100%.</div>
+    <div class="grp">Sol que anda</div>
+    ${slider('env.sun_drift_speed', 'Velocidade', 0, 50, 0.1, 'casas/1k ticks', '<span>0 = sol parado · uma casa = 40 unidades, um pouco mais que uma célula</span>')}
+    ${slider('env.sun_drift_angle', 'Direção', 0, 359, 1, 'graus', '<span>0 = leste · 90 = sul · 180 = oeste · 270 = norte</span>')}
+    <div class="hint">A luz pintada desliza pelo mapa e dá a volta pelas bordas. O fito que ficou para trás continua vivo até a idade acabar, então a comida vira um rastro atrás da luz. Quem lê Lz, Lzx e Lzy consegue seguir a mancha.${F?.sun_offset && (F.sun_offset[0] || F.sun_offset[1]) ? ` Deslocamento agora: <span class="mono">${fmt(F.sun_offset[0])}, ${fmt(F.sun_offset[1])}</span>.` : ''}</div>
+    ${section('s-ciclos-est', 'Estatística: estações × vida das células', `<div id="cicloStats">${cicloStatsHtml()}</div>`, '', false)}
+    <div class="hint">Valem ao aplicar.</div>`;
+}
+// Médias de idade na janela: das amostras que cobrem os dois últimos anos
+// (ou as 40 últimas, sem Estações), pela diferença das somas.
+function cicloJanela() {
+  const all = TEL.samples || [];
+  if (all.length < 2) return null;
+  let start = all.length - 1;
+  // Uma run carregada zera as somas: a janela começa depois do zero.
+  while (start > 0 && (all[start - 1].life_deaths ?? 0) <= (all[start].life_deaths ?? 0) && (all[start - 1].life_divisions ?? 0) <= (all[start].life_divisions ?? 0)) start--;
+  const e = S.envApplied || {}, P = e.pressure_wave_period || 40000, last = all[all.length - 1];
+  let a = start;
+  if (e.pressure_wave_on) { while (a < all.length - 2 && last.tick - all[a].tick > 2 * P) a++; }
+  else a = Math.max(start, all.length - 41);
+  const b = all[a];
+  const m = (sum, n) => { const dn = (last[n] ?? 0) - (b[n] ?? 0); return dn > 0 ? ((last[sum] ?? 0) - (b[sum] ?? 0)) / dn : 0; };
+  return { t0: b.tick, t1: last.tick, death: m('life_death_age_sum', 'life_deaths'), old: m('life_old_age_sum', 'life_old_deaths'), div: m('life_division_age_sum', 'life_divisions'), first: m('life_first_division_age_sum', 'life_first_divisions'), gene: last.life_gene_mean || 0, deaths: (last.life_deaths ?? 0) - (b.life_deaths ?? 0), from: a };
+}
+function cicloStatsHtml() {
+  const e = S.envApplied || {}, P = Math.max(1, e.pressure_wave_period || 40000), est = P / 2, J = cicloJanela();
+  if (!J) return '<div class="hint">Os números aparecem depois das primeiras amostras de telemetria.</div>';
+  const per = v => v > 0 ? v / est : 0;
+  const tone = r => r <= 0 ? 'var(--mu)' : (r >= 2 && r <= 3 ? 'var(--ok)' : (r >= 1.5 && r <= 4 ? 'var(--wa)' : 'var(--dg)'));
+  const big = (label, r, sub) => `<div class="ro wide"><small>${label}</small><b class="mono" style="color:${tone(r)}">${r > 0 ? fmt(r, 2) : '—'}</b><small>${sub}</small></div>`;
+  const alvo = J.death > 0 ? Math.round(J.death / 2.5 * 2 / 100) * 100 : 0;
+  // Série: estações por vida entre amostras vizinhas (média móvel de 5).
+  const all = TEL.samples || [], pts = [];
+  for (let i = Math.max(J.from + 5, 5); i < all.length; i++) {
+    const x = all[i], y = all[i - 5], dn = (x.life_deaths ?? 0) - (y.life_deaths ?? 0);
+    if (dn > 0 && (x.life_deaths ?? 0) >= (y.life_deaths ?? 0)) pts.push([x.tick, ((x.life_death_age_sum - y.life_death_age_sum) / dn) / est]);
+  }
+  let chart = '';
+  if (pts.length > 1) {
+    const W = 320, H = 80, t0 = pts[0][0], t1 = pts[pts.length - 1][0], mx = Math.max(4, ...pts.map(p => p[1]));
+    const X = t => (t - t0) / Math.max(1, t1 - t0) * W, Y = v => H - 4 - v / mx * (H - 8);
+    chart = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="height:${H}px;width:100%">
+      <rect x="0" width="${W}" y="${Y(3)}" height="${Y(2) - Y(3)}" fill="var(--ok)" fill-opacity=".12"/>
+      <polyline points="${pts.map(p => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(' ')}" fill="none" stroke="var(--wa)" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>
+      <div class="hint">Estações por vida ao longo da run (média móvel de 5 amostras). Faixa verde: de 2 a 3.</div>`;
+  }
+  return `${e.pressure_wave_on ? '' : '<div class="hint">As Estações estão desligadas: as razões mostram como ficaria com o período escolhido.</div>'}
+    <div class="readouts">
+      ${ro('Período (um ano)', fmt(P) + ' ticks')}${ro('Uma estação', fmt(est) + ' ticks')}
+      ${ro('Idade média ao morrer', J.death > 0 ? fmt(J.death) + ' ticks' : '—')}${ro('Só de velhice', J.old > 0 ? fmt(J.old) + ' ticks' : '—')}
+      ${ro('Vida pelo gene (vivas)', J.gene > 0 ? fmt(J.gene) + ' ticks' : '—')}${ro('Idade da mãe ao dividir', J.div > 0 ? fmt(J.div) + ' ticks' : '—')}
+      ${ro('Idade na 1ª divisão', J.first > 0 ? fmt(J.first) + ' ticks' : '—')}${ro('Mortes na janela', fmt(J.deaths))}
+    </div>
+    <div class="readouts">
+      ${big('Estações por vida', per(J.death), 'idade média ao morrer ÷ uma estação')}
+      ${big('Estações por vida do gene', per(J.gene), 'quanto caberia se ninguém morresse antes da hora')}
+      ${big('Estações por geração', per(J.div), 'idade da mãe ao dividir ÷ uma estação')}
+    </div>
+    ${chart}
+    <div class="hint">Janela: tick ${fmt(J.t0)} a ${fmt(J.t1)}${e.pressure_wave_on ? ' (os dois últimos anos)' : ''}. Verde = de 2 a 3 estações, a faixa combinada para premiar a memória. Amarelo = perto disso. Vermelho = longe.</div>
+    ${alvo > 0 ? `<div class="row" style="margin-top:6px"><span class="hint" style="flex:1">Para 2,5 estações por vida, o período seria de <b class="mono">${fmt(alvo)}</b> ticks.</span><button class="btn sm" data-act="cicloAlvo" data-v="${alvo}">Usar</button></div>` : ''}`;
+}
 function tabPressao() {
   const cortes = F?.pressure?.cortes || [];
   const body = `<div class="sec-b" style="padding-top:12px">
       ${toggle('env.pressure_on', 'Cortes brutos de Sol', 'Desliga o sol quando a simulação estabiliza e religa quando sobra o % escolhido de fitos')}
+      <div class="hint">As Estações agora ficam em <a href="#" data-act="goCiclos" style="color:var(--ac)">Execução › Ciclos do mundo</a>. As duas coisas podem ficar ligadas juntas: durante um corte o sol fica desligado, e quando ele religa a onda continua de onde estava.</div>
       <div class="field"><div class="field-top"><label>Status da simulação</label></div><div id="pressLive">${pressLiveHtml()}</div></div>
       <div class="field"><div class="field-top"><label>Modelo</label></div><select class="txt psel"><option>Cortes brutos de Sol</option></select></div>
       ${slider('env.pressure_survive', 'Fitos que sobrevivem para religar o sol', 0, 95, 1, '%', '<span>em relação aos fitos no momento do desligamento</span>', 100, 0)}
@@ -1269,13 +1341,6 @@ function tabPressao() {
       ${slider('env.stab_quiet', 'Sem mudança manual há', 0, 10, 1, 'janelas')}
       ${slider('env.pressure_brake', 'Freio: religa o sol com células ≤', 0, 200, 1)}
       <div class="hint">Estável = as medianas de células e de fitos das últimas janelas ficam dentro da variação máxima, sem mudança manual recente. Calibrado em 6 gravações (22/11 a 29/11/2026).</div>`, '', false)}
-    ${section('pr-onda', 'Estações (sol em onda)', `
-      ${toggle('env.pressure_wave_on', 'Estações', 'O sol sobe e desce em onda: verão, inverno, verão. Um protocolo de cada vez: ligar desliga os Cortes brutos.')}
-      ${slider('env.pressure_wave_mean', 'Intensidade média', 0, 100, 1, '%', '', 100, 0)}
-      ${slider('env.pressure_wave_amp', 'Amplitude (quanto sobe e desce)', 0, 100, 1, '%', '', 100, 0)}
-      ${slider('env.pressure_wave_period', 'Período (um ano)', 1000, 1000000, 1000, 'ticks')}
-      <div id="waveBox">${waveSvg()}</div>
-      <div class="hint">Intensidade = média + amplitude × seno(2π × tick ÷ período), entre 0% e 100%. Vale ao aplicar.</div>`)}
     ${section('pr-hist', 'Desligamentos', `<div id="pressHist">${pressRows(cortes.slice(-8))}</div>`)}`;
   return head('Protocolos de pressão', 'Valem ao aplicar', `<span data-pending="phys">${pendingPill(physPending())}</span><button class="btn sm" data-act="pressFull">${ic('maxim')}Abrir em aba</button>`) + `<div class="side-body">${body}</div>`;
 }
@@ -1335,7 +1400,7 @@ function editingMap() { const sub = (S.sub || {}).mundo; return S.mapTool !== 'n
 const SUNB = { radius: 600, peak: 0.6, hardness: 0.4 };
 // Luz efetiva de uma casa da malha, com a luz basal e a intensidade aplicadas.
 function lightOf(v) { const e = S.envApplied, b = e.sun_basal ?? 0.01, I = e.sun_intensity ?? 1; return b + (1 - b) * I * (v / 255); }
-function lightAt(wx, wy) { if (!MAP) return 0; const x = Math.floor(wx / MAP.world_width * MAP.width), y = Math.floor(wy / MAP.world_height * MAP.height); if (x < 0 || y < 0 || x >= MAP.width || y >= MAP.height) return 0; return lightOf(MAP.sun[y * MAP.width + x]); }
+function lightAt(wx, wy) { if (!MAP) return 0; const so = F?.sun_offset; if (so && (so[0] || so[1])) { const Wm = MAP.world_width, Hm = MAP.world_height; wx = (((wx - so[0]) % Wm) + Wm) % Wm; wy = (((wy - so[1]) % Hm) + Hm) % Hm; } const x = Math.floor(wx / MAP.world_width * MAP.width), y = Math.floor(wy / MAP.world_height * MAP.height); if (x < 0 || y < 0 || x >= MAP.width || y >= MAP.height) return 0; return lightOf(MAP.sun[y * MAP.width + x]); }
 const HEAT = [[18, 24, 70], [40, 80, 190], [80, 170, 210], [240, 200, 70], [255, 250, 225]];
 function heatColor(t) { t = clamp(t, 0, 1) * (HEAT.length - 1); const i = Math.min(HEAT.length - 2, Math.floor(t)), f = t - i, a = HEAT[i], b = HEAT[i + 1]; return [0, 1, 2].map(k => Math.round(a[k] + (b[k] - a[k]) * f)); }
 
@@ -1710,7 +1775,9 @@ const ACT = {
   insertKind(v) { S.insertKind = v; renderPanel(); renderStage(); },
   insert() { S.insert = !S.insert; if (S.insert) { S.mapTool = 'none'; S.insertCount = 0; } renderPanel(); renderStage(); renderStatus(); },
   setf(v, t) { setF(t.dataset.f, v); renderPanel(); renderTop(); renderRail(); renderStatus(); },
-  sec(v) { const cur = S.sections[v] ?? true; S.sections[v] = !cur; const el = document.querySelector(`[data-act="sec"][data-v="${v}"]`)?.parentElement; if (el) el.classList.toggle('closed', cur); },
+  goCiclos() { S.sections['s-ciclos'] = true; S.tab = 'sessao'; S.collapsed = false; renderRail(); renderPanel(); },
+  cicloAlvo(v) { S.env.pressure_wave_period = Math.max(1000, Math.min(1000000, +v)); renderPanel(); },
+  sec(v) { const el = document.querySelector(`[data-act="sec"][data-v="${v}"]`)?.parentElement; const cur = el ? !el.classList.contains('closed') : (S.sections[v] ?? true); S.sections[v] = !cur; if (el) el.classList.toggle('closed', cur); },
   cgroup(v) { S.cellGroups[v] = !S.cellGroups[v]; renderPanel(); },
   ui(v, t) { S[t.dataset.k] = v; renderPanel(); if (S.demoFull) renderStage(); if (t.dataset.k === 'cellsView' && v === 'gen') pollGenetics(true); },
   drawer(v) { S.drawer = v; S.modal = null; renderLayer(); },
@@ -1974,7 +2041,17 @@ function draw() {
   for (let gx = 0; gx <= W; gx += g) { const [sx] = toScreen(gx, 0); ctx.beginPath(); ctx.moveTo(sx, y0); ctx.lineTo(sx, y0 + hh); ctx.stroke(); }
   for (let gy = 0; gy <= H; gy += g) { const [, sy] = toScreen(0, gy); ctx.beginPath(); ctx.moveTo(x0, sy); ctx.lineTo(x0 + ww, sy); ctx.stroke(); }
   if (S.layers.chem && F.chem) drawChem(x0, y0, ww, hh);
-  if (MAP && (S.layers.sun || (S.tab === 'mundo' && (S.sub || {}).mundo === 'a-sol' && SUN_TOOLS.includes(S.mapTool)))) { ctx.imageSmoothingEnabled = true; ctx.drawImage(sunCv, x0, y0, ww, hh); }
+  if (MAP && (S.layers.sun || (S.tab === 'mundo' && (S.sub || {}).mundo === 'a-sol' && SUN_TOOLS.includes(S.mapTool)))) {
+    ctx.imageSmoothingEnabled = true;
+    // V13.6.0: sol que anda: a malha desliza e dá a volta pelas bordas.
+    const so = F?.sun_offset || [0, 0];
+    if (so[0] || so[1]) {
+      const ox = so[0] / W * ww, oy = so[1] / H * hh;
+      ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, ww, hh); ctx.clip();
+      for (const dx of [0, -ww]) for (const dy of [0, -hh]) ctx.drawImage(sunCv, x0 + ox + dx, y0 + oy + dy, ww, hh);
+      ctx.restore();
+    } else ctx.drawImage(sunCv, x0, y0, ww, hh);
+  }
   if (MAP) { ctx.imageSmoothingEnabled = false; ctx.drawImage(wallCv, x0, y0, ww, hh); }
   if (S.layers.flow) drawFlow();
   // fitoplâncton
@@ -2263,7 +2340,10 @@ function updateLive() {
   if (F.rec_mode) set('rec', mmss(F.rec_seconds));
   set('run', '#' + String(F.run_id).slice(-7)); set('conflicts', `${fmt(F.crowding_pairs)} pares em conflito`);
   if (F.chem) set('peak', 'pico ' + fmt(F.chem.max, 2) + ' ppm');
-  if (S.tab === 'pressao') { const wv = document.getElementById('waveBox'); if (wv && (F.tick >> 7) !== updateLive.wk) { updateLive.wk = F.tick >> 7; wv.innerHTML = waveSvg(); } }
+  if (S.tab === 'sessao') {
+    const wv = document.getElementById('waveBox'); if (wv && (F.tick >> 7) !== updateLive.wk) { updateLive.wk = F.tick >> 7; wv.innerHTML = waveSvg(); }
+    const cs = document.getElementById('cicloStats'), n = (TEL.samples || []).length; if (cs && n !== updateLive.cn) { updateLive.cn = n; cs.innerHTML = cicloStatsHtml(); }
+  }
   if (S.tab === 'pressao' && F.pressure) {
     const key = JSON.stringify([F.pressure.estado, F.pressure.janelas_ok, F.pressure.estavel, Math.round(F.pressure.progresso_janela * 50), F.pressure.cortes.length, F.pressure.ligado, F.food_count >> 6]);
     if (key !== updateLive.pk) {

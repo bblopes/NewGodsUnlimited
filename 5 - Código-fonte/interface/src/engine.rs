@@ -447,6 +447,8 @@ pub struct Notice {
 #[derive(Clone, Default, Serialize)]
 pub struct Frame {
     pub tick: u64,
+    /// V13.6.0: deslocamento da luz (sol que anda), em unidades do mundo.
+    pub sun_offset: [f32; 2],
     pub population: usize,
     pub food_count: usize,
     /// V9.0.0: fitos vermelhos vivos.
@@ -580,6 +582,18 @@ pub struct Sample {
     pub average_energy: f32,
     /// V10.1.0: intensidade do sol no momento da amostra.
     pub sun_intensity: f32,
+    /// V13.6.0: somas de idade ao morrer e ao dividir desde o começo da run
+    /// (a interface tira a média da janela pela diferença entre amostras) e
+    /// a vida máxima média das vivas pelo gene de longevidade.
+    pub life_death_age_sum: f64,
+    pub life_deaths: u64,
+    pub life_old_age_sum: f64,
+    pub life_old_deaths: u64,
+    pub life_division_age_sum: f64,
+    pub life_divisions: u64,
+    pub life_first_division_age_sum: f64,
+    pub life_first_divisions: u64,
+    pub life_gene_mean: f32,
     pub average_age: f32,
     pub average_generation: f32,
     pub max_generation: u32,
@@ -1293,6 +1307,7 @@ fn make_world(
     world.set_biomass_settings(env.biomass());
     world.set_membrane_rules(env.membrane_min_colony, env.membrane_block, env.membrane_max);
     world.sun = env.sun();
+    world.sun_drift = env.sun_drift();
     world.set_anti_cramming(env.anti_cramming());
     world.reproduction_minimum = env.min_repro;
     world
@@ -1401,7 +1416,7 @@ impl WorkerState {
     fn passo_pressao(&mut self) {
         let tick = self.world.tick;
         let regras = self.env.pressure_rules();
-        let acao = self.pressao.amostra(tick, self.world.organisms.len(), self.world.food.len(), &regras, self.env.pressure_on && !self.env.pressure_wave_on);
+        let acao = self.pressao.amostra(tick, self.world.organisms.len(), self.world.food.len(), &regras, self.env.pressure_on);
         let Some(acao) = acao else { return };
         let antes = self.world.sun.intensity;
         let basal_antes = self.world.sun.basal;
@@ -1431,7 +1446,13 @@ impl WorkerState {
                 self.world.sun.intensity = 0.0;
                 self.world.sun.basal = 0.0;
             }
-            pressao::Acao::Religar(_) => self.world.sun = self.env.sun(),
+            pressao::Acao::Religar(_) => {
+                self.world.sun = self.env.sun();
+                // V13.6.0: com Estações ligadas, o sol volta no ponto da onda.
+                if self.env.pressure_wave_on {
+                    self.world.sun.intensity = self.env.wave_intensity(self.world.tick);
+                }
+            }
         }
         let numero = self.pressao.cortes.last().map(|c| c.numero).unwrap_or(0);
         if let Some(gravacao) = self.gravacao.as_mut() {
@@ -1511,6 +1532,7 @@ impl WorkerState {
                 self.world.set_biomass_settings(self.env.biomass());
                 self.world.set_membrane_rules(self.env.membrane_min_colony, self.env.membrane_block, self.env.membrane_max);
                 self.world.sun = self.env.sun();
+                self.world.sun_drift = self.env.sun_drift();
                 if self.env.pressure_wave_on {
                     self.world.sun.intensity = self.env.wave_intensity(self.world.tick);
                 }
@@ -1851,7 +1873,9 @@ impl WorkerState {
                     self.world.set_biomass_settings(self.env.biomass());
                     self.world.set_membrane_rules(self.env.membrane_min_colony, self.env.membrane_block, self.env.membrane_max);
                     self.world.sun = self.env.sun();
+                    self.world.sun_drift = self.env.sun_drift();
                 self.world.sun = self.env.sun();
+                self.world.sun_drift = self.env.sun_drift();
                     self.world.set_anti_cramming(self.env.anti_cramming());
                     self.world.reproduction_minimum = self.env.min_repro;
                     self.applied_map = self.world.map.clone();
@@ -1923,6 +1947,7 @@ impl WorkerState {
                         self.env = self.env.clone().sanitized();
                         self.flow = self.env.flow_field(self.init.seed());
                         self.world.sun = self.env.sun();
+                        self.world.sun_drift = self.env.sun_drift();
                         self.publish_flow(shared);
                         self.publish_map(shared);
                         self.env_version += 1;
@@ -2128,6 +2153,7 @@ impl WorkerState {
                         self.env.sun_threshold = preset.sun_threshold;
                         self.env = self.env.clone().sanitized();
                         self.world.sun = self.env.sun();
+                        self.world.sun_drift = self.env.sun_drift();
                         self.publish_map(shared);
                         self.env_version += 1;
                         self.say(format!("Sol “{}” aplicado", preset.nome), true);
@@ -2362,6 +2388,7 @@ impl WorkerState {
             ..Frame::default()
         };
         frame.spotter_pause = self.spotter_pause;
+        frame.sun_offset = [world.map.sun_offset.x, world.map.sun_offset.y];
         frame.env_version = self.env_version;
         frame.pressure = self.pressao.info(world.tick, &self.env.pressure_rules(), self.env.pressure_on);
         frame.env = Some(self.env.clone());
@@ -2816,7 +2843,11 @@ fn worker(
                 break;
             }
             // V10.1.0: Estações (o sol segue a onda; atualiza a cada 25 ticks).
-            if state.env.pressure_wave_on && state.world.tick % 25 == 0 {
+            // V13.6.0: durante um Corte bruto o sol fica desligado.
+            if state.env.pressure_wave_on
+                && state.world.tick % 25 == 0
+                && !(state.env.pressure_on && state.pressao.sol_desligado)
+            {
                 state.world.sun.intensity = state.env.wave_intensity(state.world.tick);
             }
             if state.world.tick % pressao::AMOSTRA_TICKS == 0 {
@@ -3562,6 +3593,15 @@ fn capture_sample(world: &World) -> Sample {
         deaths_age: world.deaths_by_age_total,
         average_energy: world.average_energy(),
         sun_intensity: world.sun.intensity,
+        life_death_age_sum: world.life_stats.death_age_sum,
+        life_deaths: world.life_stats.deaths,
+        life_old_age_sum: world.life_stats.old_age_sum,
+        life_old_deaths: world.life_stats.old_deaths,
+        life_division_age_sum: world.life_stats.division_age_sum,
+        life_divisions: world.life_stats.divisions,
+        life_first_division_age_sum: world.life_stats.first_division_age_sum,
+        life_first_divisions: world.life_stats.first_divisions,
+        life_gene_mean: world.average_maximum_age_ticks(),
         average_age: world.average_age_ticks(),
         average_generation: world.average_generation(),
         max_generation,

@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::environment::flow::{FlowField, FlowPreset};
+use crate::environment::map::{MapDefinition, MAP_GRID_WIDTH};
 use crate::laboratorio::pressao;
 use crate::simulation::biomass::{
     BiomassSettings, DEFAULT_BIOMASS_BITE, DEFAULT_BIOMASS_DECAY, DEFAULT_BIOMASS_GRAVITY,
@@ -15,7 +16,7 @@ use crate::simulation::biomass::{
     DEFAULT_RED_PHYTO_CONSUMPTION,
 };
 use crate::simulation::world::{
-    AntiCrammingConfig, DecisionCosts, MovementWeight, SunSettings, World, DEFAULT_ACTION_THRESHOLD,
+    AntiCrammingConfig, DecisionCosts, MovementWeight, SunDrift, SunSettings, World, DEFAULT_ACTION_THRESHOLD,
     DEFAULT_BURN_COST, DEFAULT_BURN_INTENSITY, DEFAULT_DECISION_PHAGOCYTOSIS_COST,
     DEFAULT_DIVISION_LOSS, DEFAULT_DONATION_OPEN_COST, DEFAULT_FATIGUE_GAIN, DEFAULT_IDLE_CHARGE,
     DEFAULT_MEMBRANE_ADHESION, DEFAULT_MEMBRANE_BLOCK, DEFAULT_MEMBRANE_DECAY, DEFAULT_MEMBRANE_KNEE,
@@ -60,6 +61,16 @@ pub struct EnvSettings {
     pub sun_basal: f32,
     #[serde(default)]
     pub sun_threshold: f32,
+    /// V13.6.0: sol que anda. Velocidade em casas da malha (40 unidades) por
+    /// 1.000 ticks (0 = parado) e direção em graus (0 = leste, 90 = sul).
+    #[serde(default)]
+    pub sun_drift_speed: f32,
+    #[serde(default)]
+    pub sun_drift_angle: f32,
+    /// V13.6.0: só na Placa de Petri. Raio da mancha de sol, em unidades do
+    /// mundo; 0 = luz na placa inteira (como antes).
+    #[serde(default)]
+    pub sun_spot_radius: f32,
     /// V6.0.1: energia que o fito gera por tick em luz plena.
     #[serde(default = "default_phyto_gen")]
     pub phyto_gen: f32,
@@ -388,6 +399,9 @@ impl Default for EnvSettings {
             sun_intensity: default_sun_intensity(),
             sun_basal: default_sun_basal(),
             sun_threshold: 0.0,
+            sun_drift_speed: 0.0,
+            sun_drift_angle: 0.0,
+            sun_spot_radius: 0.0,
             phyto_gen: DEFAULT_PHYTOPLANKTON_GENERATION,
             phyto_limit: default_phyto_limit(),
             phyto_flip: default_phyto_flip(),
@@ -489,6 +503,9 @@ impl EnvSettings {
         self.sun_intensity = self.sun_intensity.clamp(0.0, 1.0);
         self.sun_basal = self.sun_basal.clamp(0.0, 0.1);
         self.sun_threshold = self.sun_threshold.clamp(0.0, 1.0);
+        self.sun_drift_speed = self.sun_drift_speed.clamp(0.0, 1_000.0);
+        self.sun_drift_angle = self.sun_drift_angle.rem_euclid(360.0);
+        self.sun_spot_radius = self.sun_spot_radius.clamp(0.0, 5_000.0);
         if self.phyto_gen < 0.0 {
             // Mesmo ritmo médio de divisão da taxa antiga, com o genoma neutro.
             self.phyto_gen = self.phyto_rate * PHYTOPLANKTON_RATE_TO_GENERATION;
@@ -537,9 +554,8 @@ impl EnvSettings {
         self.pressure_wave_mean = self.pressure_wave_mean.clamp(0.0, 1.0);
         self.pressure_wave_amp = self.pressure_wave_amp.clamp(0.0, 1.0);
         self.pressure_wave_period = self.pressure_wave_period.clamp(1_000.0, 10_000_000.0).round();
-        if self.pressure_wave_on {
-            self.pressure_on = false;
-        }
+        // V13.6.0: Estações e Cortes brutos convivem; durante um corte o sol
+        // fica desligado e a onda volta quando ele religa.
         self.ac_distance = self
             .ac_distance
             .clamp(MIN_EXCLUSION_DISTANCE, MAX_EXCLUSION_DISTANCE);
@@ -584,6 +600,14 @@ impl EnvSettings {
         let period = self.pressure_wave_period.max(1.0) as f64;
         let angle = std::f64::consts::TAU * (tick as f64 % period) / period;
         (self.pressure_wave_mean + self.pressure_wave_amp * libm::sin(angle) as f32).clamp(0.0, 1.0)
+    }
+
+    /// V13.6.0: deriva do sol que anda.
+    pub fn sun_drift(&self) -> SunDrift {
+        SunDrift {
+            speed: self.sun_drift_speed,
+            angle_degrees: self.sun_drift_angle,
+        }
     }
 
     pub fn sun(&self) -> SunSettings {
@@ -647,6 +671,37 @@ pub fn aplicar_regras_na_placa(world: &mut World, env: &EnvSettings) {
     if env.pressure_wave_on {
         world.sun.intensity = env.wave_intensity(world.tick);
     }
+    world.sun_drift = env.sun_drift();
+    world.map.sun_offset = world.sun_drift.offset(world.tick, world.map.arena);
+    pintar_mancha_de_sol(&mut world.map, env.sun_spot_radius);
     world.set_anti_cramming(env.anti_cramming());
     world.reproduction_minimum = env.min_repro;
+}
+
+/// V13.6.0: a luz pintada da placa. Raio 0 = luz na placa inteira (o mapa
+/// de sempre da Placa); raio maior = uma mancha redonda no centro da placa,
+/// com borda suave, que o sol que anda leva pela placa. Só repinta quando
+/// muda, para não refazer a tabela de luz à toa.
+pub fn pintar_mancha_de_sol(map: &mut MapDefinition, raio: f32) {
+    let luz = if raio <= 0.0 {
+        vec![255u8; map.cell_count()]
+    } else {
+        let centro = map.arena * 0.5;
+        let largura = MAP_GRID_WIDTH;
+        (0..map.cell_count())
+            .map(|i| {
+                let p = map.cell_center(i % largura, i / largura);
+                if p.x > map.arena.x || p.y > map.arena.y {
+                    return 0;
+                }
+                // Miolo pleno até 60% do raio, caindo até zero na borda.
+                let d = p.distance(centro) / raio;
+                let nivel = ((1.0 - d) / 0.4).clamp(0.0, 1.0);
+                (nivel * 255.0).round() as u8
+            })
+            .collect()
+    };
+    if map.sunlight_values() != luz.as_slice() {
+        map.set_sunlight_values(&luz);
+    }
 }

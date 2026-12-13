@@ -21,7 +21,7 @@ use crate::environment::map::MapDefinition;
 use crate::laboratorio::regras::{aplicar_regras_na_placa, EnvSettings};
 use crate::simulation::genome::Genome;
 use crate::simulation::mat::Det;
-use crate::simulation::world::{BehaviorStats, World, BEHAVIOR_MOTOR_COUNT};
+use crate::simulation::world::{BehaviorStats, LifeStats, World, BEHAVIOR_MOTOR_COUNT};
 
 /// Lado da placa, em unidades do mundo.
 pub const LADO_DA_PLACA: f32 = 300.0;
@@ -86,6 +86,25 @@ pub struct Indicadores {
     /// As linhagens (nó da árvore) com mais vivas: `[nó, vivas]`.
     #[serde(default)]
     pub linhagens: Vec<[u32; 2]>,
+    /// V13.6.0: idade média ao morrer (todas as causas) e da mãe ao dividir,
+    /// na janela (0 = ninguém morreu ou dividiu na janela).
+    #[serde(default)]
+    pub idade_ao_morrer: f32,
+    #[serde(default)]
+    pub idade_ao_dividir: f32,
+    /// V13.6.0: vida máxima média das vivas, pelo gene de longevidade.
+    #[serde(default)]
+    pub vida_do_gene: f32,
+    /// V13.6.0: estações (meio período) que cabem na idade média ao morrer.
+    /// 0 com as Estações desligadas.
+    #[serde(default)]
+    pub estacoes_por_vida: f32,
+    /// V13.6.0: luz média onde as células estão e luz média da placa. A
+    /// razão diz se as células seguem o sol (acima de 1) ou não.
+    #[serde(default)]
+    pub luz_nas_celulas: f32,
+    #[serde(default)]
+    pub luz_da_placa: f32,
 }
 
 /// O que a medição guarda entre duas amostras (fora do mundo, fora do hash).
@@ -93,6 +112,7 @@ pub struct Indicadores {
 struct Anterior {
     comportamento: BehaviorStats,
     comida: f64,
+    vida: LifeStats,
 }
 
 pub struct Placa {
@@ -129,6 +149,22 @@ pub fn seed_de(texto: &str) -> u64 {
         // FNV-1a.
         texto.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3))
     })
+}
+
+/// V13.6.0: luz média da placa, numa grade de 20 × 20 pontos.
+fn luz_media_da_placa(w: &World) -> f32 {
+    let passos = 20;
+    let mut soma = 0.0f64;
+    for i in 0..passos {
+        for j in 0..passos {
+            let p = vec2(
+                (i as f32 + 0.5) / passos as f32 * w.map.arena.x,
+                (j as f32 + 0.5) / passos as f32 * w.map.arena.y,
+            );
+            soma += w.sun.light(&w.map, p) as f64;
+        }
+    }
+    (soma / (passos * passos) as f64) as f32
 }
 
 /// O campo de corrente das placas: parado (a placa é um prato fechado).
@@ -273,6 +309,10 @@ impl Placa {
         let mut linhagens: Vec<[u32; 2]> = por_no.into_iter().map(|(no, vivas)| [no, vivas]).collect();
         linhagens.sort_by(|x, y| y[1].cmp(&x[1]).then(x[0].cmp(&y[0])));
         linhagens.truncate(LINHAGENS_POR_AMOSTRA);
+        let v = &w.life_stats;
+        let av = &self.anterior.vida;
+        let media = |soma: f64, quantos: u64| if quantos == 0 { 0.0 } else { (soma / quantos as f64) as f32 };
+        let idade_ao_morrer = media(v.death_age_sum - av.death_age_sum, v.deaths.saturating_sub(av.deaths));
         Indicadores {
             tick: w.tick,
             vivas: n,
@@ -292,12 +332,30 @@ impl Placa {
             motores,
             comida: na_janela(comida_total - self.anterior.comida),
             linhagens,
+            idade_ao_morrer,
+            idade_ao_dividir: media(v.division_age_sum - av.division_age_sum, v.divisions.saturating_sub(av.divisions)),
+            vida_do_gene: w.average_maximum_age_ticks(),
+            estacoes_por_vida: if self.env.pressure_wave_on && idade_ao_morrer > 0.0 {
+                idade_ao_morrer / (self.env.pressure_wave_period.max(1.0) * 0.5)
+            } else {
+                0.0
+            },
+            luz_nas_celulas: if n == 0 {
+                0.0
+            } else {
+                (w.organisms.iter().map(|o| w.sun.light(&w.map, o.position) as f64).sum::<f64>() / n as f64) as f32
+            },
+            luz_da_placa: luz_media_da_placa(w),
         }
     }
 
     pub fn amostrar(&mut self) {
         let amostra = self.indicadores();
-        self.anterior = Anterior { comportamento: self.world.behavior, comida: comida_acumulada(&self.world) };
+        self.anterior = Anterior {
+            comportamento: self.world.behavior,
+            comida: comida_acumulada(&self.world),
+            vida: self.world.life_stats,
+        };
         if self.amostras.len() < MAX_AMOSTRAS {
             self.amostras.push(amostra);
         }
@@ -344,6 +402,33 @@ mod tests {
         assert_eq!(a.amostras, b.amostras);
         assert!(a.world.food.iter().all(|f| f.position.x <= LADO_DA_PLACA && f.position.y <= LADO_DA_PLACA));
         assert_eq!(a.amostras.len(), 1 + 2_000 / AMOSTRA_A_CADA as usize);
+    }
+
+    /// V13.6.0: mancha de sol na placa: luz no centro, escuro no canto. Com
+    /// a deriva, a mancha anda, e raio 0 volta à luz na placa inteira.
+    #[test]
+    fn mancha_de_sol_ilumina_o_centro_e_anda_com_a_deriva() {
+        let genoma = Genome::baseline();
+        let flow = corrente_da_placa();
+        let mut env = EnvSettings::default();
+        env.sun_spot_radius = 100.0;
+        env.sun_drift_speed = 5.0;
+        let mut placa = Placa::nova(PlacaSpec { env: env.clone(), seed: "3".into(), rotulo: String::new() }, &genoma, 3);
+        let sol = placa.world.sun;
+        let centro = vec2(150.0, 150.0);
+        assert!(sol.light(&placa.world.map, centro) > sol.light(&placa.world.map, vec2(10.0, 10.0)));
+        for _ in 0..1_000 {
+            placa.passo(&flow);
+        }
+        // 5 casas × 40 em 1.000 ticks = 200 unidades para leste.
+        assert!((placa.world.map.sun_offset.x - 200.0).abs() < 1e-2);
+        let sol = placa.world.sun;
+        assert!(sol.light(&placa.world.map, vec2(50.0, 150.0)) > sol.light(&placa.world.map, centro));
+        let ultima = placa.amostras.last().unwrap();
+        assert!(ultima.luz_da_placa > 0.0);
+        env.sun_spot_radius = 0.0;
+        placa.aplicar_regras(env);
+        assert!(placa.world.map.sunlight_values().iter().all(|v| *v == 255));
     }
 
     /// A medição só lê: medir a cada tick ou a cada 1.000 dá o mesmo mundo.
