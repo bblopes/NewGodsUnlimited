@@ -147,7 +147,7 @@ function petriBateria() {
   return {
     formato: 1, id: m.id || '', origem: m.origem || 'usuario', criada: m.criada || '', modificada: m.modificada || '',
     nome: PETRI.name.trim() || 'Bateria sem nome', deriva_de: m.deriva_de || null, descricao: m.descricao || '',
-    pergunta: m.pergunta || '', previsao: m.previsao || '', tese: (m.tese || '').trim() || null,
+    pergunta: m.pergunta || '', previsao: m.previsao || '', tese: (m.tese || '').trim() || null, premissas: m.premissas || [], aprendizado: m.aprendizado || '',
     modo: PETRI.fixas ? (m.modo || 'arquivo') : PETRI.mode,
     fatores: PETRI.fixas ? (m.fatores ?? null) : (PETRI.mode === 'fatores' ? PETRI.factors.map(f => ({ campo: f.path, nome: f.label, valores: petriValues(f) })) : null),
     replicas: PETRI.mode === 'fatores' && !PETRI.fixas ? PETRI.replicas : 1,
@@ -174,7 +174,7 @@ function petriAbrir(b) {
   PETRI.celulas = b.experimento.celulas || PETRI.celulas || 1;
   PETRI.lado = b.experimento.lado || 300; PETRI.aquecer = b.experimento.aquecer || 0;
   PETRI.name = b.nome;
-  PETRI.bat = { id: b.id || '', origem: b.origem || 'usuario', deriva_de: b.deriva_de || null, descricao: b.descricao || '', pergunta: b.pergunta || '', previsao: b.previsao || '', tese: b.tese || '', criada: b.criada || '', modificada: b.modificada || '', ate_tick: b.conclusao?.ate_tick ?? null, amostra_a_cada: b.amostra_a_cada || 1000, genoma: b.experimento.genoma || null, modo: b.modo, fatores: b.fatores };
+  PETRI.bat = { id: b.id || '', origem: b.origem || 'usuario', deriva_de: b.deriva_de || null, descricao: b.descricao || '', pergunta: b.pergunta || '', previsao: b.previsao || '', premissas: Array.isArray(b.premissas) ? b.premissas.slice() : [], aprendizado: b.aprendizado || '', tese: b.tese || '', criada: b.criada || '', modificada: b.modificada || '', ate_tick: b.conclusao?.ate_tick ?? null, amostra_a_cada: b.amostra_a_cada || 1000, genoma: b.experimento.genoma || null, modo: b.modo, fatores: b.fatores };
   PETRI.started = true; PETRI.sel = null;
   PETRI.snap = b.id ? petriSnapshot() : null;
   petriLoadSel();
@@ -504,6 +504,7 @@ function petriExp() {
     ${txt('tese', 'Tese', 'por exemplo H4', false)}
     ${txt('pergunta', 'Pergunta', 'O que esta bateria quer descobrir?', true)}
     ${txt('previsao', 'Previsão', 'O que deve acontecer se a tese estiver certa?', true, 'escrita antes de rodar')}
+    ${petriPremissasHtml(petriBateria())}
     <div class="field"><div class="field-top"><label>Ponto de conclusão</label><span class="unit">ticks</span></div>
       <div class="row"><label class="tog"><input type="checkbox" data-act="petriAteOn" ${b.ate_tick ? 'checked' : ''} ${dis}><span class="sw"></span></label><input class="txt mono" style="flex:1" data-pb="ate_tick" value="${b.ate_tick ? b.ate_tick : ''}" placeholder="sem ponto: só quando você encerrar" ${b.ate_tick && ed ? '' : 'disabled'}></div>
       <div class="hint">Ao chegar aqui as placas pausam sozinhas e pedem para encerrar e gravar o log.</div></div>
@@ -579,6 +580,32 @@ function petriResumoBat(b) {
   return `${fmt(n)} placas · ${ate ? fmt(ate) + ' ticks' : 'sem ponto de conclusão'}`;
 }
 function petriModoNome(b) { return (PETRI_MODES[b.modo] || [b.modo || 'arquivo'])[0]; }
+/* V13.6.3: o que a bateria assume (escrito por quem criou) e as condições
+   tiradas do próprio arquivo, para comparar uma bateria com a outra de relance. */
+function petriCondicoes(b) {
+  const x = b.experimento || {}, pl = x.placas || [], e = pl[0]?.env || {};
+  const varia = k => new Set(pl.map(p => JSON.stringify(p.env?.[k]))).size > 1;
+  const v = (k, f) => varia(k) ? 'varia' : f(e[k]);
+  const pct = n => n == null ? '—' : Math.round(n * 100) + '%';
+  const dyn = e.sun_dynamic === undefined ? (e.sun_drift_speed > 0) : e.sun_dynamic;
+  return [
+    ['Placas', `${pl.length} de ${fmt(x.lado || 300)} × ${fmt(x.lado || 300)}`],
+    ['Fundadoras', `${x.celulas || 1} por placa · ${esc(x.neural || '—')}`],
+    ['Fito no começo', `${x.fitos || 1} colônias${x.aquecer ? ` · células entram com ${fmt(x.aquecer)} fitos` : ''}`],
+    ['Sol', `${v('sun_intensity', pct)}${e.sun_spot_radius > 0 ? ` · mancha ${fmt(e.sun_spot_radius)}` : ''}${varia('sun_drift_speed') ? ' · andando: varia' : dyn && e.sun_drift_speed > 0 ? ` · anda ${fmt(e.sun_drift_speed, 1)}` : ' · parado'}`],
+    ['Comida', `fito vale ${v('food_energy', n => fmt(n))} · divide com ${v('min_repro', n => fmt(n))}`],
+    ['Vida', `${v('lifetime', n => fmt(n))} ticks · membrana a partir de ${v('membrane_min_colony', n => fmt(n))} fitos`],
+    ['Até', b.conclusao?.ate_tick ? fmt(b.conclusao.ate_tick) + ' ticks' : 'sem ponto de conclusão'],
+  ];
+}
+function petriPremissasHtml(b) {
+  const pr = Array.isArray(b.premissas) ? b.premissas : [];
+  return `<div class="petri-prem">
+    ${pr.length ? `<small>O que esta bateria assume</small><ul>${pr.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
+    ${b.aprendizado ? `<small>Aprendeu com as anteriores</small><div class="hint">${esc(b.aprendizado)}</div>` : ''}
+    <small>Condições</small><div class="petri-cond">${petriCondicoes(b).map(([k, t]) => `<span><i>${k}</i>${t}</span>`).join('')}</div>
+  </div>`;
+}
 function petriBatsHtml() {
   const L = PETRI.lista || { baterias: [], execucoes: [], erros: [], pasta: '' }, bm = PETRI.bm, q = bm.q.toLowerCase();
   const list = L.baterias.filter(b => (bm.filt === 'todas' || (bm.filt === 'claude' ? b.origem === 'claude' : b.origem !== 'claude')) && (!q || (b.id + ' ' + b.nome + ' ' + (b.tese || '')).toLowerCase().includes(q)));
@@ -590,7 +617,7 @@ function petriBatsHtml() {
   const det = b ? `<div class="row" style="gap:6px;flex-wrap:wrap"><b class="mono">${esc(b.id)}</b>${org(b)}${b.tese ? `<span class="pill ac">${esc(b.tese)}</span>` : ''}${aberta(b) ? '<span class="pill ok">aberta</span>' : ''}</div>
     <h3 style="margin:0">${esc(b.nome)}</h3>
     <div class="hint">${b.deriva_de ? `Variação de <b>${esc(b.deriva_de)}</b> · ` : ''}${b.modificada ? 'salva em ' + esc(b.modificada) + ' · ' : ''}${petriResumoBat(b)}</div>
-    ${b.pergunta ? `<div class="petri-qa"><small>Pergunta</small>${esc(b.pergunta)}</div>` : ''}${b.previsao ? `<div class="petri-qa"><small>Previsão</small>${esc(b.previsao)}</div>` : ''}${b.descricao ? `<div class="hint">${esc(b.descricao)}</div>` : ''}
+    ${b.pergunta ? `<div class="petri-qa"><small>Pergunta</small>${esc(b.pergunta)}</div>` : ''}${b.previsao ? `<div class="petri-qa"><small>Previsão</small>${esc(b.previsao)}</div>` : ''}${petriPremissasHtml(b)}${b.descricao ? `<div class="hint">${esc(b.descricao)}</div>` : ''}
     <div class="petri-tbl"><table><tbody>
       <tr><td>Modo</td><td class="mono">${esc(petriModoNome(b))}</td></tr>
       ${fat.map(f => `<tr><td>${esc(f.nome || f.campo)}</td><td class="mono">${esc((f.valores || []).map(v => typeof v === 'number' ? fmt(v, 4) : String(v)).join(' · '))}</td></tr>`).join('')}
@@ -1086,6 +1113,11 @@ setInterval(petriPollDemo, 1000);
   .petri-exsum div{background:var(--s2);border:1px solid var(--bd);border-radius:7px;padding:6px 9px;display:flex;flex-direction:column}
   .petri-exsum small{font-size:10.5px;color:var(--mu)}
   .petri-pick small.petri-exline{color:var(--ac)} .petri-pick small.petri-exline.nunca{color:var(--mu);opacity:.7}
+  .petri-prem{background:var(--s2);border:1px solid var(--bd);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:4px;font-size:12.5px}
+  .petri-prem small{font-size:10.5px;color:var(--mu);text-transform:uppercase;letter-spacing:.05em;margin-top:4px}
+  .petri-prem ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:2px}
+  .petri-cond{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px}
+  .petri-cond span{display:flex;flex-direction:column} .petri-cond i{font-style:normal;font-size:10.5px;color:var(--mu)}
   .petri-thr{display:flex;align-items:center;gap:5px;color:var(--mu)} .petri-thr select{height:28px;width:78px;padding:0 4px} .petri-thr small{font-size:10.5px;white-space:nowrap}
   `;
   document.head.appendChild(st);

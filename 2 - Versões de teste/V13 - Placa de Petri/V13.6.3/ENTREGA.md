@@ -8,6 +8,7 @@
 - Poder escolher quantas threads a Placa usa, para deixar várias instâncias rodando ao mesmo tempo.
 - Várias baterias de teste prontas.
 - Na lista de baterias, ver quantas vezes cada uma rodou e quando foi a última.
+- Cada bateria com um resumo rápido do que ela assume, para servir de ponto de ancoragem. Nunca modificar uma bateria: criar sempre uma nova.
 
 ## Entregue
 - **Placa por dentro.** Dê zoom numa placa (roda do mouse, duplo clique ou o botão **Entrar na placa N**, que aparece com uma placa selecionada). Quando ela fica grande na tela, passa a ser desenhada como o Sandbox: membranas das colônias (com o trecho queimado em amarelo), fitos com a cor dos genes e o tamanho pelo estoque e células com a cor genética. Passe o mouse numa célula para ver o id, a energia e o raio. Só a placa do centro recebe o detalhe; as outras continuam leves.
@@ -15,6 +16,7 @@
 - **Threads da Placa.** Um seletor na barra de cima, ao lado da velocidade: **Auto** (todos os núcleos, como antes) ou um número fixo. Cada placa roda numa thread e as placas rodam em paralelo. Com duas instâncias abertas numa máquina de 16 núcleos, ponha 8 em cada. O resultado é o mesmo com qualquer número; só muda a velocidade. A escolha fica guardada.
 - **Demografia completa.** 7 grupos: População, Mortes e nascimentos (com a causa: fome, idade, comida por outra), Idade e gerações, Cérebro e sentidos (sensores lidos, nós, ligações), Comportamento (os 9 motores), Sol e estações, Linhagens. Dá para ver a **média**, **placa a placa** (uma linha por placa, com legenda de cores) ou uma placa só.
 - **Execuções na lista de baterias.** Cada bateria mostra "N× · última há X" (ou "nunca rodou"). No detalhe aparecem as execuções, a data da última e o total de ticks rodados.
+- **O que a bateria assume.** Campos novos no arquivo da bateria: `premissas` (frases curtas) e `aprendizado` (o que mudou em relação às anteriores). A lista de baterias e o painel Experimento mostram esse bloco e as **Condições** tiradas do próprio arquivo (placas e lado, fundadoras, fito no começo, sol, comida, vida, até quando). O RESUMO.md do log também traz as premissas.
 - **Baterias novas do Claude** (BAT-0002 a BAT-0007), na pasta `4 - Dados/Laboratorio/Baterias`: sol, valor do fito, placa de 600, sol que anda, réplicas de seed e mínimo de divisão.
 
 ## Medição
