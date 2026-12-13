@@ -61,7 +61,7 @@ let CATALOG = { version: 0, bank_path: '', bank_error: null, options: [
 // Topologia da rede: vem do motor (INFO.topology); estes são os valores da V13.2.0.
 let TOPO = { external: 31, internal_start: 31, timer_start: 47, motor_start: 50, slot_count: 62, age_slot: 26 };
 const neuralOption = key => CATALOG.options.find(o => o.key === key) || CATALOG.options[0];
-const ENV_LABELS = { mutators_on: 'Genes mutadores', move_on: 'Peso da energia', move_ref: 'Energia que dobra o peso', move_speed: 'Peso · impacto na velocidade', move_cost: 'Peso · impacto no custo do nado', min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', membrane_knee: 'Joelho da membrana', membrane_decay: 'Desgaste da membrana', membrane_regen: 'Regeneração do trecho', membrane_tension: 'Tensão da membrana', burn_intensity: 'Queimar · intensidade', dc_idle: 'Cobrança sem alvo', dc_phago: 'Fagocitar · custo', dc_fatigue: 'Fadiga', dc_threshold: 'Limiar de ação', dc_division: 'Perda na divisão', dc_donation: 'Doar · canal aberto', dc_signal: 'Sinais químicos · custo', dc_sensor: 'Sensores · custo de órgão', burn_cost: 'Queimar · custo', membrane_adhesion: 'Adesão da membrana', biomass_yield: 'Biomassa · rendimento', biomass_gravity: 'Biomassa · gravidade', biomass_range: 'Biomassa · alcance', biomass_bite: 'Biomassa · mordida', biomass_smell: 'Biomassa · cheiro', red_chance: 'Fito vermelho · chance', red_consumption: 'Fito vermelho · consumo', phyto_metab: 'Fito · metabolismo', biomass_decay: 'Biomassa solta · degradação', membrane_min_colony: 'Membrana · colônia mínima', membrane_block: 'Membrana · grossura que bloqueia', membrane_max: 'Membrana · grossura máxima', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir', pressure_on: 'Cortes brutos de Sol', pressure_wave_on: 'Estações', pressure_wave_mean: 'Estações · média', pressure_wave_amp: 'Estações · amplitude', pressure_wave_period: 'Estações · período', sun_drift_speed: 'Sol que anda · velocidade', sun_drift_angle: 'Sol que anda · direção', sun_spot_radius: 'Mancha de sol (placa) · raio', pressure_survive: 'Fitos que sobrevivem (protocolo)', stab_window: 'Janela de estabilidade', stab_windows: 'Janelas seguidas', stab_tolerance: 'Variação máxima', stab_min_cells: 'População mínima', stab_quiet: 'Sem mudança manual', pressure_brake: 'Freio de extinção' };
+const ENV_LABELS = { mutators_on: 'Genes mutadores', move_on: 'Peso da energia', move_ref: 'Energia que dobra o peso', move_speed: 'Peso · impacto na velocidade', move_cost: 'Peso · impacto no custo do nado', min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', membrane_knee: 'Joelho da membrana', membrane_decay: 'Desgaste da membrana', membrane_regen: 'Regeneração do trecho', membrane_tension: 'Tensão da membrana', burn_intensity: 'Queimar · intensidade', dc_idle: 'Cobrança sem alvo', dc_phago: 'Fagocitar · custo', dc_fatigue: 'Fadiga', dc_threshold: 'Limiar de ação', dc_division: 'Perda na divisão', dc_donation: 'Doar · canal aberto', dc_signal: 'Sinais químicos · custo', dc_sensor: 'Sensores · custo de órgão', burn_cost: 'Queimar · custo', membrane_adhesion: 'Adesão da membrana', biomass_yield: 'Biomassa · rendimento', biomass_gravity: 'Biomassa · gravidade', biomass_range: 'Biomassa · alcance', biomass_bite: 'Biomassa · mordida', biomass_smell: 'Biomassa · cheiro', red_chance: 'Fito vermelho · chance', red_consumption: 'Fito vermelho · consumo', phyto_metab: 'Fito · metabolismo', biomass_decay: 'Biomassa solta · degradação', membrane_min_colony: 'Membrana · colônia mínima', membrane_block: 'Membrana · grossura que bloqueia', membrane_max: 'Membrana · grossura máxima', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir', pressure_on: 'Cortes brutos de Sol', pressure_wave_on: 'Estações', pressure_wave_mean: 'Estações · média', pressure_wave_amp: 'Estações · amplitude', pressure_wave_period: 'Estações · período', sun_dynamic: 'Sol dinâmico', sun_drift_speed: 'Sol que anda · velocidade', sun_drift_angle: 'Sol que anda · direção', sun_spot_radius: 'Mancha de sol (placa) · raio', pressure_survive: 'Fitos que sobrevivem (protocolo)', stab_window: 'Janela de estabilidade', stab_windows: 'Janelas seguidas', stab_tolerance: 'Variação máxima', stab_min_cells: 'População mínima', stab_quiet: 'Sem mudança manual', pressure_brake: 'Freio de extinção' };
 const SLOT_NAMES = ['V<', 'V>', 'V^', 'Vv', 'Cx', 'Cy', 'En', '+1', 'Ct', 'PG', 'PGx', 'PGy', 'P1', 'P1x', 'P1y', 'P2', 'P2x', 'P2y', 'P3', 'P3x', 'P3y', 'Fx', 'Fy', 'PF', 'PFx', 'PFy', 'Id', 'Mb', 'Lz', 'Lzx', 'Lzy',
   'I0', 'I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7', 'I8', 'I9', 'I10', 'I11', 'I12', 'I13', 'I14', 'I15', 'T1', 'T2', 'T3',
   '←', '→', '↑', '↓', 'Rep', 'Fag', 'EG', 'E1', 'E2', 'E3', 'Doar', 'Qm'];
@@ -112,9 +112,9 @@ const PRESET_SECTIONS = {
   fito: k => ['emission', 'lifetime'].includes(k) || k.startsWith('phyto_') || k.startsWith('membrane_') || k.startsWith('red_'),
   biomassa: k => k.startsWith('biomass_'),
   corrente: k => k.startsWith('flow_'),
-  sol: k => k.startsWith('sun_'),
+  sol: k => k.startsWith('sun_') || k.startsWith('pressure_wave'),
   interacoes: k => k.startsWith('ac_'),
-  pressao: k => k.startsWith('pressure_') || k.startsWith('stab_'),
+  pressao: k => (k.startsWith('pressure_') && !k.startsWith('pressure_wave')) || k.startsWith('stab_'),
 };
 function presetBar(sec) {
   const list = STORE.data?.presets?.[sec] || [];
@@ -467,10 +467,12 @@ function tabAmbiente() {
     `)}
     ${section('a-sol', 'Sol', `
       ${libBar('sol')}
+      <div class="grp">Luz</div>
       ${slider('env.sun_intensity', 'Intensidade do sol', 0, 100, 1, '%', '<span>escala toda a luz pintada</span>', 100, 0)}
       ${slider('env.sun_basal', 'Luz basal', 0, 10, 0.1, '%', '<span>luz no mapa inteiro, até na sombra</span>', 100, 1)}
       ${slider('env.sun_threshold', 'Luz mínima para reproduzir', 0, 100, 1, '%', '<span>abaixo disso o fitoplâncton não se multiplica</span>', 100, 0)}
       ${S.mode === 'petri' ? petriSunExtra() : `
+      <div class="grp">Desenho da luz</div>
       <div class="readouts">${ro('Luz média do mapa', fmt(meanLight() * 100, 1) + '%')}${ro('Mais escuro', fmt(lightOf(0) * 100, 1) + '%')}</div>
       <div class="field-top" style="margin-top:8px"><label>Pincel de luz</label></div>
       <div class="seg">${[['sun', 'Pintar luz', 'sun'], ['shade', 'Sombra', 'eraser']].map(([id, l, i]) => `<button class="${S.mapTool === id ? 'on' : ''}" data-act="tool" data-v="${S.mapTool === id ? 'none' : id}" style="display:flex;align-items:center;justify-content:center;gap:5px">${ic(i)}${l}</button>`).join('')}</div>
@@ -481,6 +483,8 @@ function tabAmbiente() {
       <div class="row"><button class="btn sm" data-act="mapUndo">${ic('undo')}Desfazer</button><button class="btn sm" data-act="mapClearSun">Limpar sol</button><div class="grow"></div>${toggle('sun', 'Ver intensidade', '', true)}</div>
       <div class="row"><button class="btn ${dirty ? 'warn' : ''}" style="flex:1" data-act="mapApply" ${dirty ? '' : 'disabled'}>Aplicar mapa${dirty ? ' *' : ''}</button><button class="btn ghost" data-act="mapRevert" ${dirty ? '' : 'disabled'}>Descartar</button></div>
       `}
+      ${sunModeBlock()}
+      ${sunModifiersBlock()}
     `)}
     ${section('p-sun-presets', 'Presets de sol', presetList('sun'))}
     ${section('a-dens', 'Interações', `
@@ -1240,10 +1244,10 @@ function pressRows(cortes) {
 function waveSvg() {
   const e = S.env || {}, W = 320, H = 90, P = Math.max(1, e.pressure_wave_period || 40000);
   const val = t => Math.min(1, Math.max(0, (e.pressure_wave_mean ?? .6) + (e.pressure_wave_amp ?? .4) * Math.sin(2 * Math.PI * (t % P) / P)));
-  const tick = F?.tick ?? 0, t0 = tick - (tick % P), pts = [];
+  const petri = S.mode === 'petri', tick = (petri ? PETRI?.Q?.tick : F?.tick) ?? 0, t0 = tick - (tick % P), pts = [];
   for (let i = 0; i <= 120; i++) { const t = t0 + i / 120 * 2 * P; pts.push(`${(i / 120 * W).toFixed(1)},${(H - 6 - val(t) * (H - 12)).toFixed(1)}`); }
   const nx = ((tick - t0) / (2 * P)) * W, ny = H - 6 - val(tick) * (H - 12);
-  const on = !!(S.envApplied || {}).pressure_wave_on;
+  const on = !!(petri ? e : (S.envApplied || {})).pressure_wave_on;
   const lbl = (x, t) => `<text x="${x}" y="11" font-size="9" fill="var(--mu)" text-anchor="middle">${t}</text>`;
   return `<svg viewBox="0 0 ${W} ${H}" style="height:${H}px;width:100%">
     <line x1="0" x2="${W}" y1="${H - 6 - (e.pressure_wave_mean ?? .6) * (H - 12)}" y2="${H - 6 - (e.pressure_wave_mean ?? .6) * (H - 12)}" stroke="var(--bd2)" stroke-dasharray="3 3"/>
@@ -1254,21 +1258,34 @@ function waveSvg() {
 }
 /* ------------------------------ V13.6.0 · Ciclos do mundo ------------------------------ */
 // Estações (sol em onda) e sol que anda, como relógio do próprio mundo.
-function ciclosBlock() {
-  return `
-    <div class="grp">Estações</div>
-    ${toggle('env.pressure_wave_on', 'Estações', 'O sol sobe e desce em onda: verão, inverno, verão. Pode ficar ligado junto com os Cortes brutos da aba Pressão.')}
+// V13.6.2: o sol tem um modo (estático ou dinâmico) e modificadores por
+// cima (Estações). Os dois blocos valem no Sandbox e na Placa de Petri.
+function sunModeBlock() {
+  const petri = S.mode === 'petri', dyn = !!S.env?.sun_dynamic;
+  const seg = petri && typeof petriLocked === 'function' && petriLocked('env.sun_dynamic') ? petriLockedRow('env.sun_dynamic', 'Modo do sol', '')
+    : `<div class="seg ${isDirty('env.sun_dynamic') ? 'dirty' : ''}" data-row="env.sun_dynamic">${[[0, 'Estático'], [1, 'Dinâmico']].map(([v, l]) => `<button class="${(v === 1) === dyn ? 'on' : ''}" data-act="sunMode" data-v="${v}">${l}</button>`).join('')}</div>`;
+  return `<div class="grp">Modo do sol</div>
+    ${seg}
+    <div class="hint">${dyn ? (petri ? 'Dinâmico: a mancha de sol anda pela placa e dá a volta pelas bordas. Sem mancha (raio 0) a luz é igual em todo lugar, então andar não muda nada.' : 'Dinâmico: a luz pintada desliza pelo mapa e dá a volta pelas bordas. O fito que ficou para trás vive até a idade acabar, e a comida vira um rastro atrás da luz.') : (petri ? 'Estático: a luz fica parada onde está (na placa toda, ou na mancha do centro).' : 'Estático: a luz fica onde foi pintada.')}</div>
+    ${dyn ? `${slider('env.sun_drift_speed', 'Velocidade', 0, 50, 0.1, 'casas/1k ticks', '<span>uma casa = 40 unidades, um pouco mais que uma célula</span>')}
+      ${slider('env.sun_drift_angle', 'Direção', 0, 359, 1, 'graus', '<span>0 = leste · 90 = sul · 180 = oeste · 270 = norte</span>')}` : ''}`;
+}
+function sunModifiersBlock() {
+  return `<div class="grp">Modificadores</div>
+    ${toggle('env.pressure_wave_on', 'Estações', 'Por cima do modo do sol: a intensidade sobe e desce em onda (verão, inverno, verão). Funciona com o sol estático ou dinâmico.')}
     ${slider('env.pressure_wave_mean', 'Intensidade média', 0, 100, 1, '%', '', 100, 0)}
     ${slider('env.pressure_wave_amp', 'Amplitude (quanto sobe e desce)', 0, 100, 1, '%', '', 100, 0)}
     ${slider('env.pressure_wave_period', 'Período (um ano = verão + inverno)', 1000, 1000000, 100, 'ticks')}
     <div id="waveBox">${waveSvg()}</div>
-    <div class="hint">Intensidade = média + amplitude × seno(2π × tick ÷ período), entre 0% e 100%.</div>
-    <div class="grp">Sol que anda</div>
-    ${slider('env.sun_drift_speed', 'Velocidade', 0, 50, 0.1, 'casas/1k ticks', '<span>0 = sol parado · uma casa = 40 unidades, um pouco mais que uma célula</span>')}
-    ${slider('env.sun_drift_angle', 'Direção', 0, 359, 1, 'graus', '<span>0 = leste · 90 = sul · 180 = oeste · 270 = norte</span>')}
-    <div class="hint">A luz pintada desliza pelo mapa e dá a volta pelas bordas. O fito que ficou para trás continua vivo até a idade acabar, então a comida vira um rastro atrás da luz. Quem lê Lz, Lzx e Lzy consegue seguir a mancha.${F?.sun_offset && (F.sun_offset[0] || F.sun_offset[1]) ? ` Deslocamento agora: <span class="mono">${fmt(F.sun_offset[0])}, ${fmt(F.sun_offset[1])}</span>.` : ''}</div>
-    ${section('s-ciclos-est', 'Estatística: estações × vida das células', `<div id="cicloStats">${cicloStatsHtml()}</div>`, '', false)}
-    <div class="hint">Valem ao aplicar.</div>`;
+    <div class="hint">Intensidade = média + amplitude × seno(2π × tick ÷ período), entre 0% e 100%. Com as Estações ligadas, ela toma o lugar da "Intensidade do sol" acima.</div>`;
+}
+// Execução › Ciclos do mundo: o gráfico e a estatística (os controles
+// ficam em Mundo › Sol).
+function ciclosBlock() {
+  const e = S.envApplied || {};
+  return `<div id="waveBox">${waveSvg()}</div>
+    <div class="hint">Sol ${e.sun_dynamic ? `dinâmico (${fmt(e.sun_drift_speed, 1)} casas/1k ticks, ${fmt(e.sun_drift_angle)}°)` : 'estático'} · Estações ${e.pressure_wave_on ? 'ligadas' : 'desligadas'}. Para mudar, vá em <a href="#" data-act="goSol" style="color:var(--ac)">Mundo › Sol</a>.${F?.sun_offset && (F.sun_offset[0] || F.sun_offset[1]) ? ` Deslocamento da luz agora: <span class="mono">${fmt(F.sun_offset[0])}, ${fmt(F.sun_offset[1])}</span>.` : ''}</div>
+    ${section('s-ciclos-est', 'Estatística: estações × vida das células', `<div id="cicloStats">${cicloStatsHtml()}</div>`, '', false)}`;
 }
 // Médias de idade na janela: das amostras que cobrem os dois últimos anos
 // (ou as 40 últimas, sem Estações), pela diferença das somas.
@@ -1328,7 +1345,7 @@ function tabPressao() {
   const cortes = F?.pressure?.cortes || [];
   const body = `<div class="sec-b" style="padding-top:12px">
       ${toggle('env.pressure_on', 'Cortes brutos de Sol', 'Desliga o sol quando a simulação estabiliza e religa quando sobra o % escolhido de fitos')}
-      <div class="hint">As Estações agora ficam em <a href="#" data-act="goCiclos" style="color:var(--ac)">Execução › Ciclos do mundo</a>. As duas coisas podem ficar ligadas juntas: durante um corte o sol fica desligado, e quando ele religa a onda continua de onde estava.</div>
+      <div class="hint">As Estações agora são um modificador do sol, em <a href="#" data-act="goSol" style="color:var(--ac)">Mundo › Sol</a> (o gráfico e a estatística ficam em Execução › Ciclos do mundo). As duas coisas podem ficar ligadas juntas: durante um corte o sol fica desligado, e quando ele religa a onda continua de onde estava.</div>
       <div class="field"><div class="field-top"><label>Status da simulação</label></div><div id="pressLive">${pressLiveHtml()}</div></div>
       <div class="field"><div class="field-top"><label>Modelo</label></div><select class="txt psel"><option>Cortes brutos de Sol</option></select></div>
       ${slider('env.pressure_survive', 'Fitos que sobrevivem para religar o sol', 0, 95, 1, '%', '<span>em relação aos fitos no momento do desligamento</span>', 100, 0)}
@@ -1775,6 +1792,8 @@ const ACT = {
   insertKind(v) { S.insertKind = v; renderPanel(); renderStage(); },
   insert() { S.insert = !S.insert; if (S.insert) { S.mapTool = 'none'; S.insertCount = 0; } renderPanel(); renderStage(); renderStatus(); },
   setf(v, t) { setF(t.dataset.f, v); renderPanel(); renderTop(); renderRail(); renderStatus(); },
+  sunMode(v) { S.env.sun_dynamic = v === '1' || v === 1; renderPanel(); },
+  goSol() { S.tab = 'mundo'; S.sub = S.sub || {}; S.sub.mundo = 'a-sol'; S.collapsed = false; renderRail(); renderPanel(); },
   goCiclos() { S.sections['s-ciclos'] = true; S.tab = 'sessao'; S.collapsed = false; renderRail(); renderPanel(); },
   cicloAlvo(v) { S.env.pressure_wave_period = Math.max(1000, Math.min(1000000, +v)); renderPanel(); },
   sec(v) { const el = document.querySelector(`[data-act="sec"][data-v="${v}"]`)?.parentElement; const cur = el ? !el.classList.contains('closed') : (S.sections[v] ?? true); S.sections[v] = !cur; if (el) el.classList.toggle('closed', cur); },
@@ -2340,8 +2359,8 @@ function updateLive() {
   if (F.rec_mode) set('rec', mmss(F.rec_seconds));
   set('run', '#' + String(F.run_id).slice(-7)); set('conflicts', `${fmt(F.crowding_pairs)} pares em conflito`);
   if (F.chem) set('peak', 'pico ' + fmt(F.chem.max, 2) + ' ppm');
+  { const wv = document.getElementById('waveBox'); if (wv && (F.tick >> 7) !== updateLive.wk) { updateLive.wk = F.tick >> 7; wv.innerHTML = waveSvg(); } }
   if (S.tab === 'sessao') {
-    const wv = document.getElementById('waveBox'); if (wv && (F.tick >> 7) !== updateLive.wk) { updateLive.wk = F.tick >> 7; wv.innerHTML = waveSvg(); }
     const cs = document.getElementById('cicloStats'), n = (TEL.samples || []).length; if (cs && n !== updateLive.cn) { updateLive.cn = n; cs.innerHTML = cicloStatsHtml(); }
   }
   if (S.tab === 'pressao' && F.pressure) {

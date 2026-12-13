@@ -63,6 +63,10 @@ pub struct EnvSettings {
     pub sun_threshold: f32,
     /// V13.6.0: sol que anda. Velocidade em casas da malha (40 unidades) por
     /// 1.000 ticks (0 = parado) e direção em graus (0 = leste, 90 = sul).
+    /// V13.6.2: modo do sol. Falso = estático (a deriva não vale); verdadeiro
+    /// = dinâmico (o sol anda com a velocidade e a direção abaixo).
+    #[serde(default)]
+    pub sun_dynamic: bool,
     #[serde(default)]
     pub sun_drift_speed: f32,
     #[serde(default)]
@@ -399,6 +403,7 @@ impl Default for EnvSettings {
             sun_intensity: default_sun_intensity(),
             sun_basal: default_sun_basal(),
             sun_threshold: 0.0,
+            sun_dynamic: false,
             sun_drift_speed: 0.0,
             sun_drift_angle: 0.0,
             sun_spot_radius: 0.0,
@@ -605,7 +610,7 @@ impl EnvSettings {
     /// V13.6.0: deriva do sol que anda.
     pub fn sun_drift(&self) -> SunDrift {
         SunDrift {
-            speed: self.sun_drift_speed,
+            speed: if self.sun_dynamic { self.sun_drift_speed } else { 0.0 },
             angle_degrees: self.sun_drift_angle,
         }
     }

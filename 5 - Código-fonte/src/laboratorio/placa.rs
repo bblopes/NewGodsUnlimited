@@ -412,6 +412,7 @@ mod tests {
         let flow = corrente_da_placa();
         let mut env = EnvSettings::default();
         env.sun_spot_radius = 100.0;
+        env.sun_dynamic = true;
         env.sun_drift_speed = 5.0;
         let mut placa = Placa::nova(PlacaSpec { env: env.clone(), seed: "3".into(), rotulo: String::new() }, &genoma, 3);
         let sol = placa.world.sun;
@@ -426,6 +427,11 @@ mod tests {
         assert!(sol.light(&placa.world.map, vec2(50.0, 150.0)) > sol.light(&placa.world.map, centro));
         let ultima = placa.amostras.last().unwrap();
         assert!(ultima.luz_da_placa > 0.0);
+        // V13.6.2: no modo estático a velocidade não vale.
+        env.sun_dynamic = false;
+        placa.aplicar_regras(env.clone());
+        placa.passo(&flow);
+        assert_eq!(placa.world.map.sun_offset, macroquad::prelude::Vec2::ZERO);
         env.sun_spot_radius = 0.0;
         placa.aplicar_regras(env);
         assert!(placa.world.map.sunlight_values().iter().all(|v| *v == 255));
