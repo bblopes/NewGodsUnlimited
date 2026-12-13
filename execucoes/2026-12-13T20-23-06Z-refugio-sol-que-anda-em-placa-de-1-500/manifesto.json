@@ -1,0 +1,93 @@
+{
+  "bateria": "Refúgio: sol que anda em placa de 1.500",
+  "bateria_id": "BAT-0023",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-13T20:28:46Z",
+  "formato": 1,
+  "inicio": "2026-12-13T20:23:06Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "Rodada 4 · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/49159161261",
+  "origem": "claude",
+  "placas": [
+    {
+      "amostras": 101,
+      "hash": "c387c72ce370b6a0",
+      "indice": 1,
+      "rotulo": "sol parado · seed 231",
+      "seed": "231",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "421c56f4890012d4",
+      "indice": 2,
+      "rotulo": "sol parado · seed 232",
+      "seed": "232",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "ac9406d1ab02e782",
+      "indice": 3,
+      "rotulo": "sol parado · seed 233",
+      "seed": "233",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "0afe3d18b955c3f8",
+      "indice": 4,
+      "rotulo": "sol parado · seed 234",
+      "seed": "234",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "7ffa0a7b3c0cafa6",
+      "indice": 5,
+      "rotulo": "sol anda 0.1 · seed 231",
+      "seed": "231",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "6a315bf8cd725490",
+      "indice": 6,
+      "rotulo": "sol anda 0.1 · seed 232",
+      "seed": "232",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "61a86a577300e354",
+      "indice": 7,
+      "rotulo": "sol anda 0.1 · seed 233",
+      "seed": "233",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "14ae6eba0bc02512",
+      "indice": 8,
+      "rotulo": "sol anda 0.1 · seed 234",
+      "seed": "234",
+      "tick": 100000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 339.591,
+  "tese": "ambiente",
+  "ticks": 100000,
+  "versao": "1.1.0"
+}
