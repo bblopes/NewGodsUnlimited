@@ -1,0 +1,61 @@
+{
+  "bateria": "Refúgio longo: sol a 0,1 em 1.500 por 300 mil ticks",
+  "bateria_id": "BAT-0031",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-13T22:39:20Z",
+  "formato": 1,
+  "inicio": "2026-12-13T22:20:44Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "Rodada 7 · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/49171734019",
+  "origem": "claude",
+  "placas": [
+    {
+      "amostras": 301,
+      "hash": "a518bb044ae8ced7",
+      "indice": 1,
+      "rotulo": "sol anda 0.1 · seed 235",
+      "seed": "235",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "ed87e05bc739e571",
+      "indice": 2,
+      "rotulo": "sol anda 0.1 · seed 236",
+      "seed": "236",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "2d1a9985981d33e2",
+      "indice": 3,
+      "rotulo": "sol anda 0.1 · seed 237",
+      "seed": "237",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "fa40d2c06708db10",
+      "indice": 4,
+      "rotulo": "sol anda 0.1 · seed 238",
+      "seed": "238",
+      "tick": 300000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 1116.099,
+  "tese": "escala",
+  "ticks": 300000,
+  "versao": "1.1.0"
+}
