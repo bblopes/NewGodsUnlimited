@@ -31,11 +31,6 @@ on:
         required: false
         default: ''
 
-  # TESTE-TEMPORARIO: tirar antes do merge.
-  push:
-    branches: [v13-5-1]
-    paths: ['.github/workflows/rodar-bateria.yml']
-
 permissions:
   contents: write
 
@@ -50,7 +45,7 @@ jobs:
     steps:
       - id: lista
         env:
-          BATERIAS: ${{ inputs.baterias || 'BAT-0001 EXEMPLO' }}
+          BATERIAS: ${{ inputs.baterias }}
         run: |
           lista=$(echo "$BATERIAS" | tr ',;' '  ' | xargs -n1 | grep -E '^[A-Za-z0-9._-]+$' | sed 's/\.json$//' | sort -u | jq -R . | jq -sc .)
           if [ "$lista" = "[]" ]; then echo "Nenhum ID de bateria válido em: $BATERIAS"; exit 1; fi
@@ -92,7 +87,7 @@ jobs:
       - name: Rodar ${{ matrix.bateria }}
         env:
           BAT: ${{ matrix.bateria }}
-          ATE: ${{ github.event_name == 'push' && '40000' || inputs.ate }}
+          ATE: ${{ inputs.ate }}
           LIMITE: ${{ inputs.limite_min || '330' }}
           NOTA: ${{ inputs.nota }}
           EXECUCAO: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
