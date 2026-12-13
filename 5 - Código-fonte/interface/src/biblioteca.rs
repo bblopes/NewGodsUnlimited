@@ -52,7 +52,8 @@ pub const GERAIS: [(&str, &[&str]); 3] = [
 pub const PARTES_DO_GLOBAL: [&str; 3] = ["celulas", "fito_biomassa", "mundo"];
 
 /// A que tipo local pertence cada chave do motor. Pressão (`pressure_*`,
-/// `stab_*`) fica fora da biblioteca.
+/// `stab_*`) fica fora da biblioteca, menos as Estações (`pressure_wave_*`),
+/// que vão com o sol (V13.6.2).
 pub fn tipo_da_chave(chave: &str) -> Option<&'static str> {
     Some(match chave {
         "min_repro" | "limit" | "dc_division" | "food_energy" => "reproducao",
@@ -66,6 +67,8 @@ pub fn tipo_da_chave(chave: &str) -> Option<&'static str> {
         _ if chave.starts_with("biomass_") => "biomassa",
         _ if chave.starts_with("flow_") => "corrente",
         _ if chave.starts_with("sun_") => SOL,
+        // V13.6.2: as Estações são um modificador do sol e moram no preset dele.
+        _ if chave.starts_with("pressure_wave") => SOL,
         _ if chave.starts_with("ac_") => "interacoes",
         _ => return None,
     })
@@ -505,7 +508,7 @@ mod tests {
     #[test]
     fn toda_chave_do_motor_tem_tipo_menos_pressao() {
         for chave in fabrica_env().keys() {
-            let pressao = chave.starts_with("pressure_") || chave.starts_with("stab_");
+            let pressao = (chave.starts_with("pressure_") && !chave.starts_with("pressure_wave")) || chave.starts_with("stab_");
             assert_eq!(tipo_da_chave(chave).is_none(), pressao, "{chave}");
         }
     }

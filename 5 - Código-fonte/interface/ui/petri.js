@@ -42,12 +42,13 @@ function petriMundoGroups() {
       ['env.sun_intensity', 'Intensidade do sol', 0, 100, 1, '%', '', 100, 0],
       ['env.sun_basal', 'Luz basal', 0, 10, 0.1, '%', '', 100, 1],
       ['env.sun_threshold', 'Luz mínima para reproduzir', 0, 100, 1, '%', '', 100, 0]]],
-    ['Estações', [
+    ['Modificador: Estações', [
       ['toggle', 'env.pressure_wave_on', 'Estações ligadas'],
       ['env.pressure_wave_mean', 'Intensidade média', 0, 100, 1, '%', '', 100, 0],
       ['env.pressure_wave_amp', 'Amplitude', 0, 100, 1, '%', '', 100, 0],
       ['env.pressure_wave_period', 'Período (um ano)', 1000, 1000000, 1000, 'ticks', '', 1, 0]]],
     ['Sol que anda', [
+      ['toggle', 'env.sun_dynamic', 'Sol dinâmico'],
       ['env.sun_spot_radius', 'Raio da mancha de sol (0 = placa toda)', 0, 1000, 10, 'unid.', '', 1, 0],
       ['env.sun_drift_speed', 'Velocidade da deriva', 0, 50, 0.1, 'casas/1k ticks', '', 1, 1],
       ['env.sun_drift_angle', 'Direção da deriva', 0, 359, 1, 'graus', '', 1, 0]]]],
@@ -86,14 +87,7 @@ function petriLockedRow(path, label, unit) {
 
 /* Sol na placa: sem pincel nem mapa; as Estações ficam aqui. */
 function petriSunExtra() {
-  return `<div class="hint">Sem mancha, a luz é igual na placa toda e quem manda é a intensidade. Com mancha, só um círculo no centro recebe sol, e a deriva leva esse círculo pela placa (ele sai por um lado e entra pelo outro). As Estações fazem o sol subir e descer em onda.</div>
-      ${slider('env.sun_spot_radius', 'Raio da mancha de sol (0 = placa toda)', 0, 1000, 10, 'unid.')}
-      ${slider('env.sun_drift_speed', 'Sol que anda: velocidade', 0, 50, 0.1, 'casas/1k ticks', '<span>uma casa = 40 unidades, um pouco mais que uma célula</span>')}
-      ${slider('env.sun_drift_angle', 'Sol que anda: direção', 0, 359, 1, 'graus', '<span>0 = leste · 90 = sul · 180 = oeste · 270 = norte</span>')}
-      ${toggle('env.pressure_wave_on', 'Estações', 'O sol sobe e desce em onda: verão, inverno, verão.')}
-      ${slider('env.pressure_wave_mean', 'Intensidade média', 0, 100, 1, '%', '', 100, 0)}
-      ${slider('env.pressure_wave_amp', 'Amplitude (quanto sobe e desce)', 0, 100, 1, '%', '', 100, 0)}
-      ${slider('env.pressure_wave_period', 'Período (um ano)', 1000, 1000000, 1000, 'ticks')}`;
+  return `${slider('env.sun_spot_radius', 'Mancha de sol: raio (0 = placa toda)', 0, 1000, 10, 'unid.', '<span>com raio, só um círculo no centro da placa recebe sol, com borda suave</span>')}`;
 }
 
 /* ---------------- Montagem das placas ---------------- */
@@ -852,6 +846,8 @@ async function petriPoll() {
   if (S.mode !== 'petri' || petriBusy || !TAURI) return; petriBusy = true;
   try {
     const q = await invoke('petri_quadro'); const prev = PETRI.Q; PETRI.Q = q;
+    // V13.6.2: o gráfico das Estações acompanha o tick das placas.
+    { const wv = document.getElementById('waveBox'); if (wv && (q.tick >> 7) !== PETRI.waveK) { PETRI.waveK = q.tick >> 7; wv.innerHTML = waveSvg(); } }
     const key = `${q.montado}|${q.rodando}|${q.velocidade}|${q.placas.length}|${q.versao}|${q.bateria_id}|${q.travada}|${q.concluido}|${q.encerrado}`;
     if (key !== petriLastKey) {
       petriLastKey = key; renderTop(); renderStage();
