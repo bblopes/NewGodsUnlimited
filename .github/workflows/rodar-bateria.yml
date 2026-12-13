@@ -1,0 +1,131 @@
+# V13.5.1: roda baterias da Placa de Petri sem tela, numa máquina Linux do GitHub.
+#
+# Como acionar (dá para fazer pelo celular):
+#   - no app do GitHub: Actions › "Rodar bateria no Linux" › Run workflow,
+#     e escreva os IDs (por exemplo "BAT-0001 BAT-0003");
+#   - pedindo ao Claude ("roda a BAT-0003 no Linux"): ele grava a bateria na
+#     branch `laboratorio` e chama este workflow pela API.
+#
+# As baterias moram na branch `laboratorio`, em `baterias/<ID>.json`. Cada
+# bateria roda numa máquina própria, em paralelo. O log sai no mesmo formato
+# do .exe e volta para a mesma branch, em `execucoes/`; o RESUMO.md aparece
+# na página da execução (Summary), que abre no celular.
+name: Rodar bateria no Linux
+
+on:
+  workflow_dispatch:
+    inputs:
+      baterias:
+        description: 'IDs das baterias, separados por espaço ou vírgula (ex.: BAT-0001 BAT-0003)'
+        required: true
+      ate:
+        description: 'Rodar até o tick (vazio = ponto de conclusão da bateria)'
+        required: false
+        default: ''
+      limite_min:
+        description: 'Limite de tempo por bateria, em minutos (a máquina para em 360)'
+        required: false
+        default: '330'
+      nota:
+        description: 'Nota que vai para o log (opcional)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rodar-bateria-${{ github.run_id }}
+
+jobs:
+  preparar:
+    runs-on: ubuntu-latest
+    outputs:
+      lista: ${{ steps.lista.outputs.lista }}
+    steps:
+      - id: lista
+        env:
+          BATERIAS: ${{ inputs.baterias }}
+        run: |
+          lista=$(echo "$BATERIAS" | tr ',;' '  ' | xargs -n1 | grep -E '^[A-Za-z0-9._-]+$' | sed 's/\.json$//' | sort -u | jq -R . | jq -sc .)
+          if [ "$lista" = "[]" ]; then echo "Nenhum ID de bateria válido em: $BATERIAS"; exit 1; fi
+          echo "lista=$lista" >> "$GITHUB_OUTPUT"
+          echo "Baterias: $lista"
+
+  rodar:
+    needs: preparar
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        bateria: ${{ fromJson(needs.preparar.outputs.lista) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: codigo
+
+      - uses: actions/checkout@v4
+        with:
+          ref: laboratorio
+          path: lab
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            codigo/5 - Código-fonte/target
+          key: lab-${{ runner.os }}-${{ hashFiles('codigo/5 - Código-fonte/Cargo.lock') }}
+
+      - name: Compilar ngu-placa
+        working-directory: 'codigo/5 - Código-fonte'
+        run: cargo build --release --bin ngu-placa
+
+      - name: Rodar ${{ matrix.bateria }}
+        env:
+          BAT: ${{ matrix.bateria }}
+          ATE: ${{ inputs.ate }}
+          LIMITE: ${{ inputs.limite_min || '330' }}
+          NOTA: ${{ inputs.nota }}
+          EXECUCAO: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          arquivo="lab/baterias/$BAT.json"
+          if [ ! -f "$arquivo" ]; then
+            echo "Não achei $arquivo na branch laboratorio."
+            echo "### ❌ $BAT: não achei baterias/$BAT.json na branch laboratorio" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          args=(rodar "$arquivo" --saida saida --limite-min "${LIMITE:-330}")
+          [ -n "$ATE" ] && args+=(--ate "$ATE")
+          nota="Linux (GitHub Actions, $(nproc) núcleos): $EXECUCAO"
+          [ -n "$NOTA" ] && nota="$NOTA · $nota"
+          "codigo/5 - Código-fonte/target/release/ngu-placa" "${args[@]}" --nota "$nota" | tee saida.txt
+          pasta=$(ls -d saida/*/ | head -1)
+          cat "$pasta/RESUMO.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "PASTA=$(basename "$pasta")" >> "$GITHUB_ENV"
+
+      - name: Guardar o log na branch laboratorio
+        run: |
+          mkdir -p lab/execucoes
+          cp -r "saida/$PASTA" lab/execucoes/
+          cd lab
+          git config user.name "ngu-laboratorio"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add execucoes
+          git commit -q -m "Execução: ${{ matrix.bateria }} ($PASTA)"
+          # Várias baterias terminam juntas: tenta de novo se outra gravou antes.
+          for i in 1 2 3 4 5; do
+            git pull -q --rebase origin laboratorio && git push -q origin HEAD:laboratorio && exit 0
+            sleep $((i * 5))
+          done
+          exit 1
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: execucao-${{ matrix.bateria }}
+          path: saida/
+          if-no-files-found: ignore
