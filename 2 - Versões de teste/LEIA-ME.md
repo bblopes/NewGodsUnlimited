@@ -88,6 +88,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 | `V13 - Placa de Petri/V13.4.0/` | ✨ Baterias da Placa de Petri: preset de execução com id BAT-0001, etiquetas do Claude e minha, variação, apagar, carrega pausada, trava ao rodar, ponto de conclusão e Encerrar experimento com log | 12/12/2026 |
 | `V13 - Placa de Petri/V13.4.1/` | ✨ Zoom e arrastar na Placa de Petri: roda do mouse, arrastar, duplo clique enquadra a placa, Encaixar | 12/12/2026 |
 | `V13 - Placa de Petri/V13.4.2/` | ✨ Placa de tamanho ajustável: lado por bateria, pré-aquecimento, fito espalhado; BAT-0001 do Claude para calibrar a placa grande | 12/12/2026 |
+| `V13 - Placa de Petri/V13.5.1/` | 🧰 Laboratório sem tela no Linux: workflow "Rodar bateria no Linux" acionável pelo celular, branch `laboratorio` com baterias e logs, `ngu-placa --limite-min/--nota` (sem .exe novo) | 13/12/2026 |
 | `V13 - Placa de Petri/V13.6.0/` | ✨ Sol que anda (deriva da luz e mancha de sol na placa) e Estações em Execução › Ciclos do mundo, com estatística de estações × vida das células; Pressão só com os Cortes brutos | 12/12/2026 |
 | `V13 - Placa de Petri/V13.6.2/` | 🖥️ Sol em modos (estático ou dinâmico) e modificadores (Estações por cima), com o gráfico da onda sempre visível no Sandbox e na Placa; Estações no preset do sol | 13/12/2026 |
 | `V13 - Placa de Petri/V13.6.3/` | 🧫 Placa por dentro (membranas, fitos e células com cor), threads da Placa, Demografia completa, execuções na lista de baterias e 6 baterias novas do Claude | 13/12/2026 |
