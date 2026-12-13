@@ -1,0 +1,93 @@
+{
+  "bateria": "Sol que anda (v5, com réplicas)",
+  "bateria_id": "BAT-0019",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-13T17:51:37Z",
+  "formato": 1,
+  "inicio": "2026-12-13T17:44:53Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "Rodada 3 do loop (Claude) · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/49142311796",
+  "origem": "claude",
+  "placas": [
+    {
+      "amostras": 101,
+      "hash": "441e9109c0d99342",
+      "indice": 1,
+      "rotulo": "sol parado · seed 191",
+      "seed": "191",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "f5a6d1061d0d3ba1",
+      "indice": 2,
+      "rotulo": "sol parado · seed 192",
+      "seed": "192",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "319349d46cde4724",
+      "indice": 3,
+      "rotulo": "sol parado · seed 193",
+      "seed": "193",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "6d113af2c07b400c",
+      "indice": 4,
+      "rotulo": "sol parado · seed 194",
+      "seed": "194",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "94f6b02c7236bf13",
+      "indice": 5,
+      "rotulo": "sol anda 0.1 · seed 191",
+      "seed": "191",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "a5cb6414fa43713d",
+      "indice": 6,
+      "rotulo": "sol anda 0.1 · seed 192",
+      "seed": "192",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "61088be78cdc97d3",
+      "indice": 7,
+      "rotulo": "sol anda 0.1 · seed 193",
+      "seed": "193",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "28f7cff34940f37b",
+      "indice": 8,
+      "rotulo": "sol anda 0.1 · seed 194",
+      "seed": "194",
+      "tick": 100000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 403.902,
+  "tese": "informação",
+  "ticks": 100000,
+  "versao": "1.1.0"
+}
