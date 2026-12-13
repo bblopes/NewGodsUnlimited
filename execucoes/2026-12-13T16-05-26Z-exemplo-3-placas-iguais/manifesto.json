@@ -1,0 +1,53 @@
+{
+  "bateria": "Exemplo · 3 placas iguais",
+  "bateria_id": "",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-13T16:05:29Z",
+  "formato": 1,
+  "inicio": "2026-12-13T16:05:26Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "V13.5.1: primeira BAT-0001 completa pelo gatilho · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/49131717813",
+  "origem": "usuario",
+  "placas": [
+    {
+      "amostras": 21,
+      "hash": "350016385a963ed4",
+      "indice": 1,
+      "rotulo": "Placa 1",
+      "seed": "1",
+      "tick": 20000
+    },
+    {
+      "amostras": 21,
+      "hash": "0faafffe39e200ca",
+      "indice": 2,
+      "rotulo": "Placa 2",
+      "seed": "2",
+      "tick": 20000
+    },
+    {
+      "amostras": 21,
+      "hash": "ebf83b0b368be93b",
+      "indice": 3,
+      "rotulo": "Placa 3",
+      "seed": "3",
+      "tick": 20000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 2.466,
+  "tese": null,
+  "ticks": 20000,
+  "versao": "1.1.0"
+}
