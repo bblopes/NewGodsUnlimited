@@ -1,0 +1,93 @@
+{
+  "bateria": "Pensar de graça: custo mental zero com 8 seeds",
+  "bateria_id": "BAT-0036",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-14T00:53:11Z",
+  "formato": 1,
+  "inicio": "2026-12-14T00:09:41Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "Rodada 9 · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/49183064424",
+  "origem": "claude",
+  "placas": [
+    {
+      "amostras": 301,
+      "hash": "b0c0a4be46d65d8c",
+      "indice": 1,
+      "rotulo": "mente de graça · seed 171",
+      "seed": "171",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "8fcb8ba243d63047",
+      "indice": 2,
+      "rotulo": "mente de graça · seed 172",
+      "seed": "172",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "901bc1f7750bbddc",
+      "indice": 3,
+      "rotulo": "mente de graça · seed 173",
+      "seed": "173",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "d255ad6f360bb627",
+      "indice": 4,
+      "rotulo": "mente de graça · seed 174",
+      "seed": "174",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "85f886c319f25e0d",
+      "indice": 5,
+      "rotulo": "mente de graça · seed 175",
+      "seed": "175",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "6e9d49e69250f222",
+      "indice": 6,
+      "rotulo": "mente de graça · seed 176",
+      "seed": "176",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "04839f30a6790bf9",
+      "indice": 7,
+      "rotulo": "mente de graça · seed 177",
+      "seed": "177",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "0a5a000399f6cbfd",
+      "indice": 8,
+      "rotulo": "mente de graça · seed 178",
+      "seed": "178",
+      "tick": 300000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 2610.302,
+  "tese": "mente",
+  "ticks": 300000,
+  "versao": "1.1.0"
+}
