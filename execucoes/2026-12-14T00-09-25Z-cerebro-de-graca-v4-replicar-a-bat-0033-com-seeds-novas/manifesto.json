@@ -1,0 +1,61 @@
+{
+  "bateria": "Cérebro de graça v4: replicar a BAT-0033 com seeds novas",
+  "bateria_id": "BAT-0037",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-14T00:28:03Z",
+  "formato": 1,
+  "inicio": "2026-12-14T00:09:25Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "Rodada 9 · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/49183064424",
+  "origem": "claude",
+  "placas": [
+    {
+      "amostras": 301,
+      "hash": "487f03808332b37c",
+      "indice": 1,
+      "rotulo": "sensor e mente de graça · seed 175",
+      "seed": "175",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "4fd1822a548d9d0c",
+      "indice": 2,
+      "rotulo": "sensor e mente de graça · seed 176",
+      "seed": "176",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "aa7015069f358d5a",
+      "indice": 3,
+      "rotulo": "sensor e mente de graça · seed 177",
+      "seed": "177",
+      "tick": 300000
+    },
+    {
+      "amostras": 301,
+      "hash": "5adbc42393cd0a48",
+      "indice": 4,
+      "rotulo": "sensor e mente de graça · seed 178",
+      "seed": "178",
+      "tick": 300000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 1118.786,
+  "tese": "mente",
+  "ticks": 300000,
+  "versao": "1.1.0"
+}
