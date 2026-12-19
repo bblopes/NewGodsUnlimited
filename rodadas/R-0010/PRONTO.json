@@ -1,0 +1,23 @@
+{
+  "formato": 1,
+  "rodada": "R-0010",
+  "run_id": "50513344030",
+  "execucao": "https://github.com/bblopes/NewGodsUnlimited/actions/runs/50513344030",
+  "resultado": "success",
+  "fim": "2026-12-19T18:08:59Z",
+  "baterias": [
+    "BAT-0038",
+    "BAT-0039"
+  ],
+  "logs": [
+    {
+      "bateria": "BAT-0038",
+      "pasta": "execucoes/2026-12-19T16-50-18Z-fp-1a-custo-da-briga-0-4-2-5-e-3-5"
+    },
+    {
+      "bateria": "BAT-0039",
+      "pasta": "execucoes/2026-12-19T16-50-27Z-fp-1b-custo-da-briga-1-5-3-e-5"
+    }
+  ],
+  "faltando": []
+}
