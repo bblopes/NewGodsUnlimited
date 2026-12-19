@@ -98,6 +98,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 | `V13 - Placa de Petri/V13.6.7/` | 🧰 `ngu-placa.exe` e `ngu-placa` (Linux) na Release, para `4 - Dados\Laboratorio\bin\`; secretário com 1 bateria por vez em máquina pequena | 19/12/2026 |
 | `V13 - Placa de Petri/V13.6.8/` | 🧰 Baterias do expediente no `ngu-placa.exe` do Windows, disparadas pelo secretário no WSL; `ngu-placa` Linux sem `powershell.exe` | 19/12/2026 |
 | `V13 - Placa de Petri/V13.6.9/` | ⚡ Baterias usando o PC inteiro: placas sem disputar o grupo de threads e sem barreira a cada 1.000 ticks (2,95× em 4 núcleos, hash igual) | 19/12/2026 |
+| `V13 - Placa de Petri/V13.6.10/` | 🧰 Jornada contínua no secretário (madrugada inteira, relatório da manhã, teto de tokens da noite) e push travado na branch `laboratorio` | 19/12/2026 |
 | `V13 - Placa de Petri/V13.5.0/` | ✨ Claude no controle: roteiros do Claude numa fila em arquivos, pedido de permissão, faixa e narração, campos travados e Assumir (Esc) | 13/12/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.4/` | Sensor de contato com membrana (Mb) e motor Queimar (Qm); Baseline já perfura; membrana segura a comida; empuxo × coesão, adesão e fagocitose pela colônia | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.7/` | Pré-aquecimento: a run abre só com fito e as células entram com 3000 fitos; abre e já roda | 29/11/2026 |

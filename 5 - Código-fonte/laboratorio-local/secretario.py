@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Secretário do laboratório do NGU (V13.6.6). Roda no Linux do PC (WSL).
+"""Secretário do laboratório do NGU (V13.6.6; modo contínuo na V13.6.10). Roda no WSL do PC.
 
 Executa o Manual do Hermes: abre o dia, roda as filas de baterias, para de
 começar coisa nova às 18h30, chama o Claude quando uma fila termina e fecha o
 dia às 19h. Guarda tudo em arquivo para o Lopes auditar. Só biblioteca padrão.
 
     secretario.py abrir        07h30 (timer)
+    secretario.py abrir --continuo [--parar-em HH:MM]
+                               V13.6.10: jornada sem horário de expediente, que atravessa a
+                               meia-noite e fecha sozinha em parar_em (padrão 06:30) com o
+                               relatório da manhã. O fechar das 19h não a encerra.
     secretario.py ciclo        a cada 5 min (timer): confere, fecha filas, começa as próximas
     secretario.py fechar       19h00 (timer)
     secretario.py estado       mostra o dia
@@ -38,11 +42,17 @@ CONFIG_PADRAO = {
     "reservar_nucleos": 2,         # núcleos deixados para o Windows e o resto
     "claude": "claude",
     "claude_max_turns": 40,
-    "claude_ferramentas": "Read,Write,Edit,Glob,Grep,Bash(python3:*),Bash(git:*),Bash(ls:*),Bash(cat:*)",
+    # V13.6.10: o Claude não usa git; quem faz commit e push (só na branch laboratorio) é o secretário.
+    "claude_ferramentas": "Read,Write,Edit,Glob,Grep,Bash(python3:*),Bash(ls:*),Bash(cat:*),Bash(git status:*),Bash(git log:*),Bash(git diff:*)",
     "teto_tokens_dia": 2_000_000,  # entrada + saída (sem cache)
     "espelho": "/mnt/c/Jarvis/laboratorio/relatorios",
     "git": True,                   # commit e push na branch laboratorio, se a pasta for um clone
     "margem_estimativa": 1.3,
+    # V13.6.10: modo contínuo (abrir --continuo)
+    "parar_em": "06:30",           # encerramento da jornada contínua (próxima vez que o relógio passar)
+    "continuo_ultimo_inicio_min": 30,  # nada começa nos últimos N min antes de parar_em
+    "teto_tokens_continuo": 800_000,   # teto da jornada contínua (entrada + saída, sem cache)
+    "max_chamadas_claude": 12,     # por jornada contínua (0 = sem limite)
     "us_por_placa_tick_padrao": {"1000": 1500, "1500": 2000, "2000": 3000},
 }
 
@@ -54,8 +64,21 @@ def agora():
     return dt.datetime.now().astimezone()
 
 
-def hoje():
+def data_de_hoje():
     return agora().strftime("%Y-%m-%d")
+
+
+def hoje():
+    """A jornada em curso: a data em que ela abriu (V13.6.10). Uma jornada contínua
+    aberta às 21h do dia 19 continua sendo "2026-12-19" depois da meia-noite."""
+    try:
+        with open(p("dias", "ATUAL"), encoding="utf-8") as f:
+            d = f.read().strip()
+        if d:
+            return d
+    except FileNotFoundError:
+        pass
+    return data_de_hoje()
 
 
 def p(*partes):
@@ -76,6 +99,12 @@ def gravar_json(caminho, dados):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(dados, f, ensure_ascii=False, indent=2)
     os.replace(tmp, caminho)
+
+
+def gravar_texto(caminho, texto):
+    os.makedirs(os.path.dirname(caminho), exist_ok=True)
+    with open(caminho, "w", encoding="utf-8") as f:
+        f.write(texto)
 
 
 def acrescentar(caminho, linha):
@@ -125,6 +154,25 @@ def vivo(pid):
 
 def estado_do_dia():
     return ler_json(p("dias", hoje(), "estado.json"), None)
+
+
+def continuo(est):
+    return bool(est) and est.get("modo") == "continuo"
+
+
+def proxima(hhmm, depois_de):
+    """Próxima vez que o relógio marca hhmm depois de `depois_de` (atravessa a meia-noite)."""
+    h, m = (int(x) for x in hhmm.split(":"))
+    t = depois_de.replace(hour=h, minute=m, second=0, microsecond=0)
+    return t if t > depois_de else t + dt.timedelta(days=1)
+
+
+def limites(cfg, est):
+    """(último início, encerramento) da jornada em curso."""
+    if continuo(est):
+        fim = dt.datetime.fromisoformat(est["parar_em"])
+        return fim - dt.timedelta(minutes=cfg["continuo_ultimo_inicio_min"]), fim
+    return hora_hoje(cfg["ultimo_inicio"]), hora_hoje(cfg["encerramento"])
 
 
 def gravar_estado(e):
@@ -293,25 +341,36 @@ def fechar_fila(fila, est_fila, cfg):
 # Claude
 
 
-def tokens_do_dia():
-    total = 0
+def tokens_do_dia(com_chamadas=False):
+    """Tokens da jornada em curso (desde a abertura); sem jornada, os do dia."""
+    est = estado_do_dia() or {}
+    desde = est.get("aberto")
+    total, chamadas = 0, 0
     for l in open(p("hermes", "tokens.jsonl"), encoding="utf-8") if os.path.exists(p("hermes", "tokens.jsonl")) else []:
         try:
             d = json.loads(l)
         except json.JSONDecodeError:
             continue
-        if d.get("hora", "").startswith(hoje()):
+        if desde and d.get("hora", "") >= desde or not desde and d.get("hora", "").startswith(hoje()):
             total += (d.get("tokens_entrada") or 0) + (d.get("tokens_saida") or 0)
-    return total
+            chamadas += 1
+    return (total, chamadas) if com_chamadas else total
 
 
 def chamar_claude(motivo, pauta, prompt, cfg, fila=None):
-    if os.path.exists(p("dias", hoje(), "COTA_ESGOTADA")):
+    if motivo != "fechamento" and os.path.exists(p("dias", hoje(), "COTA_ESGOTADA")):
         diario("claude_pulado", motivo=motivo, por="cota_esgotada")
         return None
-    if tokens_do_dia() >= cfg["teto_tokens_dia"]:
+    est = estado_do_dia()
+    teto = cfg["teto_tokens_continuo"] if continuo(est) else cfg["teto_tokens_dia"]
+    gasto, chamadas = tokens_do_dia(com_chamadas=True)
+    # o fechamento sempre tem direito à sua chamada
+    if motivo != "fechamento" and gasto >= teto:
         open(p("dias", hoje(), "COTA_ESGOTADA"), "w").close()
-        diario("cota_esgotada", por="teto_tokens_dia", teto=cfg["teto_tokens_dia"])
+        diario("cota_esgotada", por="teto_tokens", teto=teto, gasto=gasto)
+        return None
+    if motivo != "fechamento" and continuo(est) and cfg["max_chamadas_claude"] and chamadas >= cfg["max_chamadas_claude"]:
+        diario("claude_pulado", motivo=motivo, por="max_chamadas_claude", chamadas=chamadas)
         return None
     acrescentar(p("hermes", "conversa.jsonl"), {"hora": agora().isoformat(timespec="seconds"), "sentido": "secretario->claude",
                                                 "motivo": motivo, "pauta": pauta, "texto": prompt})
@@ -357,11 +416,12 @@ Faça, nesta ordem:
 Não mexa no motor, no app nem em baterias já rodadas. Responda em até 5 linhas: o que viu e o que vem agora."""
 
 PROMPT_FECHAMENTO = """Você é o Claude do laboratório do NGU, chamado pelo secretário no PC do Lopes.
-Fechamento do dia {dia}. Filas rodadas: {filas}. Tokens do dia: {tokens}.
-Leia hermes/diario.jsonl e hermes/tokens.jsonl (só as linhas de hoje), relatorios/ e registro/.
-Escreva relatorios/DIA-{dia}.md em capítulos, um por pauta: milestone, o que rodou, o que vi, o que mudo e por quê,
+Fechamento da jornada {dia} ({janela}). Filas rodadas: {filas}. Tokens da jornada: {tokens}.
+Leia hermes/diario.jsonl e hermes/tokens.jsonl (só as linhas desta jornada), relatorios/ e registro/.
+Escreva {arquivo} em capítulos, um por pauta: milestone, o que rodou, o que vi, o que mudo e por quê,
 fronteira do equilíbrio (mudança × controle, mundos que sobreviveram), quanto a pauta gastou de token.
-Feche com "Amanhã": as filas que você deixou prontas em filas/ e o plano-do-dia.json de amanhã.
+Feche com "Próxima jornada": as filas que você deixou prontas em filas/ e o plano-do-dia.json.
+Comece o relatório com um parágrafo para o Lopes ler ao acordar: o que a jornada respondeu, em 3 frases.
 Responda com a primeira frase do relatório."""
 
 
@@ -369,32 +429,50 @@ Responda com a primeira frase do relatório."""
 # comandos
 
 
-def cmd_abrir(cfg):
-    if estado_do_dia() and estado_do_dia().get("aberto"):
-        print("dia já aberto"); return
+def cmd_abrir(cfg, modo_continuo=False, parar_em=None):
+    est = estado_do_dia()
+    if est and est.get("aberto") and not est.get("fechado"):
+        _, fim = limites(cfg, est)
+        if agora() < fim:
+            print(f"jornada {hoje()} já aberta (fecha em {fim.isoformat(timespec='minutes')})"); return
+        cmd_fechar(cfg)  # jornada que passou da hora e ficou aberta
+    if not modo_continuo and est and est.get("fechado") and hoje() == data_de_hoje() and not continuo(est):
+        print("dia já aberto e fechado"); return
+    # a jornada contínua tem pasta própria (AAAA-MM-DD-noite): não pisa no expediente do mesmo dia
+    gravar_texto(p("dias", "ATUAL"), data_de_hoje() + ("-noite" if modo_continuo else ""))
     with open(p("EXPEDIENTE.lock"), "w") as f:
         f.write(agora().isoformat(timespec="seconds"))
     # relatório de um dia anterior que não saiu no fechamento
     for marca in glob.glob(p("dias", "*", "RELATORIO_PENDENTE")):
         dia = os.path.basename(os.path.dirname(marca))
-        if dia == hoje():
+        if dia == data_de_hoje() or dia == hoje():
             continue
+        arq = f"relatorios/{'NOITE' if dia.endswith('-noite') else 'DIA'}-{dia[:10]}.md"
         chamar_claude("relatorio_atrasado", "dia", PROMPT_FECHAMENTO.format(
-            dia=dia, filas="ver hermes/diario.jsonl", tokens="ver hermes/tokens.jsonl"), cfg)
-        if os.path.exists(p("relatorios", f"DIA-{dia}.md")):
+            dia=dia, filas="ver hermes/diario.jsonl", tokens="ver hermes/tokens.jsonl", arquivo=arq,
+            janela="ver hermes/diario.jsonl"), cfg)
+        if os.path.exists(p(arq)):
             os.remove(marca)
             diario("relatorio_atrasado_feito", dia=dia)
     plano = ler_json(p("plano-do-dia.json"), {}) or {}
     pend = filas_pendentes()
-    gravar_estado({"dia": hoje(), "aberto": agora().isoformat(timespec="seconds"), "filas": {}, "fechado": None})
-    diario("abertura", filas=pend, nucleos=os.cpu_count(), paralelo=cfg["paralelo"])
-    linhas = [f"# Iniciamos o dia · {hoje()}", "", plano.get("resumo", "")]
+    novo = {"dia": hoje(), "aberto": agora().isoformat(timespec="seconds"), "filas": {}, "fechado": None,
+            "modo": "continuo" if modo_continuo else "expediente"}
+    if modo_continuo:
+        novo["parar_em"] = proxima(parar_em or cfg["parar_em"], agora()).isoformat(timespec="seconds")
+    gravar_estado(novo)
+    diario("abertura", filas=pend, nucleos=os.cpu_count(), paralelo=cfg["paralelo"], modo=novo["modo"],
+           parar_em=novo.get("parar_em"))
+    titulo = "Iniciamos a jornada contínua" if modo_continuo else "Iniciamos o dia"
+    linhas = [f"# {titulo} · {hoje()}", "", plano.get("resumo", "")]
     for f in pend:
         fila = ler_json(p("filas", f + ".json"), {}) or {}
         linhas.append(f"- {f} · {fila.get('pauta', '')} · {', '.join(fila.get('baterias', []))}")
     if not pend:
         linhas.append("Nenhuma fila pronta. O Claude monta a primeira quando for chamado.")
-    linhas.append(f"\nÚltimo início às {cfg['ultimo_inicio']}, encerramento às {cfg['encerramento']}.")
+    ult, fim = limites(cfg, novo)
+    linhas.append(f"\nÚltimo início às {ult.strftime('%H:%M')}, encerramento às {fim.strftime('%H:%M')}"
+                  + (" (relatório da manhã logo depois)." if modo_continuo else "."))
     aviso("abertura", "\n".join(linhas) + "\n")
     cmd_ciclo(cfg)
 
@@ -423,25 +501,29 @@ def cmd_ciclo(cfg):
             gravar_estado(est)
             sincronizar(cfg)
             pr = ler_json(p("rodadas", rodada, "PRONTO.json"), {})
-            sobra = max(0, int((hora_hoje(cfg["ultimo_inicio"]) - agora()).total_seconds() // 60))
+            ult, _ = limites(cfg, est)
+            sobra = max(0, int((ult - agora()).total_seconds() // 60))
             chamar_claude("fila_fechou", fila.get("pauta", "?"), PROMPT_FILA.format(
                 fila=fid, rodada=rodada, hora=agora().strftime("%H:%M"), resultado=pr.get("resultado"),
-                prev=pr.get("previsto_min"), real=pr.get("real_min"), sobra=sobra, ultimo=cfg["ultimo_inicio"]), cfg, fid)
+                prev=pr.get("previsto_min"), real=pr.get("real_min"), sobra=sobra, ultimo=ult.strftime("%H:%M")), cfg, fid)
             sincronizar(cfg)
     gravar_estado(est)
-    # 2. encerramento forçado
-    if n >= hora_hoje(cfg["encerramento"]):
+    # 2. encerramento forçado (a jornada contínua fecha sozinha; o expediente, pelo timer das 19h)
+    ult, fim = limites(cfg, est)
+    if n >= fim:
+        if continuo(est):
+            cmd_fechar(cfg, forcar=True)
         return
     # 3. vagas: continuar filas abertas, depois abrir a próxima que caiba
     nuc = nucleos_por_bateria(cfg)
     rodando_total = sum(1 for ef in est["filas"].values() for i in ef["baterias"] if i["status"] == "rodando")
     vagas = cfg["paralelo"] - rodando_total
-    limite_fim = hora_hoje(cfg["encerramento"]) - dt.timedelta(minutes=5)
+    limite_fim = fim - dt.timedelta(minutes=5)
     for fid, ef in est["filas"].items():
         if ef["status"] != "rodando":
             continue
         for bat in ef["fila_baterias"]:
-            if vagas <= 0 or n >= hora_hoje(cfg["ultimo_inicio"]):
+            if vagas <= 0 or n >= ult:
                 break
             if bat in [i["bateria"] for i in ef["baterias"]]:
                 continue
@@ -451,7 +533,7 @@ def cmd_ciclo(cfg):
             ef["baterias"].append(iniciar_bateria(fila, bat, cfg, nuc, lim))
             vagas -= 1
     for fid in filas_pendentes():
-        if vagas <= 0 or n >= hora_hoje(cfg["ultimo_inicio"]):
+        if vagas <= 0 or n >= ult:
             break
         fila = ler_json(p("filas", fid + ".json"), {}) or {}
         fila["id"] = fid
@@ -465,7 +547,7 @@ def cmd_ciclo(cfg):
         est_min = [estimar_min(b, cfg, nuc) for b in bats]
         ondas = [est_min[i:i + cfg["paralelo"]] for i in range(0, len(est_min), cfg["paralelo"])]
         previsto = round(sum(max(o) for o in ondas), 1) if ondas else 0
-        if agora() + dt.timedelta(minutes=previsto) > hora_hoje(cfg["ultimo_inicio"]):
+        if agora() + dt.timedelta(minutes=previsto) > ult:
             diario("fila_nao_cabe", fila=fid, previsto_min=previsto)
             gravar_json(p("filas", "estado", fid + ".json"), {"status": "pulada_hoje", "dia": hoje(), "previsto_min": previsto})
             continue
@@ -483,9 +565,12 @@ def cmd_ciclo(cfg):
     gravar_estado(est)
 
 
-def cmd_fechar(cfg):
+def cmd_fechar(cfg, forcar=False):
     est = estado_do_dia()
     if not est or est.get("fechado"):
+        return
+    if continuo(est) and not forcar and agora() < limites(cfg, est)[1]:
+        diario("fechar_ignorado", por="jornada_continua", parar_em=est.get("parar_em"))
         return
     # o que ainda roda: SIGINT para o ngu-placa gravar o log parcial; depois fecha as filas
     for ef in est["filas"].values():
@@ -499,23 +584,31 @@ def cmd_fechar(cfg):
     time.sleep(20)
     cmd_ciclo_fechamento(est, cfg)
     filas = list(est["filas"].keys())
-    texto = chamar_claude("fechamento", "dia", PROMPT_FECHAMENTO.format(dia=hoje(), filas=", ".join(filas) or "nenhuma",
-                                                                      tokens=tokens_do_dia()), cfg)
+    noite = continuo(est)
+    rel = f"relatorios/{'NOITE' if noite else 'DIA'}-{hoje()[:10]}.md"
+    janela = f"{est['aberto'][:16]} até {agora().isoformat(timespec='minutes')}"
+    texto = chamar_claude("fechamento", "dia", PROMPT_FECHAMENTO.format(
+        dia=hoje(), filas=", ".join(filas) or "nenhuma", tokens=tokens_do_dia(), arquivo=rel, janela=janela), cfg)
     est["fechado"] = agora().isoformat(timespec="seconds")
     gravar_estado(est)
     try:
         os.remove(p("EXPEDIENTE.lock"))
     except FileNotFoundError:
         pass
-    rel = f"relatorios/DIA-{hoje()}.md"
+    nome = "relatorio-da-manha" if noite else "fechamento"
+    titulo = "Relatório da manhã" if noite else "Fechamos o dia"
     if texto is None or not os.path.exists(p(rel)):
-        aviso("fechamento", f"# Fechamos o dia · {hoje()}\n\nO relatório do dia sai amanhã antes da abertura "
-                            f"(o Claude não respondeu a tempo ou a cota acabou). Filas: {', '.join(filas) or 'nenhuma'}.\n")
+        aviso(nome, f"# {titulo} · {hoje()}\n\nO relatório sai na próxima abertura "
+                    f"(o Claude não respondeu a tempo ou a cota acabou). Filas: {', '.join(filas) or 'nenhuma'}.\n")
         open(p("dias", hoje(), "RELATORIO_PENDENTE"), "w").close()
     else:
-        aviso("fechamento", f"# Fechamos o dia · {hoje()}\n\n{texto.strip()}\n\nRelatório: {rel}\n")
-    diario("fechamento", filas=filas, tokens=tokens_do_dia())
+        aviso(nome, f"# {titulo} · {hoje()}\n\n{texto.strip()}\n\nRelatório: {rel}\n")
+    diario("fechamento", filas=filas, tokens=tokens_do_dia(), modo=est.get("modo"))
     sincronizar(cfg)
+    try:
+        os.remove(p("dias", "ATUAL"))
+    except FileNotFoundError:
+        pass
 
 
 def cmd_ciclo_fechamento(est, cfg):
@@ -572,7 +665,12 @@ def main():
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return 0  # outro ciclo ainda está rodando
-        {"abrir": cmd_abrir, "ciclo": cmd_ciclo, "fechar": cmd_fechar, "estado": cmd_estado}[sys.argv[1]](cfg)
+        if sys.argv[1] == "abrir":
+            a = sys.argv[2:]
+            parar = a[a.index("--parar-em") + 1] if "--parar-em" in a else None
+            cmd_abrir(cfg, modo_continuo="--continuo" in a, parar_em=parar)
+        else:
+            {"ciclo": cmd_ciclo, "fechar": cmd_fechar, "estado": cmd_estado}[sys.argv[1]](cfg)
     return 0
 
 
