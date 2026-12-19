@@ -1,0 +1,53 @@
+{
+  "bateria": "Exemplo · 3 placas iguais",
+  "bateria_id": "",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-19T16:41:14Z",
+  "formato": 1,
+  "inicio": "2026-12-19T16:41:14Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "teste da V13.6.4 · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/50512343114",
+  "origem": "usuario",
+  "placas": [
+    {
+      "amostras": 6,
+      "hash": "bd488446aae2f51e",
+      "indice": 1,
+      "rotulo": "Placa 1",
+      "seed": "1",
+      "tick": 5000
+    },
+    {
+      "amostras": 6,
+      "hash": "55ed328429b6d2fc",
+      "indice": 2,
+      "rotulo": "Placa 2",
+      "seed": "2",
+      "tick": 5000
+    },
+    {
+      "amostras": 6,
+      "hash": "19babcda9ecda33e",
+      "indice": 3,
+      "rotulo": "Placa 3",
+      "seed": "3",
+      "tick": 5000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 0.623,
+  "tese": null,
+  "ticks": 5000,
+  "versao": "1.1.0"
+}
