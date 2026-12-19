@@ -7,7 +7,7 @@
 
 ## Entregue
 - A Release de cada versão passa a trazer, além do .exe do app, o **`ngu-placa.exe`** (Windows: `acordado` e baterias sem tela) e o **`ngu-placa`** (Linux, para o WSL).
-- Os dois ficam no PC em `4 - Dados\Laboratorio\bin\`. No WSL: `bash instalar.sh "/mnt/d/Bruno/Times New Ramming/ECOSSYSTEM/4 - Dados/Laboratorio/bin/ngu-placa"`.
+- Os dois ficam no PC em `4 - Dados\Laboratorio\bin\`. No WSL, `bash instalar.sh` sem argumento baixa o `ngu-placa` Linux da Release mais nova (o WSL não precisa enxergar o D:). Com um caminho, usa aquele binário.
 - Secretário: com menos de 4 núcleos, roda 1 bateria por vez.
 - **O que muda para você:** o app é o mesmo da V13.6.5 (só muda o número).
 
