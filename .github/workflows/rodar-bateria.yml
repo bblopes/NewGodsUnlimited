@@ -135,13 +135,14 @@ jobs:
           path: saida/
           if-no-files-found: ignore
 
-  # V13.6.4: quando TODAS as baterias da execução terminam (bem ou mal), fecha a
+  # V13.6.4: quando TODAS as baterias da execução terminam (bem ou mal, mas não
+  # cancelada), fecha a
   # rodada. Junta os RESUMO.md num RODADA.md e grava rodadas/<rodada>/PRONTO.json
   # na branch laboratorio. É esse arquivo que o Claude confere para saber que
   # pode interpretar a rodada e disparar a próxima.
   fechar:
     needs: [preparar, rodar]
-    if: always() && needs.preparar.result == 'success'
+    if: ${{ !cancelled() && needs.preparar.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
