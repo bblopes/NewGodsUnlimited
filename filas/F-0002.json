@@ -1,0 +1,3 @@
+{ "id": "F-0002", "rodada": "R-0012", "pauta": "falcao-pombo",
+  "descricao": "FP-4 · esticada: cérebro e falcões a 300 mil ticks, 32 placas",
+  "baterias": ["BAT-0042"], "estimativa_min": 120, "ao_terminar": "chamar_claude" }

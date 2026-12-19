@@ -1,2 +1,7 @@
-{ "resumo": "Pauta: Falcão-Pombo. Milestone: saber se a fração de falcões acompanha V/C (FP-3) e começar a esticada (FP-4).",
-  "filas": ["F-0001"], "teto_tokens": 2000000 }
+{ "resumo": "Primeira madrugada contínua (19→20/12). Pautas: régua do PC (F-0000) e Falcão-Pombo (FP-3 em F-0001, FP-4 em F-0002). Depois, o Claude encadeia pela regra do §5 do PROGRAMA. Teto conservador: 800 mil tokens e 12 chamadas do Claude na noite.",
+  "filas": ["F-0000", "F-0001", "F-0002"],
+  "teto_tokens": 800000,
+  "pautas": {
+    "regua-do-pc": "Medir o PC e conferir que o resultado é idêntico ao do GitHub (determinismo).",
+    "falcao-pombo": "FP-3: a fração de falcões acompanha V/C? FP-4: o efeito se mantém a 300 mil ticks?"
+  } }

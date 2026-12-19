@@ -1,0 +1,3 @@
+{ "id": "F-0000", "rodada": "R-0010-PC", "pauta": "regua-do-pc",
+  "descricao": "Réplica da BAT-0038 no PC (V13.6.9): hashes iguais aos do GitHub? Quanto o PC rende?",
+  "baterias": ["BAT-0038"], "estimativa_min": 25, "ao_terminar": "chamar_claude" }
