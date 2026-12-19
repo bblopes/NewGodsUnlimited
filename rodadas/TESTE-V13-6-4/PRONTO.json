@@ -1,0 +1,21 @@
+{
+  "formato": 1,
+  "rodada": "TESTE-V13-6-4",
+  "run_id": "50512343114",
+  "execucao": "https://github.com/bblopes/NewGodsUnlimited/actions/runs/50512343114",
+  "resultado": "success",
+  "fim": "2026-12-19T16:41:33Z",
+  "baterias": [
+    "BAT-0008",
+    "EXEMPLO"
+  ],
+  "logs": [
+    {
+      "bateria": "BAT-0008",
+      "pasta": "execucoes/2026-12-19T16-40-56Z-ancora-placa-viva-de-1-000-replicas"
+    }
+  ],
+  "faltando": [
+    "EXEMPLO"
+  ]
+}
