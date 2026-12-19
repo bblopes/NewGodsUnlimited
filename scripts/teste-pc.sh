@@ -28,7 +28,7 @@ iguais=sum(1 for x in m["placas"] if h.get(x["indice"])==x["hash"])
 print(f"PC: {m['segundos']/60:.1f} min · GitHub: 68.5 min · hashes iguais ao GitHub: {iguais} de {len(m['placas'])}")
 open("registro/tempos.jsonl","a").write(json.dumps({"bateria":"BAT-0038","maquina":"pc-local","nucleos":$N,"placas":len(m["placas"]),"lado":1000,"ticks":m["ticks"],"segundos":round(m["segundos"]),"encerrado_por":m["encerrado_por"],"hashes_iguais_github":iguais})+"\n")
 PY
-git add execucoes registro dias && git commit -qm "Teste do PC: BAT-0038 no WSL" && git push -q origin HEAD:laboratorio && echo "Resultado enviado para o GitHub." || echo "Não consegui enviar; o resultado está em $LAB."
+git add execucoes registro dias && git -c user.name=ngu-laboratorio -c user.email=ngu-laboratorio@users.noreply.github.com commit -qm "Teste do PC: BAT-0038 no WSL" && git push -q origin HEAD:laboratorio && echo "Resultado enviado para o GitHub." || echo "Não consegui enviar; o resultado está em $LAB."
 EOS
 nohup bash /tmp/ngu-teste-pc.sh > "$LOG" 2>&1 &
 echo "Rodando em segundo plano com $N threads (a R-0010 no GitHub levou 68,5 min com 4)."
