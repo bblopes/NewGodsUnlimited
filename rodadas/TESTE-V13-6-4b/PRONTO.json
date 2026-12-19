@@ -1,0 +1,18 @@
+{
+  "formato": 1,
+  "rodada": "TESTE-V13-6-4b",
+  "run_id": "50512606594",
+  "execucao": "https://github.com/bblopes/NewGodsUnlimited/actions/runs/50512606594",
+  "resultado": "success",
+  "fim": "2026-12-19T16:43:29Z",
+  "baterias": [
+    "EXEMPLO"
+  ],
+  "logs": [
+    {
+      "bateria": "EXEMPLO",
+      "pasta": "execucoes/2026-12-19T16-43-10Z-exemplo-3-placas-iguais"
+    }
+  ],
+  "faltando": []
+}
