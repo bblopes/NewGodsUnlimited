@@ -92,6 +92,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 | `V13 - Placa de Petri/V13.6.0/` | ✨ Sol que anda (deriva da luz e mancha de sol na placa) e Estações em Execução › Ciclos do mundo, com estatística de estações × vida das células; Pressão só com os Cortes brutos | 12/12/2026 |
 | `V13 - Placa de Petri/V13.6.2/` | 🖥️ Sol em modos (estático ou dinâmico) e modificadores (Estações por cima), com o gráfico da onda sempre visível no Sandbox e na Placa; Estações no preset do sol | 13/12/2026 |
 | `V13 - Placa de Petri/V13.6.3/` | 🧫 Placa por dentro (membranas, fitos e células com cor), threads da Placa, Demografia completa, execuções na lista de baterias e 6 baterias novas do Claude | 13/12/2026 |
+| `V13 - Placa de Petri/V13.6.4/` | 🧰 Rodada assíncrona: o workflow fecha a rodada quando todas as baterias terminam (`rodadas/<rodada>/PRONTO.json` e `RODADA.md`) e o Claude interpreta e dispara a próxima (sem .exe novo) | 19/12/2026 |
 | `V13 - Placa de Petri/V13.5.0/` | ✨ Claude no controle: roteiros do Claude numa fila em arquivos, pedido de permissão, faixa e narração, campos travados e Assumir (Esc) | 13/12/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.4/` | Sensor de contato com membrana (Mb) e motor Queimar (Qm); Baseline já perfura; membrana segura a comida; empuxo × coesão, adesão e fagocitose pela colônia | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.7/` | Pré-aquecimento: a run abre só com fito e as células entram com 3000 fitos; abre e já roda | 29/11/2026 |
