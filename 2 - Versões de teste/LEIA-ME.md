@@ -94,6 +94,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 | `V13 - Placa de Petri/V13.6.3/` | 🧫 Placa por dentro (membranas, fitos e células com cor), threads da Placa, Demografia completa, execuções na lista de baterias e 6 baterias novas do Claude | 13/12/2026 |
 | `V13 - Placa de Petri/V13.6.4/` | 🧰 Rodada assíncrona: o workflow fecha a rodada quando todas as baterias terminam (`rodadas/<rodada>/PRONTO.json` e `RODADA.md`) e o Claude interpreta e dispara a próxima (sem .exe novo) | 19/12/2026 |
 | `V13 - Placa de Petri/V13.6.5/` | 🧰 Windows acordado: a Placa e o `ngu-placa` (também no WSL) seguram o PC enquanto rodam; `ngu-placa acordado` para dias de baterias na VM; guia `PC_ACORDADO.md` | 19/12/2026 |
+| `V13 - Placa de Petri/V13.6.6/` | 🧰 Secretário do laboratório local: expediente 7h30–19h no WSL, filas com até 2 baterias, chamada ao Claude ao fim de cada rodada, tokens e diário auditáveis (sem .exe novo) | 19/12/2026 |
 | `V13 - Placa de Petri/V13.5.0/` | ✨ Claude no controle: roteiros do Claude numa fila em arquivos, pedido de permissão, faixa e narração, campos travados e Assumir (Esc) | 13/12/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.4/` | Sensor de contato com membrana (Mb) e motor Queimar (Qm); Baseline já perfura; membrana segura a comida; empuxo × coesão, adesão e fagocitose pela colônia | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.7/` | Pré-aquecimento: a run abre só com fito e as células entram com 3000 fitos; abre e já roda | 29/11/2026 |
