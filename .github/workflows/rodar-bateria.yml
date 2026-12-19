@@ -192,10 +192,10 @@ jobs:
               { echo "## ❌ $bat"; echo; echo "Sem log nesta execução (a máquina falhou antes de gravar)."; echo; } >> "$destino/RODADA.md"
             fi
           done
-          jq -n --arg rodada "$nome" --arg run_id "$RUN_ID" --arg execucao "$EXECUCAO" \
+          jq -n --arg rodada "$nome" --arg run_id "$RUN_ID" --arg execucao "$EXECUCAO" --arg commit "$GITHUB_SHA" --arg ref "$GITHUB_REF_NAME" \
             --arg resultado "$RESULTADO" --arg fim "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --argjson baterias "$LISTA" --argjson logs "$pastas" --argjson faltando "$faltando" \
-            '{formato: 1, rodada: $rodada, run_id: $run_id, execucao: $execucao, resultado: $resultado,
+            '{formato: 1, rodada: $rodada, run_id: $run_id, execucao: $execucao, commit: $commit, ref: $ref, resultado: $resultado,
               fim: $fim, baterias: $baterias, logs: $logs, faltando: $faltando}' > "$destino/PRONTO.json"
           cat "$destino/RODADA.md" >> "$GITHUB_STEP_SUMMARY"
           git config user.name "ngu-laboratorio"
