@@ -35,13 +35,17 @@ def main():
         for l in open(saida, encoding="utf-8"):
             if l.strip():
                 d = json.loads(l); ja.add((d["rodada"], d["bateria"], d["placa"]))
+    fabrica = None
+    if os.path.exists(os.path.join(lab, "registro", "fabrica.json")):
+        fabrica = json.load(open(os.path.join(lab, "registro", "fabrica.json"), encoding="utf-8"))
     novas = []
     for item in pronto.get("logs", []):
         bat_id, pasta = item["bateria"], os.path.join(lab, item["pasta"])
         man = json.load(open(os.path.join(pasta, "manifesto.json"), encoding="utf-8"))
         bat = json.load(open(os.path.join(lab, "baterias", bat_id + ".json"), encoding="utf-8"))
         placas_cfg = bat.get("experimento", {}).get("placas", [])
-        ref = placas_cfg[0].get("env", {}) if placas_cfg else {}
+        # Referência: as regras de fábrica (registro/fabrica.json); sem ela, a 1ª placa.
+        ref = fabrica or (placas_cfg[0].get("env", {}) if placas_cfg else {})
         tax = bat.get("taxonomia") or {}
         motores = man.get("motores", [])
         for p in man.get("placas", []):
@@ -53,6 +57,7 @@ def main():
             mudancas = {k: v for k, v in env.items() if ref.get(k) != v}
             rotulo = (p.get("rotulo") or cfg.get("rotulo") or "")
             papel = "controle" if ("controle" in rotulo.lower() or not mudancas) else "mudanca"
+            mudancas = {k: {"de": ref.get(k), "para": v} for k, v in mudancas.items()}
             arq = os.path.join(pasta, "placas", "%02d" % i, "indicadores.jsonl")
             ult, ext = ultima_e_extincao(arq) if os.path.exists(arq) else (None, None)
             ult = ult or {}

@@ -31,7 +31,11 @@ CONFIG_PADRAO = {
     "encerramento": "19:00",       # o que ainda roda é encerrado com log parcial
     "paralelo": 2,                 # baterias ao mesmo tempo
     "threads_por_bateria": 0,      # 0 = núcleos ÷ paralelo
-    "ngu_placa": "ngu-placa",      # caminho do binário Linux
+    # V13.6.8: as baterias rodam no ngu-placa.exe do Windows (sem o teto de RAM do WSL),
+    # disparado daqui pela interoperabilidade do WSL. Com um binário Linux, roda no WSL.
+    "ngu_placa": "/mnt/jarvis/laboratorio/bin/ngu-placa.exe",
+    "execucoes": "/mnt/jarvis/laboratorio/execucoes",
+    "reservar_nucleos": 2,         # núcleos deixados para o Windows e o resto
     "claude": "claude",
     "claude_max_turns": 40,
     "claude_ferramentas": "Read,Write,Edit,Glob,Grep,Bash(python3:*),Bash(git:*),Bash(ls:*),Bash(cat:*)",
@@ -144,7 +148,7 @@ def estimar_min(bateria_id, cfg, nucleos_bateria):
             d = json.loads(l)
         except json.JSONDecodeError:
             continue
-        if str(d.get("lado")) == lado and d.get("maquina") == "pc-local" and d.get("us_por_placa_tick"):
+        if str(d.get("lado")) == lado and d.get("maquina") == maquina(cfg) and d.get("us_por_placa_tick"):
             # normaliza para 1 núcleo
             hist.append(d["us_por_placa_tick"] * (d.get("nucleos") or 1))
     if hist:
@@ -158,8 +162,30 @@ def estimar_min(bateria_id, cfg, nucleos_bateria):
 
 
 def nucleos_por_bateria(cfg):
-    n = cfg["threads_por_bateria"] or max(1, (os.cpu_count() or 2) // max(1, cfg["paralelo"]))
-    return n
+    livres = max(1, (os.cpu_count() or 2) - cfg.get("reservar_nucleos", 0))
+    return cfg["threads_por_bateria"] or max(1, livres // max(1, cfg["paralelo"]))
+
+
+def no_windows(cfg):
+    return cfg["ngu_placa"].lower().endswith(".exe")
+
+
+def maquina(cfg):
+    return "windows-local" if no_windows(cfg) else "pc-local"
+
+
+def pasta_execucoes(cfg):
+    return cfg.get("execucoes") or p("execucoes")
+
+
+def caminho_para_exe(caminho, cfg):
+    """O .exe do Windows recebe caminhos do Windows (wslpath -w)."""
+    if not no_windows(cfg):
+        return caminho
+    try:
+        return subprocess.run(["wslpath", "-w", caminho], capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return caminho
 
 
 # --------------------------------------------------------------------------
@@ -184,12 +210,14 @@ def filas_pendentes():
 
 
 def iniciar_bateria(fila, bat, cfg, nucleos, limite_min):
-    os.makedirs(p("execucoes"), exist_ok=True)
+    os.makedirs(pasta_execucoes(cfg), exist_ok=True)
     os.makedirs(p("dias", hoje(), "saidas"), exist_ok=True)
     marca = f"fila={fila['id']} rodada={fila.get('rodada', '')} bateria={bat}"
-    args = [cfg["ngu_placa"], "rodar", p("baterias", bat + ".json"), "--saida", p("execucoes"),
+    onde = "Windows" if no_windows(cfg) else "WSL"
+    args = [cfg["ngu_placa"], "rodar", caminho_para_exe(p("baterias", bat + ".json"), cfg),
+            "--saida", caminho_para_exe(pasta_execucoes(cfg), cfg),
             "--threads", str(nucleos), "--limite-min", str(max(1, int(limite_min))),
-            "--nota", f"PC local (WSL, {nucleos} threads) · {marca}"]
+            "--nota", f"PC local ({onde}, {nucleos} threads) · {marca}"]
     saida = open(p("dias", hoje(), "saidas", f"{fila['id']}-{bat}.txt"), "w", encoding="utf-8")
     proc = subprocess.Popen(args, stdout=saida, stderr=subprocess.STDOUT, cwd=LAB, start_new_session=True)
     diario("bateria_inicio", fila=fila["id"], bateria=bat, pid=proc.pid, threads=nucleos, limite_min=int(limite_min))
@@ -197,23 +225,23 @@ def iniciar_bateria(fila, bat, cfg, nucleos, limite_min):
             "threads": nucleos, "marca": marca, "status": "rodando"}
 
 
-def achar_log(marca):
+def achar_log(marca, cfg):
     escolhido = None
-    for m in glob.glob(p("execucoes", "*", "manifesto.json")):
+    for m in glob.glob(os.path.join(pasta_execucoes(cfg), "*", "manifesto.json")):
         d = ler_json(m, {}) or {}
         if marca in (d.get("nota") or ""):
             escolhido = os.path.dirname(m)
     return escolhido
 
 
-def registrar_tempo(item, pasta):
+def registrar_tempo(item, pasta, cfg):
     man = ler_json(os.path.join(pasta, "manifesto.json"), {}) or {}
     b = ler_json(p("baterias", item["bateria"] + ".json"), {}) or {}
     placas = len(man.get("placas", [])) or 1
     ticks = man.get("ticks") or 0
     seg = man.get("segundos") or 0
     acrescentar(p("registro", "tempos.jsonl"), {
-        "dia": hoje(), "bateria": item["bateria"], "maquina": "pc-local", "nucleos": item["threads"],
+        "dia": hoje(), "bateria": item["bateria"], "maquina": maquina(cfg), "nucleos": item["threads"],
         "placas": placas, "lado": int((b.get("experimento") or {}).get("lado") or 0), "ticks": ticks,
         "segundos": round(seg), "encerrado_por": man.get("encerrado_por"),
         "us_por_placa_tick": round(seg / (placas * ticks) * 1e6 * item["threads"] / max(1, min(item["threads"], placas)), 1) if ticks else None,
@@ -224,10 +252,17 @@ def fechar_fila(fila, est_fila, cfg):
     rodada = fila.get("rodada") or fila["id"]
     logs, faltando = [], []
     for item in est_fila["baterias"]:
-        pasta = achar_log(item["marca"])
+        pasta = achar_log(item["marca"], cfg)
         if pasta:
-            logs.append({"bateria": item["bateria"], "pasta": os.path.relpath(pasta, LAB)})
-            registrar_tempo(item, pasta)
+            rel = os.path.relpath(pasta, LAB)
+            if rel.startswith(".."):
+                # saída no Windows: cópia em ~/laboratorio/execucoes para ir à branch laboratorio
+                destino = p("execucoes", os.path.basename(pasta))
+                if not os.path.exists(destino):
+                    shutil.copytree(pasta, destino)
+                rel = os.path.relpath(destino, LAB)
+            logs.append({"bateria": item["bateria"], "pasta": rel})
+            registrar_tempo(item, pasta, cfg)
         else:
             faltando.append(item["bateria"])
     destino = p("rodadas", rodada)
@@ -241,7 +276,7 @@ def fechar_fila(fila, est_fila, cfg):
         for b in faltando:
             f.write(f"## ❌ {b}\n\nSem log (o processo caiu antes de gravar).\n\n")
     gravar_json(os.path.join(destino, "PRONTO.json"), {
-        "formato": 1, "rodada": rodada, "fila": fila["id"], "maquina": "pc-local",
+        "formato": 1, "rodada": rodada, "fila": fila["id"], "maquina": maquina(cfg),
         "commit": fila.get("commit"), "resultado": "success" if not faltando else "failure",
         "inicio": est_fila["inicio"], "fim": agora().isoformat(timespec="seconds"),
         "previsto_min": est_fila.get("previsto_min"),

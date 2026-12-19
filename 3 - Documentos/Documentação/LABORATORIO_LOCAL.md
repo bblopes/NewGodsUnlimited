@@ -1,4 +1,6 @@
-# Laboratório local: o secretário (V13.6.6)
+# Laboratório local: o secretário (V13.6.6, V13.6.8)
+
+**V13.6.8:** as baterias rodam no `ngu-placa.exe` do Windows (`C:\Jarvis\laboratorio\bin\`), sem o teto de 8 GB do WSL. O secretário continua no WSL e chama o .exe pela interoperabilidade; as saídas vão para `C:\Jarvis\laboratorio\execucoes\` e são copiadas para `~/laboratorio/execucoes` quando a fila fecha. Threads = núcleos − 2, divididos pelas baterias em paralelo. Medições com `maquina: windows-local`.
 
 As rodadas rodam no PC do Lopes, no Linux do WSL. Quem toca o dia é o
 **secretário**, um programa (`5 - Código-fonte/laboratorio-local/secretario.py`,
