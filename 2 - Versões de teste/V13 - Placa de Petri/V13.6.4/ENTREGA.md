@@ -17,7 +17,8 @@
 ## Medição
 | Teste | Baterias | Resultado |
 |---|---|---|
-| Rodada `TESTE-V13-6-4` na branch | EXEMPLO + BAT-0008 até 5 mil ticks | RESULTADO_TESTE |
+| Rodada `TESTE-V13-6-4` ([execução](https://github.com/bblopes/NewGodsUnlimited/actions/runs/50512343114)) | EXEMPLO + BAT-0008 até 5 mil ticks | `fechar` rodou depois das duas; `PRONTO.json` e `RODADA.md` na branch 37 s após a última bateria. O EXEMPLO (bateria sem id) ficou como "faltando" |
+| Rodada `TESTE-V13-6-4b` ([execução](https://github.com/bblopes/NewGodsUnlimited/actions/runs/50512606594)), depois da correção | EXEMPLO até 2 mil ticks | log achado pelo nome; `faltando` vazio |
 
 **Resultado honesto:** o motor não mudou; a entrega é só do caminho em volta. O GitHub não acorda o Claude diretamente (não há porta de entrada para isso), então o "disparo" é uma conferência agendada na hora prevista do fim, que lê o `PRONTO.json`. Na prática o atraso entre o fim e a leitura fica em até ~30 min.
 
