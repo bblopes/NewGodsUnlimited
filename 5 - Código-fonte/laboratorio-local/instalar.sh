@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # V13.6.6: instala o secretário do laboratório no Linux do PC (WSL).
 #   bash instalar.sh [caminho do ngu-placa Linux]
+# Sem caminho, baixa o ngu-placa Linux da Release mais nova do GitHub (V13.6.7+).
 # Cria ~/laboratorio (clone da branch laboratorio, se ainda não existir),
 # copia o secretário e os scripts, e liga os timers do systemd do usuário.
 set -euo pipefail
@@ -12,7 +13,14 @@ fi
 mkdir -p "$LAB/scripts" "$LAB/docs" "$HOME/.config/systemd/user" "$HOME/.local/bin"
 cp "$AQUI/secretario.py" "$AQUI/../scripts/registrar_mundos.py" "$LAB/scripts/"
 cp "$AQUI/../../3 - Documentos/Documentação/LABORATORIO_ASSINCRONO.md" "$LAB/docs/" 2>/dev/null || true
-if [ -n "${1:-}" ]; then install -m 755 "$1" "$HOME/.local/bin/ngu-placa"; fi
+if [ -n "${1:-}" ]; then
+  install -m 755 "$1" "$HOME/.local/bin/ngu-placa"
+else
+  url=$(curl -fsSL https://api.github.com/repos/bblopes/NewGodsUnlimited/releases \
+        | python3 -c 'import json,sys; print(next(a["browser_download_url"] for r in json.load(sys.stdin) for a in r["assets"] if a["name"]=="ngu-placa"))')
+  curl -fsSL "$url" -o "$HOME/.local/bin/ngu-placa" && chmod 755 "$HOME/.local/bin/ngu-placa"
+  echo "ngu-placa baixado de $url"
+fi
 cp "$AQUI"/systemd/* "$HOME/.config/systemd/user/"
 timedatectl show -p Timezone --value 2>/dev/null | grep -q America/Sao_Paulo || echo "AVISO: o fuso do Linux não é America/Sao_Paulo; os horários dos timers vão errar."
 loginctl enable-linger "$USER" 2>/dev/null || echo "AVISO: sem linger, os timers só rodam com uma sessão do WSL aberta (a tarefa das 7h25 abre uma)."

@@ -27,7 +27,8 @@ Telegram: lê `avisos/` e repassa as mensagens do Lopes.
 ## Instalar (uma vez)
 
 ```bash
-bash "5 - Código-fonte/laboratorio-local/instalar.sh" /caminho/do/ngu-placa
+bash "5 - Código-fonte/laboratorio-local/instalar.sh"            # baixa o ngu-placa da Release mais nova
+bash "5 - Código-fonte/laboratorio-local/instalar.sh" <caminho>  # ou usa um binário que já está no PC
 ```
 
 Configuração em `~/laboratorio/secretario.json` (horários, paralelo, teto de tokens, caminhos).
