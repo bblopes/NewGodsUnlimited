@@ -490,10 +490,12 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes:
             let lote = LOTES[velocidade];
             if lote > 0 {
                 let lote = (lote as u64).min(falta) as u32;
+                // V13.6.9: com várias placas, cada uma fica numa thread só.
+                let ao_lado = placas.len() > 1;
                 pool.install(|| {
                     placas.par_iter_mut().for_each(|p| {
                         for _ in 0..lote {
-                            p.passo(&flow);
+                            if ao_lado { p.passo_ao_lado(&flow) } else { p.passo(&flow) }
                         }
                     })
                 });
@@ -509,10 +511,11 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes:
                 let mut feitos = 0u64;
                 while inicio.elapsed() < Duration::from_millis(30) && feitos < falta {
                     let n = 64u64.min(falta - feitos);
+                    let ao_lado = placas.len() > 1;
                     pool.install(|| {
                         placas.par_iter_mut().for_each(|p| {
                             for _ in 0..n {
-                                p.passo(&flow);
+                                if ao_lado { p.passo_ao_lado(&flow) } else { p.passo(&flow) }
                             }
                         })
                     });

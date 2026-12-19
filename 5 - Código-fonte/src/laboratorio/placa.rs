@@ -279,6 +279,14 @@ impl Placa {
         }
     }
 
+    /// V13.6.9: o mesmo `passo`, para quando várias placas rodam lado a lado
+    /// (uma por thread). A placa não divide o próprio tick entre threads:
+    /// as placas já ocupam os núcleos, e dividir fazia todas disputarem o
+    /// mesmo grupo de threads, uma por vez. O resultado é idêntico.
+    pub fn passo_ao_lado(&mut self, flow: &FlowField) {
+        crate::simulation::parallel::sem_divisao(|| self.passo(flow));
+    }
+
     pub fn energia_media(&self) -> f32 {
         let n = self.world.organisms.len();
         if n == 0 {
