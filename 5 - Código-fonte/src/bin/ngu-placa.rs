@@ -13,6 +13,8 @@
 //! V13.5.1: `--limite-min` encerra a bateria por tempo (as máquinas do GitHub
 //! param em 6 h) e grava o log parcial com `encerrado_por: "tempo"`; `--nota`
 //! vai para o log (por exemplo, qual execução do GitHub rodou a bateria).
+//!
+//! V13.6.5: enquanto roda, pede ao Windows para não suspender (`acordado`).
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -76,6 +78,11 @@ fn executar() -> Result<(), String> {
     }
     if o.comando != "rodar" && o.comando != "conferir" {
         return Err(AJUDA.into());
+    }
+    // V13.6.5: o Windows não suspende enquanto a bateria roda.
+    let _acordado = new_gods_unlimited::acordado::Segurar::sistema();
+    if new_gods_unlimited::acordado::reinicio_pendente() {
+        eprintln!("aviso: o Windows Update tem um reinício pendente; ele pode reiniciar o PC no meio da bateria");
     }
     if let Some(n) = o.threads {
         rayon::ThreadPoolBuilder::new().num_threads(n).build_global().map_err(|e| e.to_string())?;

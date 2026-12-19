@@ -322,6 +322,8 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes:
     let mut ultimo_status = Instant::now() - Duration::from_secs(60);
     // Tempo rodando e ticks feitos desde o carregamento (para a média).
     let mut rodado = (Duration::ZERO, 0u64, 0u64);
+    // V13.6.5: o pedido de "não suspender" deste thread (a Placa calcula aqui).
+    let mut acordado = false;
     loop {
         let mut mudou = std::mem::take(&mut a_publicar);
         // Sem nada para fazer, espera a próxima ordem em vez de girar.
@@ -472,6 +474,14 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes:
                 c.concluido = true;
                 c.eventos.push(Evento::novo(tick_atual, "conclusao", serde_json::Value::Null));
             }
+        }
+
+        // V13.6.5: Windows acordado enquanto houver placa rodando (Rodar ou
+        // roteiro do Claude); pausou, concluiu ou encerrou, solta.
+        let deve_segurar = rodando && !placas.is_empty();
+        if deve_segurar != acordado {
+            new_gods_unlimited::acordado::manter_acordado(deve_segurar, false);
+            acordado = deve_segurar;
         }
 
         if rodando && !placas.is_empty() {
