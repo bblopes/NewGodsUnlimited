@@ -19,7 +19,7 @@ pub fn manter_acordado(ligado: bool, tela: bool) {
     const ES_AWAYMODE_REQUIRED: u32 = 0x0000_0040;
     const ES_CONTINUOUS: u32 = 0x8000_0000;
 
-    extern "system" {
+    unsafe extern "system" {
         fn SetThreadExecutionState(execution_state: u32) -> u32;
     }
 
