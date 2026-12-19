@@ -359,6 +359,22 @@ fn worker_loop(shared: &Shared, index: usize) {
     }
 }
 
+/// V13.6.9: roda `f` sem dividir as etapas do tick entre threads. Serve para
+/// quem já roda vários mundos em paralelo (as placas): cada mundo fica numa
+/// thread só, sem disputar o grupo de threads (que atende um trabalho por
+/// vez) com os outros. O resultado é o mesmo nos dois caminhos.
+pub fn sem_divisao<R>(f: impl FnOnce() -> R) -> R {
+    struct Volta(bool);
+    impl Drop for Volta {
+        fn drop(&mut self) {
+            let antes = self.0;
+            INSIDE_JOB.with(|inside| inside.set(antes));
+        }
+    }
+    let _volta = Volta(INSIDE_JOB.with(|inside| inside.replace(true)));
+    f()
+}
+
 fn run_job(job: &Job<'_>, worker: usize) {
     struct Reset;
     impl Drop for Reset {

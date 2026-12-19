@@ -186,23 +186,79 @@ impl Bateria {
     }
 }
 
-/// Roda as placas até `ate_tick`, em lotes, chamando `progresso` entre os
-/// lotes com o tick atual. `progresso` devolve `false` para parar antes.
+/// Roda as placas até `ate_tick`. Desde a V13.6.9 as placas não esperam
+/// umas pelas outras: antes havia uma barreira a cada 1.000 ticks e a placa
+/// mais lenta segurava todas. Agora cada placa anda em lotes de 1.000 ticks
+/// numa fila (FIFO), e quem fica livre pega o próximo lote de qualquer placa.
+/// As placas não dividem estado, então o resultado de cada uma é o mesmo de
+/// antes, tick a tick.
+///
+/// `progresso` é chamado ~4 vezes por segundo com o tick médio das placas;
+/// se devolver `false`, todas param no mesmo tick (o da mais adiantada).
 pub fn rodar_ate(placas: &mut [Placa], ate_tick: u64, mut progresso: impl FnMut(u64) -> bool) {
+    use std::sync::atomic::{AtomicU64, Ordering};
     const LOTE: u64 = 1_000;
-    let flow = corrente_da_placa();
-    loop {
-        let agora = placas.first().map(|p| p.world.tick).unwrap_or(ate_tick);
-        if agora >= ate_tick || !progresso(agora) {
-            return;
-        }
-        let passos = (ate_tick - agora).min(LOTE);
-        placas.par_iter_mut().for_each(|p| {
-            for _ in 0..passos {
-                p.passo(&flow);
-            }
-        });
+    if placas.is_empty() {
+        return;
     }
+    let flow = corrente_da_placa();
+    // Várias placas: cada uma numa thread só (ver `Placa::passo_ao_lado`).
+    let ao_lado = placas.len() > 1;
+    let ticks: Vec<AtomicU64> = placas.iter().map(|p| AtomicU64::new(p.world.tick)).collect();
+    let alvo = AtomicU64::new(ate_tick);
+    let media = |t: &[AtomicU64]| t.iter().map(|a| a.load(Ordering::Relaxed)).sum::<u64>() / t.len() as u64;
+    let menor = |t: &[AtomicU64]| t.iter().map(|a| a.load(Ordering::Relaxed)).min().unwrap_or(ate_tick);
+    let maior = |t: &[AtomicU64]| t.iter().map(|a| a.load(Ordering::Relaxed)).max().unwrap_or(ate_tick);
+    if menor(&ticks) >= ate_tick || !progresso(media(&ticks)) {
+        return;
+    }
+
+    fn lote<'s>(
+        s: &rayon::ScopeFifo<'s>,
+        p: &'s mut Placa,
+        t: &'s AtomicU64,
+        alvo: &'s AtomicU64,
+        flow: &'s crate::environment::flow::FlowField,
+        ao_lado: bool,
+    ) {
+        let fim = (p.world.tick + LOTE).min(alvo.load(Ordering::Relaxed));
+        while p.world.tick < fim {
+            if ao_lado { p.passo_ao_lado(flow) } else { p.passo(flow) }
+        }
+        t.store(p.world.tick, Ordering::Relaxed);
+        if p.world.tick < alvo.load(Ordering::Relaxed) {
+            s.spawn_fifo(move |s| lote(s, p, t, alvo, flow, ao_lado));
+        }
+    }
+
+    std::thread::scope(|escopo| {
+        let (alvo, flow, ticks_ref) = (&alvo, &flow, &ticks);
+        let placas_ref = &mut *placas;
+        let trabalho = escopo.spawn(move || {
+            rayon::scope_fifo(|s| {
+                for (p, t) in placas_ref.iter_mut().zip(ticks_ref.iter()) {
+                    s.spawn_fifo(move |s| lote(s, p, t, alvo, flow, ao_lado));
+                }
+            });
+        });
+        let mut parou = false;
+        while !trabalho.is_finished() {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            if !parou && !trabalho.is_finished() && !progresso(media(&ticks)) {
+                // Arredonda para cima no lote: ninguém precisa voltar atrás.
+                alvo.store(maior(&ticks).div_ceil(LOTE) * LOTE + LOTE, Ordering::Relaxed);
+                parou = true;
+            }
+        }
+        trabalho.join().expect("uma placa entrou em pânico");
+    });
+    // Parada antes do fim: as atrasadas andam até a mais adiantada.
+    let fim = placas.iter().map(|p| p.world.tick).max().unwrap_or(ate_tick);
+    placas.par_iter_mut().for_each(|p| {
+        while p.world.tick < fim {
+            if ao_lado { p.passo_ao_lado(&flow) } else { p.passo(&flow) }
+        }
+    });
 }
 
 /// Indivíduos que todo NGU conhece pelo nome.
@@ -309,6 +365,42 @@ mod tests {
         let hy: Vec<_> = y.iter().map(Placa::hash_do_estado).collect();
         assert_eq!(hx, hy);
         assert!(x.iter().all(|p| p.world.tick == 3_000));
+    }
+
+    /// V13.6.9: correr solto dá o mesmo estado que o passo a passo em lote
+    /// de antes, placa por placa.
+    #[test]
+    fn correr_solto_igual_ao_passo_a_passo() {
+        let b = exemplo();
+        let g = b.genoma().unwrap();
+        let mut x = b.montar(&g);
+        let mut y = b.montar(&g);
+        rodar_ate(&mut x, 2_500, |_| true);
+        let flow = corrente_da_placa();
+        for p in y.iter_mut() {
+            while p.world.tick < 2_500 {
+                p.passo(&flow);
+            }
+        }
+        let hx: Vec<_> = x.iter().map(Placa::hash_do_estado).collect();
+        let hy: Vec<_> = y.iter().map(Placa::hash_do_estado).collect();
+        assert_eq!(hx, hy);
+    }
+
+    /// Parar no meio deixa todas as placas no mesmo tick.
+    #[test]
+    fn parar_no_meio_deixa_tick_comum() {
+        let b = exemplo();
+        let g = b.genoma().unwrap();
+        let mut x = b.montar(&g);
+        let mut chamadas = 0;
+        rodar_ate(&mut x, 1_000_000, |_| {
+            chamadas += 1;
+            chamadas < 3
+        });
+        let t = x[0].world.tick;
+        assert!(t > 0 && t < 1_000_000);
+        assert!(x.iter().all(|p| p.world.tick == t));
     }
 
     /// Campos que a bateria não conhece não quebram a leitura (arquivos de
