@@ -4,7 +4,8 @@
 //! O pedido vale para o thread que chama `SetThreadExecutionState` e cai
 //! sozinho quando o thread termina. Por isso cada laço que calcula segura o
 //! próprio pedido: a Placa no thread dela, o `ngu-placa` no thread principal.
-//! Fora do Windows não faz nada.
+//! No WSL (Linux dentro do Windows) o `ngu-placa` pede pelo `powershell.exe`.
+//! Em Linux comum não faz nada.
 //!
 //! Para conferir no Windows: `powercfg /requests` mostra o programa na linha
 //! SYSTEM enquanto ele segura (e em DISPLAY quando a tela também é pedida).
@@ -43,19 +44,59 @@ pub fn manter_acordado(ligado: bool, tela: bool) {
 pub fn manter_acordado(_ligado: bool, _tela: bool) {}
 
 /// Segura o PC acordado enquanto existir; solta ao sair do escopo.
-pub struct Segurar;
+///
+/// No Linux de dentro do Windows (WSL) o pedido precisa ser feito do lado do
+/// Windows: abre um `powershell.exe` que segura o PC e fica lendo a entrada;
+/// quando o `ngu-placa` termina (ou cai), a entrada fecha e o PowerShell sai,
+/// soltando o pedido. Em Linux comum não faz nada.
+pub struct Segurar {
+    #[allow(dead_code)]
+    ajudante: Option<std::process::Child>,
+}
 
 impl Segurar {
     pub fn sistema() -> Self {
         manter_acordado(true, false);
-        Segurar
+        Segurar { ajudante: ajudante_wsl() }
     }
 }
 
 impl Drop for Segurar {
     fn drop(&mut self) {
         manter_acordado(false, false);
+        if let Some(mut filho) = self.ajudante.take() {
+            drop(filho.stdin.take());
+            let _ = filho.kill();
+            let _ = filho.wait();
+        }
     }
+}
+
+/// Estamos no WSL? (o kernel do WSL se identifica como "microsoft")
+pub fn no_wsl() -> bool {
+    cfg!(target_os = "linux")
+        && std::fs::read_to_string("/proc/sys/kernel/osrelease")
+            .map(|r| r.to_lowercase().contains("microsoft"))
+            .unwrap_or(false)
+}
+
+/// ES_CONTINUOUS | ES_AWAYMODE_REQUIRED | ES_SYSTEM_REQUIRED, em decimal
+/// (o PowerShell lê 0x8000_0041 como número negativo).
+const SCRIPT_WSL: &str = "$t = Add-Type -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern uint SetThreadExecutionState(uint e);' -Name Acordado -Namespace Ngu -PassThru; \
+if ($t::SetThreadExecutionState([uint32]2147483713) -eq 0) { [void]$t::SetThreadExecutionState([uint32]2147483649) }; \
+[void][Console]::In.ReadToEnd()";
+
+fn ajudante_wsl() -> Option<std::process::Child> {
+    if !no_wsl() {
+        return None;
+    }
+    std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT_WSL])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()
 }
 
 /// Reinício do Windows Update pendente? Um programa comum não consegue barrar
