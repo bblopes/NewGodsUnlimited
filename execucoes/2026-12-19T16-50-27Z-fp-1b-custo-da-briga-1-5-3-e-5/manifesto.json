@@ -1,0 +1,221 @@
+{
+  "bateria": "FP-1b · Custo da briga: 1,5, 3 e 5",
+  "bateria_id": "BAT-0039",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-19T18:08:42Z",
+  "formato": 1,
+  "inicio": "2026-12-19T16:50:27Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "Estudo Falcão-Pombo, rodada 1 (FP-1) · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/50513344030",
+  "origem": "claude",
+  "placas": [
+    {
+      "amostras": 101,
+      "hash": "57a51283ecea577d",
+      "indice": 1,
+      "rotulo": "fagocitar custa 1,5 · seed 301",
+      "seed": "301",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "3df1cc8df2be58ae",
+      "indice": 2,
+      "rotulo": "fagocitar custa 1,5 · seed 302",
+      "seed": "302",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "758a19938f2018c9",
+      "indice": 3,
+      "rotulo": "fagocitar custa 1,5 · seed 303",
+      "seed": "303",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "65f5b9d962a3b543",
+      "indice": 4,
+      "rotulo": "fagocitar custa 1,5 · seed 304",
+      "seed": "304",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "c7b61ee56c4669bd",
+      "indice": 5,
+      "rotulo": "fagocitar custa 1,5 · seed 305",
+      "seed": "305",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "d692d511da555dc9",
+      "indice": 6,
+      "rotulo": "fagocitar custa 1,5 · seed 306",
+      "seed": "306",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "6c42aa77ca775c85",
+      "indice": 7,
+      "rotulo": "fagocitar custa 1,5 · seed 307",
+      "seed": "307",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "10fa3785040b1ebb",
+      "indice": 8,
+      "rotulo": "fagocitar custa 1,5 · seed 308",
+      "seed": "308",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "c212fa92381587d1",
+      "indice": 9,
+      "rotulo": "fagocitar custa 3,0 · seed 301",
+      "seed": "301",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "afdae5fc1faa7970",
+      "indice": 10,
+      "rotulo": "fagocitar custa 3,0 · seed 302",
+      "seed": "302",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "20523d56cfb676ca",
+      "indice": 11,
+      "rotulo": "fagocitar custa 3,0 · seed 303",
+      "seed": "303",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "e59a3ee7571575ba",
+      "indice": 12,
+      "rotulo": "fagocitar custa 3,0 · seed 304",
+      "seed": "304",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "70448b901994d935",
+      "indice": 13,
+      "rotulo": "fagocitar custa 3,0 · seed 305",
+      "seed": "305",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "c5032f50b983f4cc",
+      "indice": 14,
+      "rotulo": "fagocitar custa 3,0 · seed 306",
+      "seed": "306",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "3511185420fdc69b",
+      "indice": 15,
+      "rotulo": "fagocitar custa 3,0 · seed 307",
+      "seed": "307",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "c0cc1a20ca476040",
+      "indice": 16,
+      "rotulo": "fagocitar custa 3,0 · seed 308",
+      "seed": "308",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "0226bf47dfc6b5d9",
+      "indice": 17,
+      "rotulo": "fagocitar custa 5,0 · seed 301",
+      "seed": "301",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "7c2aa3fab9a65d24",
+      "indice": 18,
+      "rotulo": "fagocitar custa 5,0 · seed 302",
+      "seed": "302",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "ea1a9816829c444d",
+      "indice": 19,
+      "rotulo": "fagocitar custa 5,0 · seed 303",
+      "seed": "303",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "ec4b7ce99daa317a",
+      "indice": 20,
+      "rotulo": "fagocitar custa 5,0 · seed 304",
+      "seed": "304",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "f91256a5946f7c8f",
+      "indice": 21,
+      "rotulo": "fagocitar custa 5,0 · seed 305",
+      "seed": "305",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "981713cce55457be",
+      "indice": 22,
+      "rotulo": "fagocitar custa 5,0 · seed 306",
+      "seed": "306",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "d3ce2e360e849261",
+      "indice": 23,
+      "rotulo": "fagocitar custa 5,0 · seed 307",
+      "seed": "307",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "343bb244f51d41fe",
+      "indice": 24,
+      "rotulo": "fagocitar custa 5,0 · seed 308",
+      "seed": "308",
+      "tick": 100000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 4695.812,
+  "tese": "falcão-pombo",
+  "ticks": 100000,
+  "versao": "1.1.0"
+}
