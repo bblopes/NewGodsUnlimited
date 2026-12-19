@@ -1,0 +1,17 @@
+{
+  "formato": 1,
+  "rodada": "R-0010",
+  "run_id": "50513208589",
+  "execucao": "https://github.com/bblopes/NewGodsUnlimited/actions/runs/50513208589",
+  "resultado": "cancelled",
+  "fim": "2026-12-19T16:48:52Z",
+  "baterias": [
+    "BAT-0038",
+    "BAT-0039"
+  ],
+  "logs": [],
+  "faltando": [
+    "BAT-0038",
+    "BAT-0039"
+  ]
+}
