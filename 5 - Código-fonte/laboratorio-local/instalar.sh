@@ -21,6 +21,15 @@ else
   curl -fsSL "$url" -o "$HOME/.local/bin/ngu-placa" && chmod 755 "$HOME/.local/bin/ngu-placa"
   echo "ngu-placa baixado de $url"
 fi
+# V13.6.8: as baterias do expediente rodam no ngu-placa.exe do Windows.
+if [ -d /mnt/jarvis ]; then
+  mkdir -p /mnt/jarvis/laboratorio/bin /mnt/jarvis/laboratorio/execucoes
+  exe=$(curl -fsSL https://api.github.com/repos/bblopes/NewGodsUnlimited/releases \
+        | python3 -c 'import json,sys; print(next(a["browser_download_url"] for r in json.load(sys.stdin) for a in r["assets"] if a["name"]=="ngu-placa.exe"))')
+  curl -fsSL "$exe" -o /mnt/jarvis/laboratorio/bin/ngu-placa.exe && echo "ngu-placa.exe em C:\Jarvis\laboratorio\bin (de $exe)"
+else
+  echo "AVISO: /mnt/jarvis não existe; o secretário vai usar o ngu-placa Linux (ajuste ngu_placa em secretario.json)."
+fi
 cp "$AQUI"/systemd/* "$HOME/.config/systemd/user/"
 timedatectl show -p Timezone --value 2>/dev/null | grep -q America/Sao_Paulo || echo "AVISO: o fuso do Linux não é America/Sao_Paulo; os horários dos timers vão errar."
 loginctl enable-linger "$USER" 2>/dev/null || echo "AVISO: sem linger, os timers só rodam com uma sessão do WSL aberta (a tarefa das 7h25 abre uma)."

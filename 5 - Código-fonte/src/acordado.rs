@@ -87,7 +87,10 @@ if ($t::SetThreadExecutionState([uint32]2147483713) -eq 0) { [void]$t::SetThread
 [void][Console]::In.ReadToEnd()";
 
 fn ajudante_wsl() -> Option<std::process::Child> {
-    if !no_wsl() {
+    // V13.6.8: desligado por padrão. As baterias do expediente rodam no
+    // ngu-placa.exe do Windows, e o Hermes/secretário não toca o host.
+    // Para religar: NGU_ACORDADO_WSL=1.
+    if !no_wsl() || std::env::var("NGU_ACORDADO_WSL").as_deref() != Ok("1") {
         return None;
     }
     std::process::Command::new("powershell.exe")
