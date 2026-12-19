@@ -526,6 +526,9 @@ def main():
     if len(sys.argv) < 2 or sys.argv[1] not in ("abrir", "ciclo", "fechar", "estado"):
         print(__doc__); return 1
     cfg = config()
+    # V13.6.7: piso de 1 bateria por vez quando a máquina tem poucos núcleos.
+    if (os.cpu_count() or 1) < 4:
+        cfg["paralelo"] = 1
     os.makedirs(LAB, exist_ok=True)
     lock = p(".secretario.lock")
     import fcntl

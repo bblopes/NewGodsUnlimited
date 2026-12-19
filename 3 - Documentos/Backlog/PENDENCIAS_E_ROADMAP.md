@@ -19,6 +19,7 @@ conferido contra o código. Agrupado por tema, na ordem de dependência sugerida
 - V13.6.2 🖥️: sol em modos (estático ou dinâmico) e modificadores (Estações por cima), gráfico da onda sempre visível no Sandbox e na Placa; Estações passam a morar no preset do sol.
 - V13.6.0 ✨ (grande resolução 4, A + B): sol que anda (deriva da malha de luz; mancha de sol móvel na placa) e Estações movidas para Execução › Ciclos do mundo, com estatística de estações × vida das células; Estações e Cortes brutos convivem. V13.5.0 e V13.5.1 seguem reservadas para o laboratório. Próximo: Bateria H3 e teste de cegueira.
 - ✅ V13.5.0 ✨: Claude no controle com o .exe aberto: roteiros em `4 - Dados/Laboratorio/Fila`, pedido de permissão, faixa "Claude no controle", narração, campos travados, Assumir (Esc), Devolver e Cancelar, eventos no log. Formato em `Documentação/ROTEIROS_DO_CLAUDE.md`.
+- ✅ V13.6.7 🧰: `ngu-placa.exe` e `ngu-placa` Linux publicados na Release (vão para `4 - Dados/Laboratorio/bin/`).
 - ✅ V13.6.6 🧰: secretário do laboratório local (WSL, timers do systemd, expediente 7h30–19h); ver `Documentação/LABORATORIO_LOCAL.md`.
 - ✅ V13.6.5 🧰: Windows acordado na Placa, no `ngu-placa` (WSL pelo powershell.exe) e `ngu-placa acordado` para dias na VM; guia `Documentação/PC_ACORDADO.md`.
 - ✅ V13.6.4 🧰: rodada assíncrona (job `fechar` grava `rodadas/<rodada>/PRONTO.json` quando todas as baterias terminam; ciclo e regras em `Documentação/LABORATORIO_ASSINCRONO.md`). Próximas: V13.6.5 🧰 Windows acordado; app "Laboratório NGU"; executor no WSL do PC.

@@ -27,7 +27,7 @@ Telegram: lê `avisos/` e repassa as mensagens do Lopes.
 ## Instalar (uma vez)
 
 ```bash
-bash "5 - Código-fonte/laboratorio-local/instalar.sh" /caminho/do/ngu-placa
+bash "5 - Código-fonte/laboratorio-local/instalar.sh" "/mnt/d/Bruno/Times New Ramming/ECOSSYSTEM/4 - Dados/Laboratorio/bin/ngu-placa"
 ```
 
 Configuração em `~/laboratorio/secretario.json` (horários, paralelo, teto de tokens, caminhos).

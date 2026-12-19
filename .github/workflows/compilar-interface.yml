@@ -23,6 +23,9 @@ permissions:
 jobs:
   compilar:
     runs-on: windows-latest
+    outputs:
+      publicar: ${{ steps.versao.outputs.publicar }}
+      numero: ${{ steps.versao.outputs.numero }}
     defaults:
       run:
         shell: pwsh
@@ -70,6 +73,12 @@ jobs:
         if: steps.versao.outputs.compilar == 'true'
         run: cargo build --release
 
+      # V13.6.7: o ngu-placa.exe (laboratório sem tela) sai junto na Release.
+      - name: Compilar ngu-placa
+        if: steps.versao.outputs.compilar == 'true'
+        working-directory: '5 - Código-fonte'
+        run: cargo build --release --bin ngu-placa
+
       - name: Testes da interface
         if: steps.versao.outputs.compilar == 'true'
         run: cargo test --release
@@ -79,6 +88,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path ../../saida | Out-Null
           Copy-Item target/release/new_gods_unlimited_interface.exe "../../saida/${{ steps.versao.outputs.arquivo }}"
+          Copy-Item ../target/release/ngu-placa.exe ../../saida/ngu-placa.exe
 
       - uses: actions/upload-artifact@v4
         if: steps.versao.outputs.compilar == 'true'
@@ -101,3 +111,20 @@ jobs:
           $notas = Join-Path $pasta.FullName "V$env:NUMERO/ENTREGA.md"
           if (-not (Test-Path -LiteralPath $notas)) { throw "Falta o documento da entrega: $notas" }
           gh release create "v$env:NUMERO" "../../saida/$env:ARQUIVO" --repo $env:GITHUB_REPOSITORY --title "New Gods Unlimited V$env:NUMERO — $titulo" --notes-file $notas --target $env:GITHUB_SHA --prerelease
+          gh release upload "v$env:NUMERO" ../../saida/ngu-placa.exe --repo $env:GITHUB_REPOSITORY --clobber
+
+  # V13.6.7: a build Linux do ngu-placa (para o WSL do PC) vai para a mesma Release.
+  ngu-placa-linux:
+    needs: compilar
+    if: needs.compilar.outputs.publicar == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar ngu-placa (Linux)
+        working-directory: '5 - Código-fonte'
+        run: cargo build --release --bin ngu-placa
+      - name: Anexar à Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMERO: ${{ needs.compilar.outputs.numero }}
+        run: gh release upload "v$NUMERO" "5 - Código-fonte/target/release/ngu-placa" --repo "$GITHUB_REPOSITORY" --clobber
