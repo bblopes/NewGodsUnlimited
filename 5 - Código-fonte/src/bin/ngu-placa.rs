@@ -5,6 +5,7 @@
 //!                  [--limite-min MIN] [--nota TEXTO]
 //! ngu-placa conferir <bateria.json> [--ate TICK]   só imprime o hash de cada placa
 //! ngu-placa exemplo                                imprime uma bateria de exemplo
+//! ngu-placa acordado [--limite-min MIN]            só segura o Windows acordado
 //! ```
 //!
 //! O log de execução sai no mesmo formato do .exe (ver `laboratorio::registro`),
@@ -13,6 +14,8 @@
 //! V13.5.1: `--limite-min` encerra a bateria por tempo (as máquinas do GitHub
 //! param em 6 h) e grava o log parcial com `encerrado_por: "tempo"`; `--nota`
 //! vai para o log (por exemplo, qual execução do GitHub rodou a bateria).
+//!
+//! V13.6.5: enquanto roda, pede ao Windows para não suspender (`acordado`).
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -27,7 +30,8 @@ const AJUDA: &str = "uso:
   ngu-placa rodar <bateria.json> [--ate TICK] [--saida PASTA] [--threads N]
                    [--limite-min MIN] [--nota TEXTO]
   ngu-placa conferir <bateria.json> [--ate TICK]
-  ngu-placa exemplo";
+  ngu-placa exemplo
+  ngu-placa acordado [--limite-min MIN]   segura o Windows acordado (padrão 690 min)";
 
 struct Opcoes {
     comando: String,
@@ -74,8 +78,26 @@ fn executar() -> Result<(), String> {
         println!("{}", bateria::exemplo().texto());
         return Ok(());
     }
+    if o.comando == "acordado" {
+        // V13.6.5: para quando as baterias rodam fora do Windows (VM Linux):
+        // o agendador do Windows abre isto no começo do dia de trabalho e o
+        // PC não dorme até o fim (padrão: 7h30 + 11h30 = 19h).
+        let minutos = o.limite_min.unwrap_or(690.0);
+        let _acordado = new_gods_unlimited::acordado::Segurar::sistema();
+        if new_gods_unlimited::acordado::reinicio_pendente() {
+            eprintln!("aviso: o Windows Update tem um reinício pendente");
+        }
+        println!("Windows acordado por {minutos} min (feche esta janela para soltar antes).");
+        std::thread::sleep(std::time::Duration::from_secs_f64(minutos * 60.0));
+        return Ok(());
+    }
     if o.comando != "rodar" && o.comando != "conferir" {
         return Err(AJUDA.into());
+    }
+    // V13.6.5: o Windows não suspende enquanto a bateria roda.
+    let _acordado = new_gods_unlimited::acordado::Segurar::sistema();
+    if new_gods_unlimited::acordado::reinicio_pendente() {
+        eprintln!("aviso: o Windows Update tem um reinício pendente; ele pode reiniciar o PC no meio da bateria");
     }
     if let Some(n) = o.threads {
         rayon::ThreadPoolBuilder::new().num_threads(n).build_global().map_err(|e| e.to_string())?;
