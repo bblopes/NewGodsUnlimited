@@ -1,0 +1,1379 @@
+[
+ {
+  "id": "BAT-0001",
+  "arquivo": "baterias/BAT-0001.json",
+  "nome": "Bateria 0 · calibração da placa grande",
+  "tese_antiga": "calibração",
+  "pergunta": "Numa placa de 1.500 × 1.500 a população sobrevive até 300 mil ticks com as regras da run muito bom?",
+  "previsao": "Pelo menos 3 das 4 placas chegam ao fim com células vivas, e a população se estabiliza entre 20 e 200.",
+  "familia": "Régua",
+  "eixo": "Base",
+  "fenomeno": "Sobrevivência",
+  "prova": "k/n vivas",
+  "veredito": "Acertou",
+  "selo": "Indício",
+  "resultado": "3 de 4 vivas a 300 mil (39–108 células): a run 'muito bom' só vive em placa grande.",
+  "mundo": {
+   "bioma": "Planície 1500 · regras 'muito bom'",
+   "lado": 1500.0,
+   "fundadoras": 5,
+   "colonias_fito": 100,
+   "aquecer": 400,
+   "botoes_mexidos": {},
+   "seeds": [
+    "11",
+    "12",
+    "13",
+    "14"
+   ],
+   "n_seeds": 4,
+   "n_condicoes": 1,
+   "n_placas": 4,
+   "ticks": 300000
+  },
+  "codigo_mundo": "Planície 1500 · regras 'muito bom'"
+ },
+ {
+  "id": "BAT-0008",
+  "arquivo": "baterias/BAT-0008.json",
+  "nome": "Âncora: placa viva de 1.000 (réplicas)",
+  "tese_antiga": "calibração",
+  "pergunta": "Quanto a população e os sensores lidos variam só pela seed?",
+  "previsao": "As 4 placas chegam a 300 mil ticks vivas, com 80 a 160 células, e a população final varia menos de 30% em torno da média.",
+  "familia": "Régua",
+  "eixo": "Base",
+  "fenomeno": "População",
+  "prova": "média ± faixa (régua 15%)",
+  "veredito": "Acertou",
+  "selo": "Firme",
+  "resultado": "4 de 4 vivas, 139–189 células (±12%). É A RÉGUA: diferença <15% é ruído de seed. 80% das mortes por fagocitose.",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {},
+   "seeds": [
+    "81",
+    "82",
+    "83",
+    "84"
+   ],
+   "n_seeds": 4,
+   "n_condicoes": 1,
+   "n_placas": 4,
+   "ticks": 300000
+  },
+  "codigo_mundo": "Âncora 1000"
+ },
+ {
+  "id": "BAT-0010",
+  "arquivo": "baterias/BAT-0010.json",
+  "nome": "Valor do fito (v2)",
+  "tese_antiga": "calibração",
+  "pergunta": "A população cresce na proporção do valor do fito, ou o fito acaba e ela cai do mesmo jeito?",
+  "previsao": "Com 100 e 200 a população sobe no começo, come o fito até perto de zero e oscila mais; com 25 fica menor e mais estável.",
+  "familia": "Sonda",
+  "eixo": "Fito",
+  "fenomeno": "População",
+  "prova": "hash",
+  "veredito": "Sem resposta",
+  "selo": "Cega",
+  "resultado": "4 valores de fito, mesmo hash: food_energy não é lido pelo motor. Seed 101 revelou o regime reprodutor.",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {
+    "FITO-VALOR": [
+     100.0,
+     200.0,
+     25.0,
+     50.0
+    ]
+   },
+   "seeds": [
+    "101"
+   ],
+   "n_seeds": 1,
+   "n_condicoes": 4,
+   "n_placas": 4,
+   "ticks": 300000
+  },
+  "codigo_mundo": "Âncora 1000 + FITO-VALOR 100.0/200.0/25.0/50.0"
+ },
+ {
+  "id": "BAT-0011",
+  "arquivo": "baterias/BAT-0011.json",
+  "nome": "Dividir cedo ou tarde (v2)",
+  "tese_antiga": "estratégia",
+  "pergunta": "Qual mínimo de divisão deixa a população maior e mais estável?",
+  "previsao": "Com 60 a população sobe rápido e despenca; com 480 fica pequena mas estável; 120 e 240 ficam no meio.",
+  "familia": "Sonda",
+  "eixo": "Divisão",
+  "fenomeno": "População",
+  "prova": "média vs régua",
+  "veredito": "Errou",
+  "selo": "Rascunho",
+  "resultado": "60→157, 120→190, 240→152, 480→170: tudo dentro do ruído da régua.",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {
+    "DIV-MIN": [
+     120.0,
+     240.0,
+     480.0,
+     60.0
+    ]
+   },
+   "seeds": [
+    "111"
+   ],
+   "n_seeds": 1,
+   "n_condicoes": 4,
+   "n_placas": 4,
+   "ticks": 300000
+  },
+  "codigo_mundo": "Âncora 1000 + DIV-MIN 120.0/240.0/480.0/60.0"
+ },
+ {
+  "id": "BAT-0012",
+  "arquivo": "baterias/BAT-0012.json",
+  "nome": "Sol que anda (v3): quanto movimento a população aguenta?",
+  "tese_antiga": "informação",
+  "pergunta": "A partir de que velocidade do sol a população não consegue mais seguir a luz?",
+  "previsao": "Parado e 0,25 chegam vivos a 300 mil ticks; 0,5 oscila forte; com 1 a população morre antes de 40 mil ticks.",
+  "familia": "Sonda",
+  "eixo": "Luz",
+  "fenomeno": "Sobrevivência",
+  "prova": "k/n vivas",
+  "veredito": "Errou",
+  "selo": "Rascunho",
+  "resultado": "Sol parado vivo (Reproduzir 99%); 0,25, 0,5 e 1 morreram com fito farto.",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 60,
+   "botoes_mexidos": {
+    "SOL-ERRANTE": [
+     0.25,
+     0.5,
+     1.0
+    ],
+    "MANCHA": [
+     450.0
+    ]
+   },
+   "seeds": [
+    "91"
+   ],
+   "n_seeds": 1,
+   "n_condicoes": 4,
+   "n_placas": 4,
+   "ticks": 300000
+  },
+  "codigo_mundo": "Âncora 1000 + SOL-ERRANTE 0.25/0.5/1.0 MANCHA 450.0"
+ },
+ {
+  "id": "BAT-0013",
+  "arquivo": "baterias/BAT-0013.json",
+  "nome": "Sol que anda (v4): o limite de velocidade",
+  "tese_antiga": "informação",
+  "pergunta": "Existe uma velocidade do sol baixa o bastante para a população acompanhar?",
+  "previsao": "0,05 fica viva como o sol parado; 0,2 morre como 0,25; o limite está perto de 0,1.",
+  "familia": "Sonda",
+  "eixo": "Luz",
+  "fenomeno": "Sobrevivência",
+  "prova": "k/n vivas",
+  "veredito": "Errou",
+  "selo": "Rascunho",
+  "resultado": "Não monotônico: 0,1 viveu nas 2 seeds, 0,05 morreu nas 2. Largada com 60 fitos é frágil.",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 60,
+   "botoes_mexidos": {
+    "SOL-ERRANTE": [
+     0.05,
+     0.1,
+     0.2
+    ],
+    "MANCHA": [
+     450.0
+    ]
+   },
+   "seeds": [
+    "131",
+    "132"
+   ],
+   "n_seeds": 2,
+   "n_condicoes": 4,
+   "n_placas": 8,
+   "ticks": 300000
+  },
+  "codigo_mundo": "Âncora 1000 + SOL-ERRANTE 0.05/0.1/0.2 MANCHA 450.0"
+ },
+ {
+  "id": "BAT-0014",
+  "arquivo": "baterias/BAT-0014.json",
+  "nome": "Canibalismo caro",
+  "tese_antiga": "estratégia",
+  "pergunta": "Encarecer a fagocitose troca canibalismo por comer fito, e muda os sensores lidos?",
+  "previsao": "Com 2,5 ou mais, a fração de mortes por fagocitose cai de 80% para menos de 40%, a população sobe e os sensores lidos também.",
+  "familia": "Sonda",
+  "eixo": "Predação",
+  "fenomeno": "Regime",
+  "prova": "% mortes por fagocitose",
+  "veredito": "Em parte",
+  "selo": "Rascunho",
+  "resultado": "0,4→170 células; 5→834, Reproduzir 100%. Não monotônico com 1 seed.",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {
+    "PRED": [
+     0.4,
+     1.2,
+     2.5,
+     5.0
+    ]
+   },
+   "seeds": [
+    "141"
+   ],
+   "n_seeds": 1,
+   "n_condicoes": 4,
+   "n_placas": 4,
+   "ticks": 300000
+  },
+  "codigo_mundo": "Âncora 1000 + PRED 0.4/1.2/2.5/5.0"
+ },
+ {
+  "id": "BAT-0015",
+  "arquivo": "baterias/BAT-0015.json",
+  "nome": "Degeneração do Reproduzir: falta de luz?",
+  "tese_antiga": "degeneração",
+  "pergunta": "Quanto menor a área com luz, mais a célula vira só reprodução?",
+  "previsao": "O Reproduzir sobe conforme a mancha encolhe: placa inteira abaixo de 15%, mancha de 300 acima de 80%.",
+  "familia": "Sonda",
+  "eixo": "Luz",
+  "fenomeno": "Degeneração",
+  "prova": "% Reproduzir",
+  "veredito": "Errou",
+  "selo": "Rascunho",
+  "resultado": "Mancha 600 → Reproduzir 45%; mancha 450 morreu; 300 → 0%. Não monotônico.",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 60,
+   "botoes_mexidos": {
+    "MANCHA": [
+     300.0,
+     450.0,
+     600.0
+    ]
+   },
+   "seeds": [
+    "151"
+   ],
+   "n_seeds": 1,
+   "n_condicoes": 4,
+   "n_placas": 4,
+   "ticks": 300000
+  },
+  "codigo_mundo": "Âncora 1000 + MANCHA 300.0/450.0/600.0"
+ },
+ {
+  "id": "BAT-0016",
+  "arquivo": "baterias/BAT-0016.json",
+  "nome": "Placa grande: 2.000 × 2.000",
+  "tese_antiga": "calibração",
+  "pergunta": "A população cresce na proporção da área (uns 4 × 168 ≈ 670 células)?",
+  "previsao": "As 2 placas chegam vivas a 300 mil ticks com 450 a 900 células.",
+  "familia": "Régua",
+  "eixo": "Escala",
+  "fenomeno": "População",
+  "prova": "faixa entre seeds",
+  "veredito": "Acertou",
+  "selo": "Indício",
+  "resultado": "~780 células nas 2 seeds, regime canibal.",
+  "mundo": {
+   "bioma": "Continente 2000",
+   "lado": 2000.0,
+   "fundadoras": 80,
+   "colonias_fito": 160,
+   "aquecer": 400,
+   "botoes_mexidos": {},
+   "seeds": [
+    "161",
+    "162"
+   ],
+   "n_seeds": 2,
+   "n_condicoes": 1,
+   "n_placas": 2,
+   "ticks": 300000
+  },
+  "codigo_mundo": "Continente 2000"
+ },
+ {
+  "id": "BAT-0017",
+  "arquivo": "baterias/BAT-0017.json",
+  "nome": "Dois regimes: canibais ou reprodutores?",
+  "tese_antiga": "degeneração",
+  "pergunta": "Com que frequência a mesma regra cai em cada regime, e já dá para ver a diferença aos 100 mil ticks?",
+  "previsao": "De 1 a 3 das 8 placas vão para o regime reprodutor (mais de 600 células e Reproduzir acima de 80%); as outras ficam entre 100 e 250 células.",
+  "familia": "Censo",
+  "eixo": "Base",
+  "fenomeno": "Regime",
+  "prova": "k/n reprodutoras",
+  "veredito": "Acertou",
+  "selo": "Firme",
+  "resultado": "7 de 8 canibais; só a seed 101 vira reprodutora. Regime é decidido pela seed.",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {},
+   "seeds": [
+    "101",
+    "171",
+    "172",
+    "173",
+    "174",
+    "175",
+    "176",
+    "177"
+   ],
+   "n_seeds": 8,
+   "n_condicoes": 1,
+   "n_placas": 8,
+   "ticks": 100000
+  },
+  "codigo_mundo": "Âncora 1000"
+ },
+ {
+  "id": "BAT-0018",
+  "arquivo": "baterias/BAT-0018.json",
+  "nome": "Canibalismo caro (v2, com réplicas)",
+  "tese_antiga": "estratégia",
+  "pergunta": "Encarecer a fagocitose troca canibalismo por comer fito e aumenta a população, de forma consistente entre seeds?",
+  "previsao": "Com 5, nas 4 seeds a fagocitose cai para menos da metade das mortes e a população fica acima da âncora (mais de 250 células).",
+  "familia": "Duelo",
+  "eixo": "Predação",
+  "fenomeno": "Regime",
+  "prova": "k/n reprodutoras + pareado",
+  "veredito": "Acertou",
+  "selo": "Firme",
+  "resultado": "Custo 0,4: 0 de 4 reprodutoras. Custo 5: 3 de 4 (862–889 células).",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {
+    "PRED": [
+     0.4,
+     5.0
+    ]
+   },
+   "seeds": [
+    "181",
+    "182",
+    "183",
+    "184"
+   ],
+   "n_seeds": 4,
+   "n_condicoes": 2,
+   "n_placas": 8,
+   "ticks": 100000
+  },
+  "codigo_mundo": "Âncora 1000 + PRED 0.4/5.0"
+ },
+ {
+  "id": "BAT-0019",
+  "arquivo": "baterias/BAT-0019.json",
+  "nome": "Sol que anda (v5, com réplicas)",
+  "tese_antiga": "informação",
+  "pergunta": "Com réplicas, o sol andando devagar (0,1) mata mais placas que o sol parado?",
+  "previsao": "Parado: 3 ou 4 das 4 vivas. Andando 0,1: 2 ou menos vivas, e as vivas com mais sensores lidos.",
+  "familia": "Duelo",
+  "eixo": "Luz",
+  "fenomeno": "Sobrevivência",
+  "prova": "k/n vivas",
+  "veredito": "Acertou",
+  "selo": "Indício",
+  "resultado": "Placa 1.000: parado 4/4 vivas; sol a 0,1, 2/4.",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {
+    "SOL-ERRANTE": [
+     0.1
+    ],
+    "MANCHA": [
+     450.0
+    ]
+   },
+   "seeds": [
+    "191",
+    "192",
+    "193",
+    "194"
+   ],
+   "n_seeds": 4,
+   "n_condicoes": 2,
+   "n_placas": 8,
+   "ticks": 100000
+  },
+  "codigo_mundo": "Âncora 1000 + SOL-ERRANTE 0.1 MANCHA 450.0"
+ },
+ {
+  "id": "BAT-0020",
+  "arquivo": "baterias/BAT-0020.json",
+  "nome": "Canibalismo caro: custos do meio",
+  "tese_antiga": "estratégia",
+  "pergunta": "O efeito de encarecer a fagocitose cresce aos poucos ou aparece de uma vez?",
+  "previsao": "Gradual: com 1,2 a população fica um pouco acima da âncora; com 2,5, perto do que a BAT-0018 mostrar para 5.",
+  "familia": "Varredura",
+  "eixo": "Predação",
+  "fenomeno": "Regime",
+  "prova": "k/n reprodutoras",
+  "veredito": "Errou",
+  "selo": "Firme",
+  "resultado": "1,2 → 1/4; 2,5 → 0/4. Não é gradual.",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {
+    "PRED": [
+     1.2,
+     2.5
+    ]
+   },
+   "seeds": [
+    "181",
+    "182",
+    "183",
+    "184"
+   ],
+   "n_seeds": 4,
+   "n_condicoes": 2,
+   "n_placas": 8,
+   "ticks": 100000
+  },
+  "codigo_mundo": "Âncora 1000 + PRED 1.2/2.5"
+ },
+ {
+  "id": "BAT-0021",
+  "arquivo": "baterias/BAT-0021.json",
+  "nome": "Membrana do fito: colônia mínima menor",
+  "tese_antiga": "ambiente",
+  "pergunta": "Baixar o mínimo de colônia faz o fito formar membrana dentro de 100 mil ticks?",
+  "previsao": "Sim: com 3 aparecem colônias com membrana nas 4 seeds; com 8, quase nenhuma. As células comem menos fito protegido e a população cai um pouco.",
+  "familia": "Duelo",
+  "eixo": "Fito",
+  "fenomeno": "População",
+  "prova": "média por condição",
+  "veredito": "Sem resposta",
+  "selo": "Cega",
+  "resultado": "Colônia mín. 3: média 175; 8: 141. O registro não conta membranas.",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {
+    "MEMBRANA": [
+     3.0,
+     8.0
+    ]
+   },
+   "seeds": [
+    "211",
+    "212",
+    "213",
+    "214"
+   ],
+   "n_seeds": 4,
+   "n_condicoes": 2,
+   "n_placas": 8,
+   "ticks": 100000
+  },
+  "codigo_mundo": "Âncora 1000 + MEMBRANA 3.0/8.0"
+ },
+ {
+  "id": "BAT-0022",
+  "arquivo": "baterias/BAT-0022.json",
+  "nome": "Placa grande curta: 2.000 com 4 seeds",
+  "tese_antiga": "escala",
+  "pergunta": "A placa grande sempre fica estável e no regime canibal?",
+  "previsao": "Sim: as 4 seeds acima de 500 células, nenhuma com Reproduzir acima de 50%.",
+  "familia": "Régua",
+  "eixo": "Escala",
+  "fenomeno": "Regime",
+  "prova": "k/n vivas + k/n reprodutoras",
+  "veredito": "Acertou",
+  "selo": "Firme",
+  "resultado": "4/4 vivas, 471–667 células, canibais. Com a 0016: 6/6 placas grandes estáveis.",
+  "mundo": {
+   "bioma": "Continente 2000",
+   "lado": 2000.0,
+   "fundadoras": 80,
+   "colonias_fito": 160,
+   "aquecer": 400,
+   "botoes_mexidos": {},
+   "seeds": [
+    "221",
+    "222",
+    "223",
+    "224"
+   ],
+   "n_seeds": 4,
+   "n_condicoes": 1,
+   "n_placas": 4,
+   "ticks": 100000
+  },
+  "codigo_mundo": "Continente 2000"
+ },
+ {
+  "id": "BAT-0023",
+  "arquivo": "baterias/BAT-0023.json",
+  "nome": "Refúgio: sol que anda em placa de 1.500",
+  "tese_antiga": "ambiente",
+  "pergunta": "Placa maior salva as populações do sol que anda?",
+  "previsao": "Não: mais escuro em volta, mais mortes; sol andando deixa no máximo 2 de 4 vivas, como na BAT-0019.",
+  "familia": "Duelo",
+  "eixo": "Luz",
+  "fenomeno": "Sobrevivência",
+  "prova": "k/n vivas",
+  "veredito": "Errou",
+  "selo": "Caiu",
+  "resultado": "Placa 1.500: sol andando 4/4 vivas e mais células. Não durou a 300 mil (BAT-0031).",
+  "mundo": {
+   "bioma": "Planície 1500",
+   "lado": 1500.0,
+   "fundadoras": 45,
+   "colonias_fito": 90,
+   "aquecer": 225,
+   "botoes_mexidos": {
+    "SOL-ERRANTE": [
+     0.1
+    ],
+    "MANCHA": [
+     450.0
+    ]
+   },
+   "seeds": [
+    "231",
+    "232",
+    "233",
+    "234"
+   ],
+   "n_seeds": 4,
+   "n_condicoes": 2,
+   "n_placas": 8,
+   "ticks": 100000
+  },
+  "codigo_mundo": "Planície 1500 + SOL-ERRANTE 0.1 MANCHA 450.0"
+ },
+ {
+  "id": "BAT-0024",
+  "arquivo": "baterias/BAT-0024.json",
+  "nome": "Virada fina: fagocitar entre 2,5 e 5",
+  "tese_antiga": "estratégia",
+  "pergunta": "Em que custo de fagocitar a placa passa a preferir o regime reprodutor?",
+  "previsao": "Perto de 4: com 3,5 no máximo 1 de 4 reprodutora; com 4,25, 2 ou mais.",
+  "familia": "Varredura",
+  "eixo": "Predação",
+  "fenomeno": "Regime",
+  "prova": "k/n reprodutoras",
+  "veredito": "Errou",
+  "selo": "Firme",
+  "resultado": "3,5 → 3/4; 4,25 → 4/4. A virada é antes de 4.",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {
+    "PRED": [
+     3.5,
+     4.25
+    ]
+   },
+   "seeds": [
+    "181",
+    "182",
+    "183",
+    "184"
+   ],
+   "n_seeds": 4,
+   "n_condicoes": 2,
+   "n_placas": 8,
+   "ticks": 100000
+  },
+  "codigo_mundo": "Âncora 1000 + PRED 3.5/4.25"
+ },
+ {
+  "id": "BAT-0025",
+  "arquivo": "baterias/BAT-0025.json",
+  "nome": "Refúgio v2: sol que anda em 1.500, seeds novas",
+  "tese_antiga": "ambiente",
+  "pergunta": "Em placa de 1.500, o sol andando a 0,1 dá mais células que o sol parado?",
+  "previsao": "Sim: o sol andando espalha a luz e alimenta mais colônias; média de células maior que a do parado.",
+  "familia": "Réplica",
+  "eixo": "Luz",
+  "fenomeno": "População",
+  "prova": "média por condição",
+  "veredito": "Acertou",
+  "selo": "Caiu",
+  "resultado": "Replicou a 0023 a 100 mil (parado ~75, andando ~280). Caiu a 300 mil.",
+  "mundo": {
+   "bioma": "Planície 1500",
+   "lado": 1500.0,
+   "fundadoras": 45,
+   "colonias_fito": 90,
+   "aquecer": 225,
+   "botoes_mexidos": {
+    "SOL-ERRANTE": [
+     0.1
+    ],
+    "MANCHA": [
+     450.0
+    ]
+   },
+   "seeds": [
+    "235",
+    "236",
+    "237",
+    "238"
+   ],
+   "n_seeds": 4,
+   "n_condicoes": 2,
+   "n_placas": 8,
+   "ticks": 100000
+  },
+  "codigo_mundo": "Planície 1500 + SOL-ERRANTE 0.1 MANCHA 450.0"
+ },
+ {
+  "id": "BAT-0026",
+  "arquivo": "baterias/BAT-0026.json",
+  "nome": "Âncora longa: o regime canibal se mantém?",
+  "tese_antiga": "escala",
+  "pergunta": "O regime canibal é estável ou vira reprodutor com o tempo?",
+  "previsao": "Estável: as 4 seguem com 80 a 200 células e Reproduzir abaixo de 30% no tick 300 mil.",
+  "familia": "Esticada",
+  "eixo": "Mente",
+  "fenomeno": "Cérebro",
+  "prova": "pareado por seed",
+  "veredito": "Em parte",
+  "selo": "Firme",
+  "resultado": "Regime canibal se manteve a 300 mil, mas sensores caíram de 6 para 1,4–4,0 em 3 de 4 seeds.",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {},
+   "seeds": [
+    "171",
+    "172",
+    "173",
+    "174"
+   ],
+   "n_seeds": 4,
+   "n_condicoes": 1,
+   "n_placas": 4,
+   "ticks": 300000
+  },
+  "codigo_mundo": "Âncora 1000"
+ },
+ {
+  "id": "BAT-0027",
+  "arquivo": "baterias/BAT-0027.json",
+  "nome": "Virada fina 2: fagocitar a 3 e 3,25",
+  "tese_antiga": "estratégia",
+  "pergunta": "A virada para o regime reprodutor acontece antes ou depois de 3?",
+  "previsao": "Depois: com 3, no máximo 1 de 4 reprodutora; com 3,25, 2 de 4.",
+  "familia": "Varredura",
+  "eixo": "Predação",
+  "fenomeno": "Regime",
+  "prova": "k/n reprodutoras",
+  "veredito": "Errou",
+  "selo": "Firme",
+  "resultado": "3 → 3/4; 3,25 → 1/4. Entre 3 e 3,5 a seed decide.",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {
+    "PRED": [
+     3.0,
+     3.25
+    ]
+   },
+   "seeds": [
+    "181",
+    "182",
+    "183",
+    "184"
+   ],
+   "n_seeds": 4,
+   "n_condicoes": 2,
+   "n_placas": 8,
+   "ticks": 100000
+  },
+  "codigo_mundo": "Âncora 1000 + PRED 3.0/3.25"
+ },
+ {
+  "id": "BAT-0028",
+  "arquivo": "baterias/BAT-0028.json",
+  "nome": "Cérebro de graça: sensor sem custo na âncora longa",
+  "tese_antiga": "mente",
+  "pergunta": "Sem custo de sensor, o cérebro para de encolher no regime canibal?",
+  "previsao": "Sim: com custo zero os sensores lidos ficam perto de 7 no tick 300 mil; com o de fábrica, caem como na BAT-0026.",
+  "familia": "Duelo",
+  "eixo": "Mente",
+  "fenomeno": "Cérebro",
+  "prova": "pareado por seed",
+  "veredito": "Acertou",
+  "selo": "Caiu",
+  "resultado": "Sensor grátis: média 5,4 contra 3,9. Não replicou com seeds novas (BAT-0034).",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {
+    "SENSOR": [
+     0.0,
+     0.0015
+    ]
+   },
+   "seeds": [
+    "171",
+    "172",
+    "173",
+    "174"
+   ],
+   "n_seeds": 4,
+   "n_condicoes": 2,
+   "n_placas": 8,
+   "ticks": 300000
+  },
+  "codigo_mundo": "Âncora 1000 + SENSOR 0.0/0.0015"
+ },
+ {
+  "id": "BAT-0029",
+  "arquivo": "baterias/BAT-0029.json",
+  "nome": "Refúgio v3: velocidade do sol em placa de 1.500",
+  "tese_antiga": "ambiente",
+  "pergunta": "O benefício do sol que anda cresce com a velocidade ou tem um ponto ótimo?",
+  "previsao": "Ponto ótimo perto de 0,1: com 0,05 fica entre o parado e o 0,1; com 0,2 as populações caem.",
+  "familia": "Varredura",
+  "eixo": "Luz",
+  "fenomeno": "População",
+  "prova": "média por condição",
+  "veredito": "Acertou",
+  "selo": "Caiu",
+  "resultado": "Ótimo de velocidade perto de 0,1 a 100 mil. Benefício não durou (BAT-0031).",
+  "mundo": {
+   "bioma": "Planície 1500",
+   "lado": 1500.0,
+   "fundadoras": 45,
+   "colonias_fito": 90,
+   "aquecer": 225,
+   "botoes_mexidos": {
+    "SOL-ERRANTE": [
+     0.05,
+     0.2
+    ],
+    "MANCHA": [
+     450.0
+    ]
+   },
+   "seeds": [
+    "235",
+    "236",
+    "237",
+    "238"
+   ],
+   "n_seeds": 4,
+   "n_condicoes": 2,
+   "n_placas": 8,
+   "ticks": 100000
+  },
+  "codigo_mundo": "Planície 1500 + SOL-ERRANTE 0.05/0.2 MANCHA 450.0"
+ },
+ {
+  "id": "BAT-0030",
+  "arquivo": "baterias/BAT-0030.json",
+  "nome": "Zona de transição: fagocitar a 3 com 8 seeds novas",
+  "tese_antiga": "estratégia",
+  "pergunta": "Com custo 3, qual a chance de uma placa virar reprodutora?",
+  "previsao": "Cerca de metade: 3 a 5 das 8 placas reprodutoras.",
+  "familia": "Censo",
+  "eixo": "Predação",
+  "fenomeno": "Regime",
+  "prova": "k/n reprodutoras",
+  "veredito": "Errou",
+  "selo": "Firme",
+  "resultado": "Custo 3: 6 de 8 reprodutoras. Somando a 0027: 9 de 12.",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {
+    "PRED": [
+     3.0
+    ]
+   },
+   "seeds": [
+    "185",
+    "186",
+    "187",
+    "188",
+    "189",
+    "190",
+    "191",
+    "192"
+   ],
+   "n_seeds": 8,
+   "n_condicoes": 1,
+   "n_placas": 8,
+   "ticks": 100000
+  },
+  "codigo_mundo": "Âncora 1000 + PRED 3.0"
+ },
+ {
+  "id": "BAT-0031",
+  "arquivo": "baterias/BAT-0031.json",
+  "nome": "Refúgio longo: sol a 0,1 em 1.500 por 300 mil ticks",
+  "tese_antiga": "escala",
+  "pergunta": "As populações alimentadas pelo sol que anda continuam grandes no longo prazo?",
+  "previsao": "Sim: as 4 vivas no tick 300 mil, média acima de 200 células.",
+  "familia": "Esticada",
+  "eixo": "Luz",
+  "fenomeno": "Sobrevivência",
+  "prova": "k/n vivas",
+  "veredito": "Errou",
+  "selo": "Firme",
+  "resultado": "Sol a 0,1 em 1.500 a 300 mil: 2/4 vivas (eram 4/4 a 100 mil). Derruba o refúgio.",
+  "mundo": {
+   "bioma": "Planície 1500",
+   "lado": 1500.0,
+   "fundadoras": 45,
+   "colonias_fito": 90,
+   "aquecer": 225,
+   "botoes_mexidos": {
+    "SOL-ERRANTE": [
+     0.1
+    ],
+    "MANCHA": [
+     450.0
+    ]
+   },
+   "seeds": [
+    "235",
+    "236",
+    "237",
+    "238"
+   ],
+   "n_seeds": 4,
+   "n_condicoes": 1,
+   "n_placas": 4,
+   "ticks": 300000
+  },
+  "codigo_mundo": "Planície 1500 + SOL-ERRANTE 0.1 MANCHA 450.0"
+ },
+ {
+  "id": "BAT-0032",
+  "arquivo": "baterias/BAT-0032.json",
+  "nome": "Sol que anda na placa de 2.000",
+  "tese_antiga": "ambiente",
+  "pergunta": "O efeito de refúgio do sol que anda fica mais forte numa placa ainda maior?",
+  "previsao": "Sim: com o sol andando, 4 de 4 vivas e mais células que com o sol parado.",
+  "familia": "Duelo",
+  "eixo": "Luz",
+  "fenomeno": "Sobrevivência",
+  "prova": "k/n vivas",
+  "veredito": "Errou",
+  "selo": "Indício",
+  "resultado": "Placa 2.000: parado 3/4 vivas; andando 1/4.",
+  "mundo": {
+   "bioma": "Continente 2000",
+   "lado": 2000.0,
+   "fundadoras": 80,
+   "colonias_fito": 160,
+   "aquecer": 400,
+   "botoes_mexidos": {
+    "SOL-ERRANTE": [
+     0.1
+    ],
+    "MANCHA": [
+     600.0
+    ]
+   },
+   "seeds": [
+    "241",
+    "242",
+    "243",
+    "244"
+   ],
+   "n_seeds": 4,
+   "n_condicoes": 2,
+   "n_placas": 8,
+   "ticks": 100000
+  },
+  "codigo_mundo": "Continente 2000 + SOL-ERRANTE 0.1 MANCHA 600.0"
+ },
+ {
+  "id": "BAT-0033",
+  "arquivo": "baterias/BAT-0033.json",
+  "nome": "Cérebro de graça v2: pensar também sem custo",
+  "tese_antiga": "mente",
+  "pergunta": "Zerando também o custo de pensar, o cérebro para de encolher em todas as seeds?",
+  "previsao": "Sim: as 4 seeds terminam com 6 ou mais sensores lidos e 6 ou mais nós ativos.",
+  "familia": "Duelo",
+  "eixo": "Mente",
+  "fenomeno": "Cérebro",
+  "prova": "pareado com controle emprestado",
+  "veredito": "Em parte",
+  "selo": "Caiu",
+  "resultado": "Sensor e mente grátis: 7,1 sensores (fábrica 3,9). Não replicou nas seeds 175–178 (BAT-0037).",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {
+    "SENSOR": [
+     0.0
+    ],
+    "MENTE": [
+     0.0
+    ]
+   },
+   "seeds": [
+    "171",
+    "172",
+    "173",
+    "174"
+   ],
+   "n_seeds": 4,
+   "n_condicoes": 1,
+   "n_placas": 4,
+   "ticks": 300000
+  },
+  "codigo_mundo": "Âncora 1000 + SENSOR 0.0 MENTE 0.0"
+ },
+ {
+  "id": "BAT-0034",
+  "arquivo": "baterias/BAT-0034.json",
+  "nome": "Cérebro de graça v3: replicar com seeds novas",
+  "tese_antiga": "mente",
+  "pergunta": "O sensor sem custo segura o cérebro também em seeds novas?",
+  "previsao": "Sim: média de sensores lidos no tick 300 mil pelo menos 1,5 acima com custo zero.",
+  "familia": "Réplica",
+  "eixo": "Mente",
+  "fenomeno": "Cérebro",
+  "prova": "pareado por seed",
+  "veredito": "Errou",
+  "selo": "Firme",
+  "resultado": "Sensor grátis 6,0 contra fábrica 6,2: derrubou a BAT-0028.",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {
+    "SENSOR": [
+     0.0,
+     0.0015
+    ]
+   },
+   "seeds": [
+    "175",
+    "176",
+    "177",
+    "178"
+   ],
+   "n_seeds": 4,
+   "n_condicoes": 2,
+   "n_placas": 8,
+   "ticks": 300000
+  },
+  "codigo_mundo": "Âncora 1000 + SENSOR 0.0/0.0015"
+ },
+ {
+  "id": "BAT-0035",
+  "arquivo": "baterias/BAT-0035.json",
+  "nome": "Controle do refúgio longo: sol parado em 1.500 por 300 mil ticks",
+  "tese_antiga": "ambiente",
+  "pergunta": "No longo prazo, o sol parado segura mais ou menos placas que o sol andando a 0,1?",
+  "previsao": "Parecido: 2 ou 3 de 4 vivas, sem diferença clara para o sol andando (2 de 4).",
+  "familia": "Esticada",
+  "eixo": "Luz",
+  "fenomeno": "Sobrevivência",
+  "prova": "k/n vivas (controle)",
+  "veredito": "Acertou",
+  "selo": "Firme",
+  "resultado": "Sol parado em 1.500 a 300 mil: 2/4 vivas, igual ao andando.",
+  "mundo": {
+   "bioma": "Planície 1500",
+   "lado": 1500.0,
+   "fundadoras": 45,
+   "colonias_fito": 90,
+   "aquecer": 225,
+   "botoes_mexidos": {
+    "MANCHA": [
+     450.0
+    ]
+   },
+   "seeds": [
+    "235",
+    "236",
+    "237",
+    "238"
+   ],
+   "n_seeds": 4,
+   "n_condicoes": 1,
+   "n_placas": 4,
+   "ticks": 300000
+  },
+  "codigo_mundo": "Planície 1500 + MANCHA 450.0"
+ },
+ {
+  "id": "BAT-0036",
+  "arquivo": "baterias/BAT-0036.json",
+  "nome": "Pensar de graça: custo mental zero com 8 seeds",
+  "tese_antiga": "mente",
+  "pergunta": "Zerar só o custo de pensar já segura o cérebro?",
+  "previsao": "Sim: média de sensores lidos acima de 6,5 nas 8 seeds (as de fábrica deram 5,0).",
+  "familia": "Duelo",
+  "eixo": "Mente",
+  "fenomeno": "Cérebro",
+  "prova": "pareado com controle emprestado",
+  "veredito": "Errou",
+  "selo": "Indício",
+  "resultado": "Mente grátis: média 6,4 contra 5,0; 5 de 8 seeds subiram. Efeito menor que a variação entre seeds.",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {
+    "MENTE": [
+     0.0
+    ]
+   },
+   "seeds": [
+    "171",
+    "172",
+    "173",
+    "174",
+    "175",
+    "176",
+    "177",
+    "178"
+   ],
+   "n_seeds": 8,
+   "n_condicoes": 1,
+   "n_placas": 8,
+   "ticks": 300000
+  },
+  "codigo_mundo": "Âncora 1000 + MENTE 0.0"
+ },
+ {
+  "id": "BAT-0037",
+  "arquivo": "baterias/BAT-0037.json",
+  "nome": "Cérebro de graça v4: replicar a BAT-0033 com seeds novas",
+  "tese_antiga": "mente",
+  "pergunta": "Com sensor e mente de graça, o cérebro fica grande também nas seeds 175 a 178?",
+  "previsao": "Sim: média de sensores lidos acima de 7 (fábrica nessas seeds: 6,2).",
+  "familia": "Réplica",
+  "eixo": "Mente",
+  "fenomeno": "Cérebro",
+  "prova": "pareado com controle emprestado",
+  "veredito": "Errou",
+  "selo": "Firme",
+  "resultado": "Sensor e mente grátis: 6,3 contra 6,2. Derrubou a BAT-0033.",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {
+    "SENSOR": [
+     0.0
+    ],
+    "MENTE": [
+     0.0
+    ]
+   },
+   "seeds": [
+    "175",
+    "176",
+    "177",
+    "178"
+   ],
+   "n_seeds": 4,
+   "n_condicoes": 1,
+   "n_placas": 4,
+   "ticks": 300000
+  },
+  "codigo_mundo": "Âncora 1000 + SENSOR 0.0 MENTE 0.0"
+ },
+ {
+  "id": "BAT-0038",
+  "arquivo": "baterias/BAT-0038.json",
+  "nome": "FP-1a · Custo da briga: 0,4, 2,5 e 3,5",
+  "tese_antiga": "falcão-pombo",
+  "pergunta": "A fração de falcões cai aos poucos com C (como prevê o Falcão-Pombo, perto de V/C) ou despenca de uma vez?",
+  "previsao": "Despenca: fração de falcões parecida em 0,4 e 2,5 e perto de zero em 3,5 em pelo menos 6 de 8 seeds. A eficiência (mortes por fagocitose por célula-tick de Fagocitar) sobe com C entre os canibais.",
+  "familia": "Varredura",
+  "eixo": "Predação",
+  "fenomeno": "Mistura",
+  "prova": "k/n reprodutoras + pareado por seed + Mann-Whitney e Spearman da fração de falcões",
+  "veredito": "Em parte",
+  "selo": "Indício",
+  "resultado": "Falcões caem já em 2,5 (0,30 → 0,06; p<0,001), não só em 3,5. Eficiência sobe 0,4→2,5 em 6 de 6 seeds canibais (2,9 → 30,8). Reprodutoras: 0/8, 2/8, 5/8.",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {
+    "PRED": [
+     0.4,
+     2.5,
+     3.5
+    ]
+   },
+   "seeds": [
+    "301",
+    "302",
+    "303",
+    "304",
+    "305",
+    "306",
+    "307",
+    "308"
+   ],
+   "n_seeds": 8,
+   "n_condicoes": 3,
+   "n_placas": 24,
+   "ticks": 100000
+  },
+  "codigo_mundo": "Âncora 1000 + PRED 0.4/2.5/3.5"
+ },
+ {
+  "id": "BAT-0039",
+  "arquivo": "baterias/BAT-0039.json",
+  "nome": "FP-1b · Custo da briga: 1,5, 3 e 5",
+  "tese_antiga": "falcão-pombo",
+  "pergunta": "Onde fica a fração de falcões entre os pontos da BAT-0038, e a zona de 3 continua decidida pela seed?",
+  "previsao": "Em 1,5 igual a 0,4; em 3, metade das seeds reprodutoras (IC95 largo); em 5, 7 de 8 reprodutoras.",
+  "familia": "Varredura",
+  "eixo": "Predação",
+  "fenomeno": "Mistura",
+  "prova": "k/n reprodutoras + pareado por seed + Mann-Whitney e Spearman da fração de falcões",
+  "veredito": "Em parte",
+  "selo": "Indício",
+  "resultado": "Reprodutoras: 1,5 → 2/8, 3 → 6/8, 5 → 7/8. Falcões 0,13 → 0,006 → 0,00002 (Spearman −0,64).",
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {
+    "PRED": [
+     1.5,
+     3.0,
+     5.0
+    ]
+   },
+   "seeds": [
+    "301",
+    "302",
+    "303",
+    "304",
+    "305",
+    "306",
+    "307",
+    "308"
+   ],
+   "n_seeds": 8,
+   "n_condicoes": 3,
+   "n_placas": 24,
+   "ticks": 100000
+  },
+  "codigo_mundo": "Âncora 1000 + PRED 1.5/3.0/5.0"
+ },
+ {
+  "id": "BAT-0040",
+  "arquivo": "baterias/BAT-0040.json",
+  "nome": "FP-2 · Ferimento: fadiga de fagocitar 0, 4 e 12",
+  "tese_antiga": "falcão-pombo",
+  "pergunta": "Brigar repetido custar mais (fadiga) reduz os falcões como o custo fixo, ou só os torna mais precisos?",
+  "previsao": "Fadiga alta mantém o regime canibal (diferente do custo fixo 3,5) mas sobe a eficiência da predação em pelo menos 30% e reduz o tempo com Fagocitar ligado.",
+  "familia": "Varredura",
+  "eixo": "Predação",
+  "fenomeno": "Precisão",
+  "prova": "pareado por seed + Mann-Whitney da eficiência da predação",
+  "veredito": null,
+  "selo": null,
+  "resultado": null,
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {},
+   "seeds": [
+    "301",
+    "302",
+    "303",
+    "304",
+    "305",
+    "306",
+    "307",
+    "308"
+   ],
+   "n_seeds": 8,
+   "n_condicoes": 3,
+   "n_placas": 24,
+   "ticks": 100000
+  },
+  "codigo_mundo": "Âncora 1000"
+ },
+ {
+  "id": "BAT-0041",
+  "arquivo": "baterias/BAT-0041.json",
+  "nome": "FP-3 · Presa gorda: mínimo de divisão 60, 120 e 240",
+  "tese_antiga": "falcão-pombo",
+  "pergunta": "Presa mais gorda (V maior) aumenta a fração de falcões?",
+  "previsao": "Sim: fração de falcões e parte das mortes por fagocitose sobem de 60 para 240 (Spearman positivo), sem mudar o tamanho da população além do ruído de 15% (BAT-0011).",
+  "familia": "Varredura",
+  "eixo": "Divisão",
+  "fenomeno": "Mistura",
+  "prova": "Spearman da fração de falcões contra o mínimo de divisão + média contra a Régua",
+  "veredito": null,
+  "selo": null,
+  "resultado": null,
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {
+    "DIV-MIN": [
+     120.0,
+     240.0,
+     60.0
+    ]
+   },
+   "seeds": [
+    "301",
+    "302",
+    "303",
+    "304",
+    "305",
+    "306",
+    "307",
+    "308"
+   ],
+   "n_seeds": 8,
+   "n_condicoes": 3,
+   "n_placas": 24,
+   "ticks": 100000
+  },
+  "codigo_mundo": "Âncora 1000 + DIV-MIN 120.0/240.0/60.0"
+ },
+ {
+  "id": "BAT-0042",
+  "arquivo": "baterias/BAT-0042.json",
+  "nome": "FP-4 · Cérebro e falcões a longo prazo",
+  "tese_antiga": "falcão-pombo",
+  "pergunta": "O cérebro é maior onde há falcões (corrida armamentista) e encolhe onde só há pombas?",
+  "previsao": "Sim: sensores lidos com correlação positiva com a fração de falcões (Spearman ≥ 0,4) entre as 32 placas; reprodutoras com menos de 3 sensores.",
+  "familia": "Esticada",
+  "eixo": "Predação",
+  "fenomeno": "Cérebro",
+  "prova": "Spearman sensores × fração de falcões + pareado por seed",
+  "veredito": null,
+  "selo": null,
+  "resultado": null,
+  "mundo": {
+   "bioma": "Âncora 1000",
+   "lado": 1000.0,
+   "fundadoras": 20,
+   "colonias_fito": 40,
+   "aquecer": 100,
+   "botoes_mexidos": {
+    "PRED": [
+     0.4,
+     2.5,
+     3.0,
+     5.0
+    ]
+   },
+   "seeds": [
+    "301",
+    "302",
+    "303",
+    "304",
+    "305",
+    "306",
+    "307",
+    "308"
+   ],
+   "n_seeds": 8,
+   "n_condicoes": 4,
+   "n_placas": 32,
+   "ticks": 300000
+  },
+  "codigo_mundo": "Âncora 1000 + PRED 0.4/2.5/3.0/5.0"
+ }
+]
