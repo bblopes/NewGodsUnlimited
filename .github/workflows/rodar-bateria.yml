@@ -11,6 +11,7 @@
 # do .exe e volta para a mesma branch, em `execucoes/`; o RESUMO.md aparece
 # na página da execução (Summary), que abre no celular.
 name: Rodar bateria no Linux
+run-name: ${{ inputs.rodada && format('Rodada {0}', inputs.rodada) || 'Baterias avulsas' }} · ${{ inputs.baterias }}
 
 on:
   workflow_dispatch:
@@ -28,6 +29,10 @@ on:
         default: '330'
       nota:
         description: 'Nota que vai para o log (opcional)'
+        required: false
+        default: ''
+      rodada:
+        description: 'Nome da rodada (ex.: R-0010). Vazio = rodada avulsa, com o número da execução'
         required: false
         default: ''
 
@@ -129,3 +134,71 @@ jobs:
           name: execucao-${{ matrix.bateria }}
           path: saida/
           if-no-files-found: ignore
+
+  # V13.6.4: quando TODAS as baterias da execução terminam (bem ou mal), fecha a
+  # rodada. Junta os RESUMO.md num RODADA.md e grava rodadas/<rodada>/PRONTO.json
+  # na branch laboratorio. É esse arquivo que o Claude confere para saber que
+  # pode interpretar a rodada e disparar a próxima.
+  fechar:
+    needs: [preparar, rodar]
+    if: always() && needs.preparar.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: laboratorio
+          path: lab
+
+      - name: Juntar a rodada
+        env:
+          LISTA: ${{ needs.preparar.outputs.lista }}
+          RODADA: ${{ inputs.rodada }}
+          RESULTADO: ${{ needs.rodar.result }}
+          RUN_ID: ${{ github.run_id }}
+          EXECUCAO: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          cd lab
+          git pull -q --rebase origin laboratorio
+          nome=$(echo "${RODADA:-avulsa-$RUN_ID}" | tr -cd 'A-Za-z0-9._-')
+          destino="rodadas/$nome"
+          mkdir -p "$destino"
+          pastas='[]'; faltando='[]'
+          {
+            echo "# Rodada $nome"
+            echo
+            echo "Execução: $EXECUCAO · resultado das máquinas: **$RESULTADO** · fechada em $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo
+          } > "$destino/RODADA.md"
+          for bat in $(echo "$LISTA" | jq -r '.[]'); do
+            # A pasta desta bateria nesta execução: manifesto com o mesmo id e
+            # a nota com o endereço desta execução.
+            pasta=""
+            for m in execucoes/*/manifesto.json; do
+              [ -f "$m" ] || continue
+              if [ "$(jq -r '.bateria_id // ""' "$m")" = "$bat" ] && jq -r '.nota // ""' "$m" | grep -qF "$EXECUCAO"; then
+                pasta=$(dirname "$m")
+              fi
+            done
+            if [ -n "$pasta" ]; then
+              pastas=$(echo "$pastas" | jq -c --arg b "$bat" --arg p "$pasta" '. + [{bateria: $b, pasta: $p}]')
+              { cat "$pasta/RESUMO.md"; echo; echo "Log: \`$pasta\`"; echo; } >> "$destino/RODADA.md"
+            else
+              faltando=$(echo "$faltando" | jq -c --arg b "$bat" '. + [$b]')
+              { echo "## ❌ $bat"; echo; echo "Sem log nesta execução (a máquina falhou antes de gravar)."; echo; } >> "$destino/RODADA.md"
+            fi
+          done
+          jq -n --arg rodada "$nome" --arg run_id "$RUN_ID" --arg execucao "$EXECUCAO" \
+            --arg resultado "$RESULTADO" --arg fim "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --argjson baterias "$LISTA" --argjson logs "$pastas" --argjson faltando "$faltando" \
+            '{formato: 1, rodada: $rodada, run_id: $run_id, execucao: $execucao, resultado: $resultado,
+              fim: $fim, baterias: $baterias, logs: $logs, faltando: $faltando}' > "$destino/PRONTO.json"
+          cat "$destino/RODADA.md" >> "$GITHUB_STEP_SUMMARY"
+          git config user.name "ngu-laboratorio"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add rodadas
+          git commit -q -m "Rodada $nome fechada ($RESULTADO)"
+          for i in 1 2 3 4 5; do
+            git pull -q --rebase origin laboratorio && git push -q origin HEAD:laboratorio && exit 0
+            sleep $((i * 5))
+          done
+          exit 1
