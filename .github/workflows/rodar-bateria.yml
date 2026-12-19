@@ -172,10 +172,14 @@ jobs:
           for bat in $(echo "$LISTA" | jq -r '.[]'); do
             # A pasta desta bateria nesta execução: manifesto com o mesmo id e
             # a nota com o endereço desta execução.
+            # Bateria sem id (ex.: EXEMPLO) sai no log só com o nome.
+            nomebat=$(jq -r '.nome // ""' "baterias/$bat.json" 2>/dev/null || true)
             pasta=""
             for m in execucoes/*/manifesto.json; do
               [ -f "$m" ] || continue
-              if [ "$(jq -r '.bateria_id // ""' "$m")" = "$bat" ] && jq -r '.nota // ""' "$m" | grep -qF "$EXECUCAO"; then
+              id=$(jq -r '.bateria_id // ""' "$m"); nm=$(jq -r '.bateria // ""' "$m")
+              if { [ "$id" = "$bat" ] || { [ -z "$id" ] && [ -n "$nomebat" ] && [ "$nm" = "$nomebat" ]; }; } \
+                 && jq -r '.nota // ""' "$m" | grep -qF "$EXECUCAO"; then
                 pasta=$(dirname "$m")
               fi
             done
