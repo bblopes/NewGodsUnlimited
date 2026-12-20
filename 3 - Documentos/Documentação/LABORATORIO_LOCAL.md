@@ -17,6 +17,14 @@ Telegram: lê `avisos/` e repassa as mensagens do Lopes.
 | 18h30 | — | Nada novo começa. Fila que não cabe fica para amanhã (`pulada_hoje`). |
 | 19h00 | `ngu-secretario-fechar` | Chama o Claude para `relatorios/DIA-<dia>.md`, escreve `avisos/<dia>-fechamento.md`, tira o `EXPEDIENTE.lock`. |
 
+## Jornada contínua (V13.6.10): a madrugada inteira
+
+`secretario.py abrir --continuo --parar-em 06:30` abre uma jornada sem expediente. Ela atravessa a meia-noite, guarda o estado em `dias/AAAA-MM-DD-noite/` e fecha sozinha no ciclo que passar de `parar_em`, com o **relatório da manhã** em `relatorios/NOITE-AAAA-MM-DD.md` e o aviso `avisos/...-relatorio-da-manha.md`. O `fechar` das 19h não a encerra. Nada começa nos últimos 30 min (`continuo_ultimo_inicio_min`).
+
+Limites da noite (em `secretario.json`): `teto_tokens_continuo` (800 mil, entrada + saída sem cache) e `max_chamadas_claude` (12). O fechamento sempre tem a sua chamada, mesmo com o teto estourado.
+
+Segurança do git: o `instalar.sh` põe um gancho `pre-push` no clone que só deixa subir `refs/heads/laboratorio`. O Claude local não usa git para escrever; quem faz commit e push é o secretário. As instruções fixas do Claude local ficam no `CLAUDE.md` da branch `laboratorio`.
+
 ## Regras do secretário
 
 - No máximo `paralelo` baterias ao mesmo tempo (padrão 2), cada uma com `núcleos ÷ paralelo` threads.

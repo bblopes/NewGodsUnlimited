@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# V13.6.6: instala o secretário do laboratório no Linux do PC (WSL).
+# V13.6.6 (V13.6.10: atualiza o clone e trava o push na branch laboratorio): instala o secretário do laboratório no Linux do PC (WSL).
 #   bash instalar.sh [caminho do ngu-placa Linux]
 # Sem caminho, baixa o ngu-placa Linux da Release mais nova do GitHub (V13.6.7+).
 # Cria ~/laboratorio (clone da branch laboratorio, se ainda não existir),
@@ -9,6 +9,23 @@ AQUI=$(cd "$(dirname "$0")" && pwd)
 LAB="$HOME/laboratorio"
 if [ ! -d "$LAB/.git" ]; then
   git clone -b laboratorio https://github.com/bblopes/NewGodsUnlimited.git "$LAB" || mkdir -p "$LAB"
+else
+  git -C "$LAB" pull -q --ff-only origin laboratorio || echo "AVISO: não deu para atualizar $LAB (mudanças locais?)"
+fi
+# V13.6.10: trava no git. Daqui só sai push para a branch laboratorio, nunca para a main.
+if [ -d "$LAB/.git" ]; then
+  cat > "$LAB/.git/hooks/pre-push" <<'GANCHO'
+#!/bin/sh
+# Instalado pelo instalar.sh do laboratório (V13.6.10): só a branch laboratorio sobe daqui.
+while read -r _local _sha remoto _rsha; do
+  if [ "$remoto" != "refs/heads/laboratorio" ]; then
+    echo "pre-push: bloqueado ($remoto). Daqui só sobe a branch laboratorio." >&2
+    exit 1
+  fi
+done
+exit 0
+GANCHO
+  chmod 755 "$LAB/.git/hooks/pre-push"
 fi
 mkdir -p "$LAB/scripts" "$LAB/docs" "$HOME/.config/systemd/user" "$HOME/.local/bin"
 cp "$AQUI/secretario.py" "$AQUI/../scripts/registrar_mundos.py" "$LAB/scripts/"
@@ -37,3 +54,4 @@ systemctl --user daemon-reload
 systemctl --user enable --now ngu-secretario-abrir.timer ngu-secretario-ciclo.timer ngu-secretario-fechar.timer
 systemctl --user list-timers 'ngu-*'
 echo "Pronto. Teste: NGU_LAB=$LAB python3 -I $LAB/scripts/secretario.py estado"
+echo "Jornada contínua (madrugada): NGU_LAB=$LAB python3 -I $LAB/scripts/secretario.py abrir --continuo --parar-em 06:30"
