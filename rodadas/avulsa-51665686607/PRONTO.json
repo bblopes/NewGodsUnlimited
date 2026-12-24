@@ -1,0 +1,35 @@
+{
+  "formato": 1,
+  "rodada": "avulsa-51665686607",
+  "run_id": "51665686607",
+  "execucao": "https://github.com/bblopes/NewGodsUnlimited/actions/runs/51665686607",
+  "commit": "789eb43ea2cb1aedf427136e6d87143413f1ddd3",
+  "ref": "main",
+  "resultado": "success",
+  "fim": "2026-12-24T22:13:47Z",
+  "baterias": [
+    "BAT-0045",
+    "BAT-0046",
+    "BAT-0047",
+    "BAT-0048"
+  ],
+  "logs": [
+    {
+      "bateria": "BAT-0045",
+      "pasta": "execucoes/2026-12-24T20-58-02Z-o-preco-volta-a-reprodutora-volta-a-cacar"
+    },
+    {
+      "bateria": "BAT-0046",
+      "pasta": "execucoes/2026-12-24T20-57-50Z-valor-da-presa-0-5-1-e-2"
+    },
+    {
+      "bateria": "BAT-0047",
+      "pasta": "execucoes/2026-12-24T20-58-04Z-cerebro-que-encolhe-comida-normal-e-em-dobro-parte-1-de-2"
+    },
+    {
+      "bateria": "BAT-0048",
+      "pasta": "execucoes/2026-12-24T20-57-53Z-cerebro-que-encolhe-comida-normal-e-em-dobro-parte-2-de-2"
+    }
+  ],
+  "faltando": []
+}
