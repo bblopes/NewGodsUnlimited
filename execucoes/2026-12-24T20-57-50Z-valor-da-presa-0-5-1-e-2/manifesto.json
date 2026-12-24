@@ -1,0 +1,221 @@
+{
+  "bateria": "Valor da presa: 0,5, 1 e 2",
+  "bateria_id": "BAT-0046",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-24T21:44:53Z",
+  "formato": 1,
+  "inicio": "2026-12-24T20:57:50Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "Primeiras com a V13.7.0: volta do preço, valor da presa e cérebro que encolhe · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/51665686607",
+  "origem": "claude",
+  "placas": [
+    {
+      "amostras": 101,
+      "hash": "6542bf6fd4a627d7",
+      "indice": 1,
+      "rotulo": "presa vale 0,5 · seed 301",
+      "seed": "301",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "e5f8bd3a8b5e3882",
+      "indice": 2,
+      "rotulo": "presa vale 0,5 · seed 302",
+      "seed": "302",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "eba774c4139f2fae",
+      "indice": 3,
+      "rotulo": "presa vale 0,5 · seed 303",
+      "seed": "303",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "abecca3b236ce463",
+      "indice": 4,
+      "rotulo": "presa vale 0,5 · seed 304",
+      "seed": "304",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "2284d28e71076f58",
+      "indice": 5,
+      "rotulo": "presa vale 0,5 · seed 305",
+      "seed": "305",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "b22c8f53a2bbdfb3",
+      "indice": 6,
+      "rotulo": "presa vale 0,5 · seed 306",
+      "seed": "306",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "65ae9dd9536eb036",
+      "indice": 7,
+      "rotulo": "presa vale 0,5 · seed 307",
+      "seed": "307",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "f8cc798eda5967d9",
+      "indice": 8,
+      "rotulo": "presa vale 0,5 · seed 308",
+      "seed": "308",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "ff2d1223c041339a",
+      "indice": 9,
+      "rotulo": "presa vale 1 · seed 301",
+      "seed": "301",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "9afcb66e07081381",
+      "indice": 10,
+      "rotulo": "presa vale 1 · seed 302",
+      "seed": "302",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "7d8c6dcbb589224e",
+      "indice": 11,
+      "rotulo": "presa vale 1 · seed 303",
+      "seed": "303",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "09122c2ab1e86c24",
+      "indice": 12,
+      "rotulo": "presa vale 1 · seed 304",
+      "seed": "304",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "cdb0b215add6b9d4",
+      "indice": 13,
+      "rotulo": "presa vale 1 · seed 305",
+      "seed": "305",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "e5371875a990de28",
+      "indice": 14,
+      "rotulo": "presa vale 1 · seed 306",
+      "seed": "306",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "2f7db29117faff0e",
+      "indice": 15,
+      "rotulo": "presa vale 1 · seed 307",
+      "seed": "307",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "585e65f6c227cc81",
+      "indice": 16,
+      "rotulo": "presa vale 1 · seed 308",
+      "seed": "308",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "9308ee5b7233f5f5",
+      "indice": 17,
+      "rotulo": "presa vale 2 · seed 301",
+      "seed": "301",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "682ec255f25ce83f",
+      "indice": 18,
+      "rotulo": "presa vale 2 · seed 302",
+      "seed": "302",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "49946451a48125f8",
+      "indice": 19,
+      "rotulo": "presa vale 2 · seed 303",
+      "seed": "303",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "8b7b09d4ec1c524c",
+      "indice": 20,
+      "rotulo": "presa vale 2 · seed 304",
+      "seed": "304",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "89a95778e3f81fe6",
+      "indice": 21,
+      "rotulo": "presa vale 2 · seed 305",
+      "seed": "305",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "3425224f7b739d1a",
+      "indice": 22,
+      "rotulo": "presa vale 2 · seed 306",
+      "seed": "306",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "0af1ab0ad87b3798",
+      "indice": 23,
+      "rotulo": "presa vale 2 · seed 307",
+      "seed": "307",
+      "tick": 100000
+    },
+    {
+      "amostras": 101,
+      "hash": "93ae0ec477c9b7c3",
+      "indice": 24,
+      "rotulo": "presa vale 2 · seed 308",
+      "seed": "308",
+      "tick": 100000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 2823.013,
+  "tese": "falcão-pombo",
+  "ticks": 100000,
+  "versao": "1.1.0"
+}
