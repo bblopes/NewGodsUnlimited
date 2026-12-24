@@ -1,0 +1,221 @@
+{
+  "bateria": "O preço volta: a reprodutora volta a caçar?",
+  "bateria_id": "BAT-0045",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-24T22:13:22Z",
+  "formato": 1,
+  "inicio": "2026-12-24T20:58:02Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "Primeiras com a V13.7.0: volta do preço, valor da presa e cérebro que encolhe · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/51665686607",
+  "origem": "claude",
+  "placas": [
+    {
+      "amostras": 201,
+      "hash": "1906875bd2edfbdd",
+      "indice": 1,
+      "rotulo": "sempre 3,5 · seed 301",
+      "seed": "301",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "e8b1cfbd7fdf8a13",
+      "indice": 2,
+      "rotulo": "sempre 3,5 · seed 302",
+      "seed": "302",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "810bf6a339914957",
+      "indice": 3,
+      "rotulo": "sempre 3,5 · seed 303",
+      "seed": "303",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "52618faf3156dfb3",
+      "indice": 4,
+      "rotulo": "sempre 3,5 · seed 304",
+      "seed": "304",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "428ff2215214bedb",
+      "indice": 5,
+      "rotulo": "sempre 3,5 · seed 305",
+      "seed": "305",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "a7ac81c47e4bfac5",
+      "indice": 6,
+      "rotulo": "sempre 3,5 · seed 306",
+      "seed": "306",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "8aebc204bb485727",
+      "indice": 7,
+      "rotulo": "sempre 3,5 · seed 307",
+      "seed": "307",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "6d3ee2ec2e8944f1",
+      "indice": 8,
+      "rotulo": "sempre 3,5 · seed 308",
+      "seed": "308",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "23d456c4b3791090",
+      "indice": 9,
+      "rotulo": "3,5 e volta a 0,4 no tick 100 mil · seed 301",
+      "seed": "301",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "72c5a9c5d494329e",
+      "indice": 10,
+      "rotulo": "3,5 e volta a 0,4 no tick 100 mil · seed 302",
+      "seed": "302",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "5b46323fb8c7bf35",
+      "indice": 11,
+      "rotulo": "3,5 e volta a 0,4 no tick 100 mil · seed 303",
+      "seed": "303",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "a9e24bc4a8d21ee4",
+      "indice": 12,
+      "rotulo": "3,5 e volta a 0,4 no tick 100 mil · seed 304",
+      "seed": "304",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "4f61fb6b5241dafc",
+      "indice": 13,
+      "rotulo": "3,5 e volta a 0,4 no tick 100 mil · seed 305",
+      "seed": "305",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "d1e80b0141c4e33f",
+      "indice": 14,
+      "rotulo": "3,5 e volta a 0,4 no tick 100 mil · seed 306",
+      "seed": "306",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "0920cb9224f3352e",
+      "indice": 15,
+      "rotulo": "3,5 e volta a 0,4 no tick 100 mil · seed 307",
+      "seed": "307",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "70761d01fc98bcd7",
+      "indice": 16,
+      "rotulo": "3,5 e volta a 0,4 no tick 100 mil · seed 308",
+      "seed": "308",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "a0e4616abd01406e",
+      "indice": 17,
+      "rotulo": "sempre 0,4 · seed 301",
+      "seed": "301",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "dda3d8bc7a272561",
+      "indice": 18,
+      "rotulo": "sempre 0,4 · seed 302",
+      "seed": "302",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "5188a44adfb54c82",
+      "indice": 19,
+      "rotulo": "sempre 0,4 · seed 303",
+      "seed": "303",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "65fca4a79cc96639",
+      "indice": 20,
+      "rotulo": "sempre 0,4 · seed 304",
+      "seed": "304",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "3ef9f35a08d461f5",
+      "indice": 21,
+      "rotulo": "sempre 0,4 · seed 305",
+      "seed": "305",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "013ec0a6c88ac71f",
+      "indice": 22,
+      "rotulo": "sempre 0,4 · seed 306",
+      "seed": "306",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "8f1288890ae9d1c1",
+      "indice": 23,
+      "rotulo": "sempre 0,4 · seed 307",
+      "seed": "307",
+      "tick": 200000
+    },
+    {
+      "amostras": 201,
+      "hash": "7ba9a93962274df7",
+      "indice": 24,
+      "rotulo": "sempre 0,4 · seed 308",
+      "seed": "308",
+      "tick": 200000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 4519.19,
+  "tese": "falcão-pombo",
+  "ticks": 200000,
+  "versao": "1.1.0"
+}
