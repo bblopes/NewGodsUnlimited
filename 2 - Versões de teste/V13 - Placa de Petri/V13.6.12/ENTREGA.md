@@ -18,7 +18,13 @@
 - O `RESUMO.md` das gravações dizia "de 28" sensores; são 31.
 
 ## Medição
-@@MED@@
+O mundo é o mesmo de antes; só a leitura mudou.
+- **Hashes:** 4 placas da BAT-0038 (custos 0,4, 2,5 e 3,5) rodadas de novo até 100 mil ticks deram os 4 hashes gravados em 19/12. As 24 placas até 5 mil ticks também bateram com o programa anterior.
+- **Velocidade:** as mesmas 24 placas até 4 mil ticks, três vezes cada, alternadas: 11,4 s antes e 11,5 s agora em média, com repetições variando de 10,5 a 12,3 s.
+- **Tabela única:** 243 mundos das execuções guardadas lidos em 0,7 s.
+- **Testes:** 176 do motor, 20 da interface e 3 da tabela passaram.
+
+**Resultado honesto:** as telas foram conferidas com dados de verdade da Placa, fora do aplicativo; no `.exe` do Windows ainda não foram abertas. Cada amostra ficou maior no disco (cerca de 2 KB por placa a cada mil ticks).
 
 ## Como testar
 1. **Sandbox:** abrir, deixar rodar alguns milhares de ticks e abrir a Demografia. Os cartões novos vêm depois de "Precisão".
