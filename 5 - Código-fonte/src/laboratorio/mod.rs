@@ -6,7 +6,9 @@
 //! o programa de linha de comando `ngu-placa` usam o mesmo código, então a
 //! mesma bateria dá o mesmo resultado nos dois.
 
+pub mod agenda;
 pub mod bateria;
+pub mod fundadoras;
 pub mod placa;
 pub mod pressao;
 pub mod regras;

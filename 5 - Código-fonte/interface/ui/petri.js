@@ -9,7 +9,7 @@
 
 const PETRI = {
   started: false, mode: 'fatores', name: 'Experimento 1', count: 7, seedRand: false, seed: '42',
-  base: null, overrides: {}, factors: [], replicas: 1, neural: 'baseline', fitos: 1, celulas: 1, lado: 300, aquecer: 0,
+  base: null, overrides: {}, factors: [], replicas: 1, neural: 'baseline', fitos: 1, celulas: 1, lado: 300, aquecer: 0, invasora: '', invasoraFracao: 5, agenda: [],
   sel: null, Q: null, demo: { versao: -1, placas: [] }, speed: 2, modal: null, draft: null, pickQ: '',
   specs: [], mountedSpecs: null, saved: null, layout: null,
   // V13.4.1: zoom e deslocamento da vista das placas (z = 1: grade inteira).
@@ -121,8 +121,8 @@ function petriNovaMeta() {
   return { id: '', origem: 'usuario', deriva_de: null, descricao: '', pergunta: '', previsao: '', tese: '', criada: '', ate_tick: null, amostra_a_cada: 1000 };
 }
 function petriUiState() {
-  const { mode, count, seedRand, seed, base, overrides, factors, replicas, neural, fitos, celulas, lado, aquecer } = PETRI;
-  return pclone({ mode, count, seedRand, seed, base, overrides, factors, replicas, neural, fitos, celulas, lado, aquecer });
+  const { mode, count, seedRand, seed, base, overrides, factors, replicas, neural, fitos, celulas, lado, aquecer, invasora, invasoraFracao, agenda } = PETRI;
+  return pclone({ mode, count, seedRand, seed, base, overrides, factors, replicas, neural, fitos, celulas, lado, aquecer, invasora, invasoraFracao, agenda });
 }
 function petriSnapshot() {
   const m = PETRI.bat || {};
@@ -151,7 +151,8 @@ function petriBateria() {
     modo: PETRI.fixas ? (m.modo || 'arquivo') : PETRI.mode,
     fatores: PETRI.fixas ? (m.fatores ?? null) : (PETRI.mode === 'fatores' ? PETRI.factors.map(f => ({ campo: f.path, nome: f.label, valores: petriValues(f) })) : null),
     replicas: PETRI.mode === 'fatores' && !PETRI.fixas ? PETRI.replicas : 1,
-    experimento: { placas: specs.map(x => ({ env: x.env, seed: String(x.seed), rotulo: x.rotulo })), neural: PETRI.neural, genoma: m.genoma || null, fitos: PETRI.fitos, celulas: PETRI.celulas, lado: PETRI.lado, aquecer: PETRI.aquecer },
+    experimento: { placas: specs.map(x => ({ env: x.env, seed: String(x.seed), rotulo: x.rotulo, agenda: (PETRI.fixas ? x.agenda : PETRI.agenda) || [] })), neural: PETRI.neural, genoma: m.genoma || null, fitos: PETRI.fitos, celulas: PETRI.celulas, lado: PETRI.lado, aquecer: PETRI.aquecer,
+      invasora: PETRI.invasora ? { neural: PETRI.invasora, genoma: m.invasora?.neural === PETRI.invasora ? m.invasora.genoma || null : null, fracao: PETRI.invasoraFracao / 100 } : null },
     conclusao: m.ate_tick ? { ate_tick: Math.round(m.ate_tick) } : {},
     amostra_a_cada: Math.max(1, Math.round(m.amostra_a_cada || 1000)),
     ui: PETRI.fixas ? null : petriUiState(),
@@ -173,8 +174,10 @@ function petriAbrir(b) {
   }
   PETRI.celulas = b.experimento.celulas || PETRI.celulas || 1;
   PETRI.lado = b.experimento.lado || 300; PETRI.aquecer = b.experimento.aquecer || 0;
+  PETRI.agenda = u?.agenda ? pclone(u.agenda) : [];
+  PETRI.invasora = b.experimento.invasora?.neural || ''; PETRI.invasoraFracao = +((b.experimento.invasora?.fracao ?? 0.05) * 100).toFixed(2);
   PETRI.name = b.nome;
-  PETRI.bat = { id: b.id || '', origem: b.origem || 'usuario', deriva_de: b.deriva_de || null, descricao: b.descricao || '', pergunta: b.pergunta || '', previsao: b.previsao || '', premissas: Array.isArray(b.premissas) ? b.premissas.slice() : [], aprendizado: b.aprendizado || '', tese: b.tese || '', criada: b.criada || '', modificada: b.modificada || '', ate_tick: b.conclusao?.ate_tick ?? null, amostra_a_cada: b.amostra_a_cada || 1000, genoma: b.experimento.genoma || null, modo: b.modo, fatores: b.fatores };
+  PETRI.bat = { id: b.id || '', origem: b.origem || 'usuario', deriva_de: b.deriva_de || null, descricao: b.descricao || '', pergunta: b.pergunta || '', previsao: b.previsao || '', premissas: Array.isArray(b.premissas) ? b.premissas.slice() : [], aprendizado: b.aprendizado || '', tese: b.tese || '', criada: b.criada || '', modificada: b.modificada || '', ate_tick: b.conclusao?.ate_tick ?? null, amostra_a_cada: b.amostra_a_cada || 1000, genoma: b.experimento.genoma || null, invasora: b.experimento.invasora || null, modo: b.modo, fatores: b.fatores };
   PETRI.started = true; PETRI.sel = null;
   PETRI.snap = b.id ? petriSnapshot() : null;
   petriLoadSel();
@@ -479,12 +482,16 @@ function petriPlacasHtml() {
     <div class="petri-card">
       <div class="field"><div class="field-top"><label>Seed base</label><input class="num" type="text" data-pg="seed" value="${esc(PETRI.seed)}" style="width:120px"></div></div>
       <div class="field"><div class="field-top"><label>Célula</label></div><select class="txt" data-pg="neural">${CATALOG.options.filter(o => o.compatible !== false).map(o => `<option value="${esc(o.key)}" ${o.key === PETRI.neural ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select></div>
-      ${petriStep('petriCelulas', PETRI.celulas, 'Células fundadoras <span class="hint">(mesmo genoma)</span>')}
+      ${petriStep('petriCelulas', PETRI.celulas, 'Células fundadoras')}
+      <div class="field"><div class="field-top"><label>Misturar com outra fundadora</label></div><select class="txt" data-pg="invasora">${invasoraOpcoes(PETRI.invasora, PETRI.neural)}</select></div>
+      ${PETRI.invasora ? `<div class="field"><div class="field-top"><label>Parte das fundadoras</label><span class="unit">%</span><input class="num" type="number" min="1" max="99" step="1" data-pg="invasoraFracao" value="${PETRI.invasoraFracao}" style="width:90px;margin-left:auto"></div>${PETRI.celulas < 2 ? '<div class="hint" style="color:var(--wa)">Para misturar, use 2 células fundadoras ou mais.</div>' : ''}</div>` : ''}
       ${petriStep('petriFitos', PETRI.fitos, PETRI.lado > 300 ? 'Fitos <span class="hint">(colônias espalhadas pela placa)</span>' : 'Fitos no centro <span class="hint">(cada um vira uma colônia)</span>')}
       <div class="field"><div class="field-top"><label>Lado da placa</label><span class="unit">300 a 7.200</span><input class="num" type="number" min="100" max="7200" step="100" data-pg="lado" value="${PETRI.lado}" style="width:90px;margin-left:auto"></div></div>
       <div class="field"><div class="field-top"><label>Pré-aquecimento</label><span class="unit">fitos antes das células · 0 = desligado</span><input class="num" type="number" min="0" max="50000" step="50" data-pg="aquecer" value="${PETRI.aquecer}" style="width:90px;margin-left:auto"></div></div>
       <div class="hint">Placa de ${fmt(PETRI.lado)} × ${fmt(PETRI.lado)} sem corrente e sem paredes. Com o sol de 9%, o fito sustenta cerca de 0,5 fito por 1.000 u²: placas pequenas passam fome. A primeira célula entra na borda esquerda e as outras em espiral; o fito, no centro. A abiogênese vale proporcional à área da placa.</div>
-    </div>`;
+    </div>
+    <div class="grp">Agenda de regras</div>
+    <div class="hint">Regras que mudam sozinhas num tick marcado, em todas as placas.</div>${agendaHtml(PETRI.agenda)}`;
   return body;
 }
 function petriExp() {
@@ -534,13 +541,15 @@ document.addEventListener('input', e => {
   if (k === 'name') { PETRI.name = e.target.value; renderTop(); renderStage(); return; }
   if (k === 'bmq') { PETRI.bm.q = e.target.value; const pos = e.target.selectionStart; petriModal(); const q = document.querySelector('[data-pg="bmq"]'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } return; }
   if (k === 'neural') { PETRI.neural = e.target.value; return; }
+  if (k === 'invasora') { PETRI.invasora = e.target.value; renderAll(); return; }
+  if (k === 'invasoraFracao') { const v = parseFloat(e.target.value); if (!isNaN(v)) PETRI.invasoraFracao = clamp(v, 1, 99); renderTop(); return; }
   if (k === 'lado') { const v = parseInt(e.target.value, 10); if (!isNaN(v)) PETRI.lado = clamp(v, 100, 7200); renderTop(); return; }
   if (k === 'aquecer') { const v = parseInt(e.target.value, 10); PETRI.aquecer = isNaN(v) ? 0 : clamp(v, 0, 50000); renderTop(); return; }
   if (k === 'pickQ') { PETRI.pickQ = e.target.value; const pos = e.target.selectionStart; petriModal(); const q = document.querySelector('[data-pg="pickQ"]'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } return; }
   if (PETRI.draft && ['from', 'to', 'steps'].includes(k)) { const v = parseFloat(e.target.value); if (!isNaN(v)) { PETRI.draft[k] = v; petriDraftPreview(); } }
 });
 
-document.addEventListener('change', e => { if (S.mode === 'petri' && e.target?.dataset?.pg === 'threads') { petriThreads(+e.target.value); return; } if (S.mode === 'petri' && (e.target?.dataset?.pb || ['name', 'seed', 'neural', 'lado', 'aquecer'].includes(e.target?.dataset?.pg))) renderPanel(); });
+document.addEventListener('change', e => { if (S.mode === 'petri' && e.target?.dataset?.pg === 'threads') { petriThreads(+e.target.value); return; } if (S.mode === 'petri' && (e.target?.dataset?.pb || ['name', 'seed', 'neural', 'lado', 'aquecer', 'invasoraFracao'].includes(e.target?.dataset?.pg))) renderPanel(); });
 
 /* ---------------- Modais: baterias, variação, início, fator, encerrar, log ---------------- */
 function petriModalEl() { let el = $('#petriModal'); if (!el) { el = document.createElement('div'); el.id = 'petriModal'; document.body.appendChild(el); } return el; }
@@ -591,6 +600,8 @@ function petriCondicoes(b) {
   return [
     ['Placas', `${pl.length} de ${fmt(x.lado || 300)} × ${fmt(x.lado || 300)}`],
     ['Fundadoras', `${x.celulas || 1} por placa · ${esc(x.neural || '—')}`],
+    ...(x.invasora ? [['Mistura', `${fmt(x.invasora.fracao * 100, 1)}% das fundadoras: ${esc(x.invasora.neural)}`]] : []),
+    ...(pl.some(p => p.agenda?.length) ? [['Agenda', new Set(pl.map(p => JSON.stringify(p.agenda || []))).size > 1 ? 'varia entre as placas' : agendaLinhas(pl[0].agenda).map(l => `tick ${fmt(l.tick)}: ${esc(l.texto)}`).join(' · ')]] : []),
     ['Fito no começo', `${x.fitos || 1} colônias${x.aquecer ? ` · células entram com ${fmt(x.aquecer)} fitos` : ''}`],
     ['Sol', `${v('sun_intensity', pct)}${e.sun_spot_radius > 0 ? ` · mancha ${fmt(e.sun_spot_radius)}` : ''}${varia('sun_drift_speed') ? ' · andando: varia' : dyn && e.sun_drift_speed > 0 ? ` · anda ${fmt(e.sun_drift_speed, 1)}` : ' · parado'}`],
     ['Comida', `fito vale ${v('food_energy', n => fmt(n))} · divide com ${v('min_repro', n => fmt(n))}`],
@@ -955,6 +966,7 @@ function petriSerie(a, k) {
   if (k === 'lucro_da_caca') return a.map(x => (x.ganho_da_caca || 0) - (x.custo_da_caca || 0));
   if (k === 'mediana_sensores') return a.map(x => x.retrato?.faixa_sensores?.[2] || 0);
   if (k === 'com_membrana') return a.map(x => x.retrato?.colonias_com_membrana || 0);
+  if (k === 'invasoras') return a.map(x => (x.invasoras || 0) * 100);
   if (k === 'segue') return a.map(x => (x.luz_da_placa || 0) > 0 ? (x.luz_nas_celulas || 0) / x.luz_da_placa : 0);
   if (k === 'n_linhagens') return a.map(x => (x.linhagens || []).length);
   if (k === 'top_linhagem') return a.map(x => { const v = x.vivas || 0; return v ? ((x.linhagens?.[0]?.[1] || 0) / v) * 100 : 0; });
@@ -1006,7 +1018,7 @@ function petriDemo() {
     if (idx.length > 1) charts += '<div class="hint">Para comparar as linhagens, escolha uma placa.</div>';
   }
   else if (grupo === 'lin') {
-    charts = [metric('Linhagens vivas (no top)', 'n_linhagens', 'var(--ac)', '', 0), metric('Fatia da maior linhagem', 'top_linhagem', '#d68cff', '%', 0)].join('');
+    charts = [metric('Linhagens vivas (no top)', 'n_linhagens', 'var(--ac)', '', 0), metric('Fatia da maior linhagem', 'top_linhagem', '#d68cff', '%', 0)].concat(idx.some(i => P[i][0]?.invasoras != null) ? [metric('Descendentes da invasora', 'invasoras', '#ff8a3d', '% das células', 1)] : []).join('');
     const tops = idx.map(i => { const a = P[i][len - 1]; return `<tr><td class="mono">${i + 1}</td><td>${(a?.linhagens || []).slice(0, 5).map(([n, v]) => `<span class="mono">#${n}</span> ${v}`).join(' · ') || '—'}</td></tr>`; }).join('');
     charts += `<div class="grp">Maiores linhagens agora</div><div class="petri-tbl"><table><thead><tr><th>#</th><th>nó · vivas</th></tr></thead><tbody>${tops}</tbody></table></div>`;
   }

@@ -344,7 +344,8 @@ const BIO_GROUPS = {
       ['env.burn_intensity', 'Intensidade', 0, 5, 0.05, 'pontos/tick', '<span>pontos de membrana por tick numa célula de raio R, com o motor no máximo; a grande queima mais</span>', 1, 2],
       ['env.burn_cost', 'Custo', 0, 10, 0.1, 'energia/ponto', '<span>energia por ponto numa célula de raio R; a grande paga menos por ponto</span>', 1, 1]]],
     ['Fagocitar', [
-      ['env.dc_phago', 'Custo', 0, 2, 0.01, 'energia/tick', '<span>com o motor no máximo, numa célula de raio R</span>', 1, 2]]],
+      ['env.dc_phago', 'Custo', 0, 2, 0.01, 'energia/tick', '<span>com o motor no máximo, numa célula de raio R</span>', 1, 2],
+      ['env.prey_value', 'Valor da presa', 0, 500, 5, '% da energia dela', '<span>quanto da energia da presa vai para quem a come; 100 = toda, como sempre foi</span>', 100, 0]]],
     ['Fadiga e ação sem alvo · Queimar e Fagocitar', [
       ['env.dc_fatigue', 'Fadiga', 0, 10, 0.1, '× no máximo', '<span>usar sem parar multiplica o custo de Queimar e Fagocitar por até 1 + este valor (~100 ticks seguidos); 0 = sem fadiga</span>', 1, 1],
       ['env.dc_idle', 'Cobrança sem alvo', 0, 2, 0.05, '× custo', '<span>Queimar e Fagocitar ligados sem alvo pagam esta fração do custo com alvo; 0 = regra antiga</span>', 1, 2]]],

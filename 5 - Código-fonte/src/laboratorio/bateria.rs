@@ -8,6 +8,8 @@
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::laboratorio::agenda;
+use crate::laboratorio::fundadoras::{Fundadoras, Invasora};
 use crate::laboratorio::placa::{corrente_da_placa, Placa, PlacaSpec, AMOSTRA_A_CADA};
 use crate::simulation::genome::{Genome, GENOME_BYTES};
 
@@ -50,6 +52,9 @@ pub struct Experimento {
     /// fundadoras entrarem). 0 = desligado.
     #[serde(default)]
     pub aquecer: usize,
+    /// V13.7.0: parte das fundadoras com outro genoma.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invasora: Option<Invasora>,
 }
 
 fn lado_padrao() -> f32 {
@@ -170,19 +175,49 @@ impl Bateria {
         })
     }
 
-    /// Monta as placas (em paralelo, uma por núcleo).
-    pub fn montar(&self, genoma: &Genome) -> Vec<Placa> {
-        let fitos = self.experimento.fitos;
+    /// Quem entra em cada placa: a célula da bateria e, se houver, a invasora.
+    pub fn fundadoras(&self, genoma: &Genome) -> Result<Fundadoras, String> {
         let celulas = self.experimento.celulas;
+        let Some(inv) = &self.experimento.invasora else {
+            return Ok(Fundadoras::iguais(genoma, celulas));
+        };
+        let invasora = match &inv.genoma {
+            Some(hex) => genoma_de_hex(hex)?,
+            None => genoma_embutido(&inv.neural)
+                .ok_or_else(|| format!("a invasora \"{}\" não é embutida e a bateria não traz o genoma", inv.neural))?,
+        };
+        if invasora.bytes() == genoma.bytes() {
+            return Err("a invasora tem o mesmo genoma da célula da bateria".into());
+        }
+        if celulas < 2 {
+            return Err("para misturar fundadoras, a placa precisa de pelo menos 2 células".into());
+        }
+        Ok(Fundadoras::com_invasora(genoma, &invasora, inv.fracao, celulas))
+    }
+
+    /// Confere a invasora e as agendas sem montar nada.
+    pub fn conferir(&self, genoma: &Genome) -> Result<Fundadoras, String> {
+        for (i, spec) in self.experimento.placas.iter().enumerate() {
+            agenda::conferida(spec.agenda.clone(), &spec.env).map_err(|e| format!("placa {}: {e}", i + 1))?;
+        }
+        self.fundadoras(genoma)
+    }
+
+    /// Monta as placas (em paralelo, uma por núcleo). Erro se a invasora ou a
+    /// agenda de alguma placa não servir.
+    pub fn montar(&self, genoma: &Genome) -> Result<Vec<Placa>, String> {
+        let fundadoras = self.conferir(genoma)?;
+        let fitos = self.experimento.fitos;
         let lado = self.experimento.lado;
         let aquecer = self.experimento.aquecer;
         let intervalo = self.amostra_a_cada.max(1);
-        self.experimento
+        Ok(self
+            .experimento
             .placas
             .clone()
             .into_par_iter()
-            .map(|spec| Placa::nova_com_lado(spec, genoma, fitos, celulas, intervalo, lado, aquecer))
-            .collect()
+            .map(|spec| Placa::nova_com_lado(spec, fundadoras.clone(), fitos, intervalo, lado, aquecer))
+            .collect())
     }
 }
 
@@ -312,7 +347,7 @@ pub fn exemplo() -> Bateria {
         replicas: 3,
         experimento: Experimento {
             placas: (1..=3)
-                .map(|i| PlacaSpec { env: EnvSettings::default(), seed: i.to_string(), rotulo: format!("Placa {i}") })
+                .map(|i| PlacaSpec { env: EnvSettings::default(), seed: i.to_string(), rotulo: format!("Placa {i}"), agenda: Vec::new() })
                 .collect(),
             neural: "baseline".into(),
             genoma: None,
@@ -320,6 +355,7 @@ pub fn exemplo() -> Bateria {
             celulas: 1,
             lado: lado_padrao(),
             aquecer: 0,
+            invasora: None,
         },
         conclusao: Conclusao { ate_tick: Some(20_000) },
         amostra_a_cada: 1_000,
@@ -357,8 +393,8 @@ mod tests {
     fn mesma_bateria_mesmo_resultado() {
         let b = exemplo();
         let g = b.genoma().unwrap();
-        let mut x = b.montar(&g);
-        let mut y = b.montar(&g);
+        let mut x = b.montar(&g).unwrap();
+        let mut y = b.montar(&g).unwrap();
         rodar_ate(&mut x, 3_000, |_| true);
         rodar_ate(&mut y, 3_000, |_| true);
         let hx: Vec<_> = x.iter().map(Placa::hash_do_estado).collect();
@@ -373,8 +409,8 @@ mod tests {
     fn correr_solto_igual_ao_passo_a_passo() {
         let b = exemplo();
         let g = b.genoma().unwrap();
-        let mut x = b.montar(&g);
-        let mut y = b.montar(&g);
+        let mut x = b.montar(&g).unwrap();
+        let mut y = b.montar(&g).unwrap();
         rodar_ate(&mut x, 2_500, |_| true);
         let flow = corrente_da_placa();
         for p in y.iter_mut() {
@@ -392,7 +428,7 @@ mod tests {
     fn parar_no_meio_deixa_tick_comum() {
         let b = exemplo();
         let g = b.genoma().unwrap();
-        let mut x = b.montar(&g);
+        let mut x = b.montar(&g).unwrap();
         let mut chamadas = 0;
         rodar_ate(&mut x, 1_000_000, |_| {
             chamadas += 1;
@@ -401,6 +437,60 @@ mod tests {
         let t = x[0].world.tick;
         assert!(t > 0 && t < 1_000_000);
         assert!(x.iter().all(|p| p.world.tick == t));
+    }
+
+    /// V13.7.0: a agenda muda a regra no tick marcado. Até ele, a placa é a
+    /// mesma sem agenda; depois, não. Marcar o valor que já vale não muda nada.
+    #[test]
+    fn agenda_muda_a_regra_no_tick_marcado() {
+        use crate::laboratorio::agenda::Mudanca;
+        let mudar = |valor: f64| {
+            let mut b = exemplo();
+            b.experimento.placas.truncate(1);
+            b.experimento.placas[0].agenda =
+                vec![Mudanca { tick: 500, regras: serde_json::from_value(serde_json::json!({ "phyto_gen": valor })).unwrap() }];
+            b
+        };
+        let hashes = |b: &Bateria| {
+            let mut p = b.montar(&b.genoma().unwrap()).unwrap();
+            [500, 501, 2_500].map(|t| {
+                rodar_ate(&mut p, t, |_| true);
+                (p[0].hash_do_estado(), p[0].env.phyto_gen)
+            })
+        };
+        let mut sem = exemplo();
+        sem.experimento.placas.truncate(1);
+        let igual = f64::from(sem.experimento.placas[0].env.clone().sanitized().phyto_gen);
+        let (base, mesma, outra) = (hashes(&sem), hashes(&mudar(igual)), hashes(&mudar(2.0)));
+        assert_eq!(base, mesma);
+        assert_eq!(base[0], outra[0], "até o tick 500 nada muda");
+        assert_eq!(outra[1].1, 2.0);
+        assert_ne!(base[2].0, outra[2].0);
+    }
+
+    /// V13.7.0: fundadoras misturadas, com a parte de cada uma medida.
+    #[test]
+    fn fundadoras_misturadas_entram_e_sao_medidas() {
+        for aquecer in [0, 20] {
+            let mut b = exemplo();
+            b.experimento.placas.truncate(1);
+            (b.experimento.celulas, b.experimento.fitos, b.experimento.aquecer) = (10, 20, aquecer);
+            b.experimento.invasora = Some(Invasora { neural: "baseline_auto".into(), genoma: None, fracao: 0.2 });
+            let b = Bateria::ler(&b.texto()).unwrap();
+            let mut p = b.montar(&b.genoma().unwrap()).unwrap();
+            for tick in [0, 1] {
+                rodar_ate(&mut p, tick, |_| true);
+                if p[0].world.organisms.is_empty() {
+                    continue; // pré-aquecida: as células entram no primeiro tick
+                }
+                assert_eq!(p[0].world.organisms.len(), 10);
+                assert_eq!(p[0].indicadores().invasoras, Some(0.2), "tick {tick}");
+            }
+            assert!(!p[0].world.organisms.is_empty());
+        }
+        let mut b = exemplo();
+        b.experimento.invasora = Some(Invasora { neural: "ninguem".into(), genoma: None, fracao: 0.2 });
+        assert!(b.montar(&b.genoma().unwrap()).is_err());
     }
 
     /// Campos que a bateria não conhece não quebram a leitura (arquivos de

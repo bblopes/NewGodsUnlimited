@@ -20,6 +20,8 @@ use serde::{Deserialize, Serialize};
 use new_gods_unlimited::config::{WORLD_HEIGHT, WORLD_WIDTH};
 use new_gods_unlimited::environment::flow::FlowField;
 use new_gods_unlimited::environment::map::{MapDefinition, MAP_GRID_HEIGHT, MAP_GRID_WIDTH};
+use new_gods_unlimited::laboratorio::agenda::{self, Mudanca};
+use new_gods_unlimited::laboratorio::fundadoras::{fracao_invasora, Fundadoras};
 use new_gods_unlimited::laboratorio::retrato::Retrato;
 use new_gods_unlimited::simulation::brain::{
     AGE_SENSOR_SLOT, EXTERNAL_SLOT_COUNT, INTERNAL_START, MOTOR_START, NEURAL_NODE_COUNT, SLOT_COUNT,
@@ -92,6 +94,19 @@ pub struct InitSettings {
     pub warmup: bool,
     #[serde(default = "default_warmup_phyto")]
     pub warmup_phyto: usize,
+    /// V13.7.0: chave do indivíduo invasor (vazio = todas iguais) e a parte
+    /// das células iniciais que é dele.
+    #[serde(default)]
+    pub invasora: String,
+    #[serde(default = "default_invasora_fracao")]
+    pub invasora_fracao: f32,
+    /// V13.7.0: regras que mudam sozinhas no meio da run.
+    #[serde(default)]
+    pub agenda: Vec<Mudanca>,
+}
+
+fn default_invasora_fracao() -> f32 {
+    0.05
 }
 
 fn default_warmup() -> bool {
@@ -111,6 +126,9 @@ impl Default for InitSettings {
             amadeus: false,
             warmup: default_warmup(),
             warmup_phyto: default_warmup_phyto(),
+            invasora: String::new(),
+            invasora_fracao: default_invasora_fracao(),
+            agenda: Vec::new(),
         }
     }
 }
@@ -198,6 +216,8 @@ pub enum UiCommand {
     Headless { value: bool },
     KeepAwake { value: bool },
     Apply { env: EnvSettings },
+    /// V13.7.0: troca as mudanças de regra marcadas.
+    Agenda { itens: Vec<Mudanca> },
     Restart { init: InitSettings, env: EnvSettings },
     Insert { x: f32, y: f32, neural: String },
     /// V11.0.1: inserir um fitoplâncton no ponto clicado.
@@ -669,6 +689,9 @@ pub struct Sample {
     pub beh_sensors_read: f64,
     /// V13.6.12: o que as médias escondem, com a mesma medida da Placa de Petri.
     pub retrato: Retrato,
+    /// V13.7.0: parte das células que descende da fundadora invasora.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invasoras: Option<f32>,
     /// V6.1.0: biomassa (bolotas, energia guardada, maior bolota, presas) e o
     /// livro-caixa dela (entradas, comida, pó e erro das contas).
     pub biomass_count: usize,
@@ -1274,14 +1297,22 @@ fn make_world(
     env: &EnvSettings,
     map: &MapDefinition,
     founder: &Genome,
-) -> World {
+    shared: &Shared,
+) -> (World, Option<(Genome, Genome)>) {
     let seed = init.seed();
     // Cada fundador nasce com uma rodada de mutação normal, como se fosse
     // filho do indivíduo escolhido: a run não começa com clones perfeitos.
     let cells = if init.amadeus { 1 } else { init.cells.max(1) };
     let mut random_state = seed ^ 0xF0DE_5EED_A11C_E5u64;
-    let founders: Vec<Genome> = (0..cells)
-        .map(|_| Genome::mutated_from(founder, &mut random_state))
+    // V13.7.0: parte das células iniciais pode vir de outro indivíduo.
+    let fundadoras = match par_de_fundadoras(init, founder, shared) {
+        Some((_, invasora)) if cells > 1 => Fundadoras::com_invasora(founder, &invasora, init.invasora_fracao, cells),
+        _ => Fundadoras::iguais(founder, cells),
+    };
+    let founders: Vec<Genome> = fundadoras
+        .genomas
+        .iter()
+        .map(|genoma| Genome::mutated_from(genoma, &mut random_state))
         .collect();
     // V6.0.7: com pré-aquecimento a run nasce só com fito; os fundadores
     // esperam no mundo e entram quando houver fito suficiente.
@@ -1307,13 +1338,24 @@ fn make_world(
     world.set_burn_settings(env.burn_intensity, env.burn_cost, env.membrane_adhesion);
     world.set_movement_weight(env.movement_weight());
     world.set_decision_costs(env.decision_costs());
+    world.prey_value = env.prey_value;
     world.set_biomass_settings(env.biomass());
     world.set_membrane_rules(env.membrane_min_colony, env.membrane_block, env.membrane_max);
     world.sun = env.sun();
     world.sun_drift = env.sun_drift();
     world.set_anti_cramming(env.anti_cramming());
     world.reproduction_minimum = env.min_repro;
-    world
+    (world, fundadoras.par)
+}
+
+/// V13.7.0: residente e invasora das condições iniciais, se houver invasora no
+/// banco e ela for mesmo outra célula.
+fn par_de_fundadoras(init: &InitSettings, residente: &Genome, shared: &Shared) -> Option<(Genome, Genome)> {
+    if init.invasora.is_empty() {
+        return None;
+    }
+    let invasora = founder_genome(&init.invasora, shared)?;
+    (invasora.bytes() != residente.bytes()).then(|| (residente.clone(), invasora))
 }
 
 /// V13.1.0: aplica todas as regras de `EnvSettings` a um mundo da Placa de
@@ -1377,6 +1419,12 @@ struct WorkerState {
     lin_sweep: bool,
     /// Sobe quando o motor troca env/init sem a interface pedir.
     env_version: u64,
+    /// V13.7.0: residente e invasora desta run, e as mudanças de regra marcadas.
+    par: Option<(Genome, Genome)>,
+    agenda: Vec<Mudanca>,
+    mudancas_feitas: usize,
+    /// As regras com que a run começou, se a agenda já mudou alguma.
+    env_antes_da_agenda: Option<EnvSettings>,
     /// Behavior Spotter.
     spotter_pause: bool,
     paused_by_spotter: bool,
@@ -1413,6 +1461,88 @@ impl WorkerState {
         if let Ok(mut flow) = shared.flow.lock() {
             *flow = (self.init.seed(), self.env.clone());
         }
+    }
+
+    /// Troca as regras do mundo em curso. `origem` vai para a gravação.
+    fn aplicar_env(&mut self, env: EnvSettings, origem: &str, shared: &Shared) {
+        let anterior = serde_json::to_value(&self.env).unwrap_or_default();
+        let manual_antes = serde_json::to_value(self.env.without_pressure()).unwrap_or_default();
+        self.env = env.sanitized();
+        if serde_json::to_value(self.env.without_pressure()).unwrap_or_default() != manual_antes {
+            self.pressao.mudanca_manual(self.world.tick);
+        }
+        self.flow = self.env.flow_field(self.init.seed());
+        self.world.set_phytoplankton_reproduction_rate(self.env.phyto_gen);
+        self.world.set_phytoplankton_genetics(self.env.phyto_limit, self.env.phyto_flip);
+        self.world.mutators_enabled = self.env.mutators_on;
+        self.world.set_phytoplankton_metabolism(self.env.phyto_metab);
+        self.world.set_membrane_settings(self.env.membrane_knee, self.env.membrane_decay, self.env.membrane_regen, self.env.membrane_tension);
+        self.world.set_burn_settings(self.env.burn_intensity, self.env.burn_cost, self.env.membrane_adhesion);
+        self.world.set_movement_weight(self.env.movement_weight());
+        self.world.set_decision_costs(self.env.decision_costs());
+        self.world.prey_value = self.env.prey_value;
+        self.world.set_biomass_settings(self.env.biomass());
+        self.world.set_membrane_rules(self.env.membrane_min_colony, self.env.membrane_block, self.env.membrane_max);
+        self.world.sun = self.env.sun();
+        self.world.sun_drift = self.env.sun_drift();
+        if self.env.pressure_wave_on {
+            self.world.sun.intensity = self.env.wave_intensity(self.world.tick);
+        }
+        // V8.0.0: o sol continua desligado se o protocolo está no meio de um desligamento.
+        if self.pressao.sol_desligado && self.env.pressure_on {
+            self.world.sun.intensity = 0.0;
+            self.world.sun.basal = 0.0;
+        }
+        self.world.set_anti_cramming(self.env.anti_cramming());
+        self.world.reproduction_minimum = self.env.min_repro;
+        self.publish_flow(shared);
+        let tick = self.world.tick;
+        if let Some(gravacao) = self.gravacao.as_mut() {
+            let atual = serde_json::to_value(&self.env).unwrap_or_default();
+            let mudancas = diferenca_de_parametros(&anterior, &atual);
+            if !mudancas.is_empty() {
+                let resumo = resumo_de_parametros(&mudancas);
+                gravacao.eco(
+                    tick,
+                    "parametros_aplicados",
+                    serde_json::json!({ "resumo": resumo, "origem": origem, "mudancas": mudancas }),
+                );
+            }
+        }
+    }
+
+    /// V13.7.0: troca a agenda da run em curso. O que já passou não volta.
+    fn marcar_agenda(&mut self, agenda: Vec<Mudanca>) {
+        self.mudancas_feitas = agenda.iter().filter(|m| m.tick < self.world.tick).count();
+        self.agenda = agenda;
+    }
+
+    fn agenda_venceu(&self) -> bool {
+        self.agenda.get(self.mudancas_feitas).is_some_and(|m| m.tick <= self.world.tick)
+    }
+
+    /// V13.7.0: aplica as mudanças de regra que venceram.
+    fn cumprir_agenda(&mut self, shared: &Shared) {
+        while self.agenda_venceu() {
+            let nova = self.agenda[self.mudancas_feitas].aplicada(&self.env);
+            self.mudancas_feitas += 1;
+            match nova {
+                Ok(env) => {
+                    self.env_antes_da_agenda.get_or_insert_with(|| self.env.clone());
+                    self.aplicar_env(env, "agenda", shared);
+                    self.env_version += 1;
+                    self.say(format!("Agenda: regras novas no tick {}", self.world.tick), true);
+                }
+                Err(erro) => self.say(erro, false),
+            }
+        }
+    }
+
+    /// V13.7.0: a amostra da demografia com a parte de cada fundadora.
+    fn amostra(&self) -> Sample {
+        let mut amostra = capture_sample(&self.world);
+        amostra.invasoras = self.par.as_ref().map(|(residente, invasora)| fracao_invasora(&self.world, residente, invasora));
+        amostra
     }
 
     /// V8.0.0: amostra o protocolo de pressão e liga/desliga o sol.
@@ -1484,7 +1614,7 @@ impl WorkerState {
         if let Ok(mut log) = shared.telemetry.lock() {
             log.0 = self.epoch;
             log.1.clear();
-            log.1.push(capture_sample(&self.world));
+            log.1.push(self.amostra());
         }
         if let Ok(mut legend) = shared.lineage_legend.lock() {
             legend.clear();
@@ -1517,54 +1647,38 @@ impl WorkerState {
                 set_windows_keep_awake(self.keep_awake && !self.paused);
             }
             UiCommand::Apply { env } => {
-                let anterior = serde_json::to_value(&self.env).unwrap_or_default();
-                let manual_antes = serde_json::to_value(self.env.without_pressure()).unwrap_or_default();
-                self.env = env.sanitized();
-                if serde_json::to_value(self.env.without_pressure()).unwrap_or_default() != manual_antes {
-                    self.pressao.mudanca_manual(self.world.tick);
-                }
-                self.flow = self.env.flow_field(self.init.seed());
-                self.world.set_phytoplankton_reproduction_rate(self.env.phyto_gen);
-                self.world.set_phytoplankton_genetics(self.env.phyto_limit, self.env.phyto_flip);
-                self.world.mutators_enabled = self.env.mutators_on;
-                self.world.set_phytoplankton_metabolism(self.env.phyto_metab);
-                self.world.set_membrane_settings(self.env.membrane_knee, self.env.membrane_decay, self.env.membrane_regen, self.env.membrane_tension);
-                self.world.set_burn_settings(self.env.burn_intensity, self.env.burn_cost, self.env.membrane_adhesion);
-                self.world.set_movement_weight(self.env.movement_weight());
-                self.world.set_decision_costs(self.env.decision_costs());
-                self.world.set_biomass_settings(self.env.biomass());
-                self.world.set_membrane_rules(self.env.membrane_min_colony, self.env.membrane_block, self.env.membrane_max);
-                self.world.sun = self.env.sun();
-                self.world.sun_drift = self.env.sun_drift();
-                if self.env.pressure_wave_on {
-                    self.world.sun.intensity = self.env.wave_intensity(self.world.tick);
-                }
-                // V8.0.0: o sol continua desligado se o protocolo está no meio de um desligamento.
-                if self.pressao.sol_desligado && self.env.pressure_on {
-                    self.world.sun.intensity = 0.0;
-                    self.world.sun.basal = 0.0;
-                }
-                self.world.set_anti_cramming(self.env.anti_cramming());
-                self.world.reproduction_minimum = self.env.min_repro;
-                self.publish_flow(shared);
-                let tick = self.world.tick;
-                if let Some(gravacao) = self.gravacao.as_mut() {
-                    let atual = serde_json::to_value(&self.env).unwrap_or_default();
-                    let mudancas = diferenca_de_parametros(&anterior, &atual);
-                    if !mudancas.is_empty() {
-                        let resumo = resumo_de_parametros(&mudancas);
+                self.aplicar_env(env, "manual", shared);
+                self.say(format!("Parâmetros aplicados no tick {}", self.world.tick), true);
+            }
+            UiCommand::Agenda { itens } => match agenda::conferida(itens, &self.env) {
+                Ok(itens) => {
+                    self.init.agenda = itens.clone();
+                    self.marcar_agenda(itens);
+                    let faltam = self.agenda.len() - self.mudancas_feitas;
+                    if let Some(gravacao) = self.gravacao.as_mut() {
                         gravacao.eco(
-                            tick,
-                            "parametros_aplicados",
-                            serde_json::json!({ "resumo": resumo, "origem": "manual", "mudancas": mudancas }),
+                            self.world.tick,
+                            "agenda",
+                            serde_json::json!({ "resumo": format!("{faltam} mudanças marcadas"), "itens": &self.agenda }),
                         );
                     }
+                    self.say(if faltam == 0 { "Nenhuma mudança marcada daqui para a frente".into() } else { format!("{faltam} mudanças de regra marcadas") }, true);
                 }
-                self.say(format!("Parâmetros aplicados no tick {tick}"), true);
-            }
+                Err(erro) => self.say(erro, false),
+            },
             UiCommand::Restart { init, env } => {
                 self.init = init;
-                self.env = env.sanitized();
+                // Reiniciar repete a run: se as regras de agora são as que a
+                // agenda deixou, a run nova volta às do começo.
+                let json = |env: &EnvSettings| serde_json::to_value(env).unwrap_or_default();
+                let env = env.sanitized();
+                self.env = match self.env_antes_da_agenda.take() {
+                    Some(antes) if json(&env) == json(&self.env) => {
+                        self.env_version += 1;
+                        antes
+                    }
+                    _ => env,
+                };
                 self.applied_map = self.edited_map.clone();
                 let founder = match founder_genome(&self.init.neural, shared) {
                     Some(genome) => genome,
@@ -1574,7 +1688,8 @@ impl WorkerState {
                         baseline_genome()
                     }
                 };
-                self.world = make_world(&self.init, &self.env, &self.applied_map, &founder);
+                (self.world, self.par) = make_world(&self.init, &self.env, &self.applied_map, &founder, shared);
+                self.marcar_agenda(self.init.agenda.clone());
                 self.pressao.reiniciar(self.world.tick);
                 self.spotter_started.clear();
                 self.spotter_ended.clear();
@@ -1588,7 +1703,11 @@ impl WorkerState {
                 if let Ok(mut genetics) = shared.genetics.lock() {
                     *genetics = None;
                 }
-                self.say("Nova run iniciada", true);
+                if self.init.invasora.is_empty() || self.par.is_some() {
+                    self.say("Nova run iniciada", true);
+                } else {
+                    self.say("Nova run sem mistura: escolha uma invasora diferente da população inicial, e 2 células ou mais", false);
+                }
                 if let Some(gravacao) = self.gravacao.as_mut() {
                     let tick = self.world.tick;
                     gravacao.eco(
@@ -1848,7 +1967,8 @@ impl WorkerState {
                     formato: 10,
                     nome: name.clone(),
                     env: self.env.clone(),
-                    init: self.init.clone(),
+                    // A agenda que vale é a da run, não a de um preset carregado depois.
+                    init: InitSettings { agenda: self.agenda.clone(), ..self.init.clone() },
                     run_id: self.run_id,
                     telemetria,
                 };
@@ -1863,6 +1983,9 @@ impl WorkerState {
                     self.pressao.reiniciar(self.world.tick);
                     self.env = cabecalho.env.sanitized();
                     self.init = cabecalho.init;
+                    self.par = founder_genome(&self.init.neural, shared).and_then(|r| par_de_fundadoras(&self.init, &r, shared));
+                    self.marcar_agenda(self.init.agenda.clone());
+                    self.env_antes_da_agenda = None;
                     self.run_id = cabecalho.run_id;
                     self.flow = self.env.flow_field(self.init.seed());
                     self.world.set_phytoplankton_reproduction_rate(self.env.phyto_gen);
@@ -1873,6 +1996,7 @@ impl WorkerState {
                     self.world.set_burn_settings(self.env.burn_intensity, self.env.burn_cost, self.env.membrane_adhesion);
                     self.world.set_movement_weight(self.env.movement_weight());
                 self.world.set_decision_costs(self.env.decision_costs());
+                self.world.prey_value = self.env.prey_value;
                     self.world.set_biomass_settings(self.env.biomass());
                     self.world.set_membrane_rules(self.env.membrane_min_colony, self.env.membrane_block, self.env.membrane_max);
                     self.world.sun = self.env.sun();
@@ -1899,7 +2023,7 @@ impl WorkerState {
                         log.0 = self.epoch;
                         log.1 = cabecalho.telemetria;
                         if log.1.is_empty() {
-                            log.1.push(capture_sample(&self.world));
+                            log.1.push(self.amostra());
                         }
                     }
                     self.last_telemetry_tick = self.world.tick;
@@ -2277,7 +2401,7 @@ impl WorkerState {
         });
         match Gravacao::iniciar(&shared.pasta_gravacoes, mode, tick, manifesto, &self.applied_map) {
             Ok(mut gravacao) => {
-                let mut amostra = capture_sample(&self.world);
+                let mut amostra = self.amostra();
                 amostra.reproduction_minimum = self.env.min_repro;
                 amostra.tps = self.effective_tps;
                 amostra.food_energy = average_phyto_stock(&self.world);
@@ -2681,7 +2805,8 @@ fn worker(
     shared: Arc<Shared>,
 ) {
     let founder = founder_genome(&init.neural, &shared).unwrap_or_else(baseline_genome);
-    let world = make_world(&init, &env, &map, &founder);
+    let (world, par) = make_world(&init, &env, &map, &founder, &shared);
+    let agenda = init.agenda.clone();
     let flow = env.flow_field(init.seed());
     let mut state = WorkerState {
         pressao: pressao::Pressao::new(0),
@@ -2725,6 +2850,10 @@ fn worker(
         lin_dominant: 0,
         lin_sweep: false,
         env_version: 1,
+        par,
+        agenda,
+        mudancas_feitas: 0,
+        env_antes_da_agenda: None,
         spotter_pause: false,
         paused_by_spotter: false,
         spotter_started: HashMap::new(),
@@ -2788,6 +2917,7 @@ fn worker(
             continue;
         }
 
+        state.cumprir_agenda(&shared);
         let requested_tps = 10.0 * SPEED_MULTIPLIERS[state.speed];
         // V6.0.7: no pré-aquecimento só há fito: roda em velocidade máxima.
         let warming = state.world.warming_up();
@@ -2814,6 +2944,10 @@ fn worker(
         let pool = Arc::clone(&state.pool);
         let mut ticks_done = 0u32;
         pool.install(|| for _ in 0..batch {
+            // V13.7.0: o lote para no tick em que uma regra marcada muda.
+            if state.agenda_venceu() {
+                break;
+            }
             ticks_done += 1;
             // V8.0.3: sem abiogênese enquanto o protocolo mantém o sol desligado.
             let emission = if state.pressao.sol_desligado { 0.0 } else { state.env.emission };
@@ -2858,7 +2992,7 @@ fn worker(
             }
             if state.world.tick.saturating_sub(state.last_telemetry_tick) >= state.telemetry_interval {
                 if let Ok(mut log) = shared.telemetry.lock() {
-                    let mut sample = capture_sample(&state.world);
+                    let mut sample = state.amostra();
                     sample.reproduction_minimum = state.env.min_repro;
                     sample.tps = state.effective_tps;
                     sample.food_energy = average_phyto_stock(&state.world);
@@ -3657,6 +3791,7 @@ fn capture_sample(world: &World) -> Sample {
         beh_effective: world.behavior.effective,
         beh_sensors_read: world.behavior.sensors_read,
         retrato: Retrato::de(world),
+        invasoras: None,
         biomass_count: world.biomass.len(),
         biomass_energy,
         biomass_max: world.biomass.iter().map(|item| item.energy).fold(0.0, f32::max),
@@ -4085,12 +4220,57 @@ mod testes_retrato {
     fn sandbox_e_placa_medem_igual() {
         use new_gods_unlimited::laboratorio::placa::{Placa, PlacaSpec};
         use new_gods_unlimited::laboratorio::regras::EnvSettings;
-        let spec = PlacaSpec { env: EnvSettings::default(), seed: "11".into(), rotulo: String::new() };
+        let spec = PlacaSpec { env: EnvSettings::default(), seed: "11".into(), rotulo: String::new(), agenda: Vec::new() };
         let mut placa = Placa::nova(spec, &Genome::baseline(), 5);
         placa.amostrar();
         let amostra = capture_sample(&placa.world);
         assert!(amostra.retrato.faixa_nos[4] > 0.0);
         assert_eq!(amostra.retrato, placa.amostras.last().unwrap().retrato);
+    }
+
+    /// V13.7.0: no Sandbox, pelo caminho da interface (comandos e demografia):
+    /// fundadoras misturadas, agenda no tick certo e reinício com as regras
+    /// de antes da agenda.
+    #[test]
+    fn sandbox_mistura_fundadoras_e_cumpre_a_agenda() {
+        let base = std::env::temp_dir().join(format!("ngu-sandbox-{}", std::process::id()));
+        let engine = Engine::start(None, base.join("gravacoes"));
+        let esperar = |que: &str, cond: &dyn Fn(&Frame) -> bool| {
+            for _ in 0..600 {
+                let frame = engine.frame();
+                if cond(&frame) {
+                    return frame;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            panic!("não aconteceu: {que}");
+        };
+        let mudanca = |tick, valor: f64| Mudanca { tick, regras: serde_json::from_value(serde_json::json!({ "prey_value": valor })).unwrap() };
+        let init = InitSettings {
+            cells: 10,
+            warmup: false,
+            invasora: BASELINE_AUTO_KEY.into(),
+            invasora_fracao: 0.3,
+            agenda: vec![mudanca(300, 2.0)],
+            ..InitSettings::default()
+        };
+        let env = EnvSettings::default();
+        engine.send(UiCommand::Pause { value: true });
+        engine.send(UiCommand::Restart { init: init.clone(), env: env.clone() });
+        esperar("reinício", &|f| f.tick == 0 && f.population == 10 && f.init.as_ref().is_some_and(|i| i.cells == 10));
+        let lote = engine.telemetry(0, 0);
+        assert_eq!(lote.samples.last().unwrap().invasoras, Some(0.3));
+
+        engine.send(UiCommand::Headless { value: true });
+        engine.send(UiCommand::Speed { value: SPEED_MULTIPLIERS.len() - 1 });
+        engine.send(UiCommand::Pause { value: false });
+        let depois = esperar("agenda", &|f| f.env.as_ref().is_some_and(|e| e.prey_value == 2.0));
+        assert!(depois.tick >= 300);
+
+        engine.send(UiCommand::Pause { value: true });
+        engine.send(UiCommand::Restart { init, env: EnvSettings { prey_value: 2.0, ..env } });
+        esperar("regras do começo", &|f| f.tick == 0 && f.env.as_ref().is_some_and(|e| e.prey_value == 1.0));
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// Run salva antes da V13.6.12 não tem retrato: carrega com ele vazio.

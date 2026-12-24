@@ -113,7 +113,7 @@ fn executar() -> Result<(), String> {
     let inicio = registro::agora_unix_ms();
     let relogio = Instant::now();
     let mut eventos = vec![Evento::novo(0, "montar", json!({ "placas": bat.experimento.placas.len(), "ate_tick": ate }))];
-    let mut placas = bat.montar(&genoma);
+    let mut placas = bat.montar(&genoma)?;
     eprintln!("{}: {} placas até o tick {}", bat.nome, placas.len(), ate);
     let mut ultimo = Instant::now();
     let limite = o.limite_min.map(|m| std::time::Duration::from_secs_f64(m * 60.0));

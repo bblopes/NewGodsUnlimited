@@ -112,7 +112,7 @@ async fn petri_montar(
 async fn petri_carregar(
     engine: State<'_, Engine>,
     petri: State<'_, petri::Petri>,
-    bateria: new_gods_unlimited::laboratorio::bateria::Bateria,
+    mut bateria: new_gods_unlimited::laboratorio::bateria::Bateria,
 ) -> Result<(), String> {
     let genoma = match &bateria.experimento.genoma {
         Some(hex) => new_gods_unlimited::laboratorio::bateria::genoma_de_hex(hex)?,
@@ -123,6 +123,12 @@ async fn petri_carregar(
     if bateria.experimento.placas.is_empty() {
         return Err("a bateria não tem placas".into());
     }
+    // V13.7.0: a invasora também pode ser do banco; o genoma vai no log.
+    if let Some(inv) = bateria.experimento.invasora.as_mut().filter(|inv| inv.genoma.is_none()) {
+        let g = engine.genoma_para_placa(&inv.neural).ok_or_else(|| format!("invasora não encontrada: {}", inv.neural))?;
+        inv.genoma = Some(new_gods_unlimited::laboratorio::bateria::genoma_em_hex(&g));
+    }
+    bateria.conferir(&genoma)?;
     petri.carregar(bateria, genoma);
     Ok(())
 }

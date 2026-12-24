@@ -1714,6 +1714,9 @@ pub struct World {
     /// V6.1.0: biomassa (vai no checkpoint), controles e livro-caixa dela.
     pub biomass: Vec<Biomass>,
     pub biomass_settings: BiomassSettings,
+    /// V13.7.0: multiplica a energia que o predador ganha com a presa (1 = a
+    /// energia dela). Regra do mundo: não vai no checkpoint, como as outras.
+    pub prey_value: f32,
     pub biomass_ledger: BiomassLedger,
     biomass_grid: BiomassGrid,
     pub energy_capacity: f32,
@@ -1832,6 +1835,7 @@ impl World {
             decision_costs: DecisionCosts::default(),
             biomass: Vec::new(),
             biomass_settings: BiomassSettings::default(),
+            prey_value: 1.0,
             biomass_ledger: BiomassLedger::default(),
             biomass_grid: BiomassGrid::default(),
             energy_capacity: MAX_ENERGY,
@@ -3383,6 +3387,7 @@ impl World {
             },
             biomass,
             biomass_settings: BiomassSettings::default(),
+            prey_value: 1.0,
             biomass_grid: BiomassGrid::default(),
             energy_capacity,
             food,
@@ -4028,7 +4033,7 @@ impl World {
         let mut consumed = vec![false; self.organisms.len()];
         for (prey_index, predator_index) in winner_by_prey {
             if prey_index != predator_index {
-                energy_gains[predator_index] += self.organisms[prey_index].energy.max(0.0);
+                energy_gains[predator_index] += self.organisms[prey_index].energy.max(0.0) * self.prey_value;
                 consumed[prey_index] = true;
             }
         }
@@ -7251,6 +7256,28 @@ mod tests {
         assert_eq!(world.organisms.len(), 1);
         assert_eq!(world.deaths_total, 1);
         assert!(world.organisms[0].energy > SIZE_GROWTH_ENERGY);
+    }
+
+    /// V13.7.0: o valor da presa multiplica só o que o predador ganha.
+    #[test]
+    fn prey_value_scales_the_predator_gain() {
+        let gain = |value: f32| {
+            let mut world = World::new(20, 2);
+            world.prey_value = value;
+            world.organisms[0].energy = SIZE_GROWTH_ENERGY;
+            world.organisms[1].energy = 60.0;
+            world.organisms[0].position = vec2(1_000.0, 1_000.0);
+            world.organisms[1].position = vec2(1_005.0, 1_000.0);
+            world.organisms[0].motors.phagocytose = 1.0;
+            let outcome = world.apply_phagocytosis();
+            let (before, prey) = (world.organisms[0].energy, world.organisms[1].energy);
+            world.consume_phagocytosed(&outcome.capture_candidates, 3_000.0);
+            assert_eq!(world.organisms.len(), 1);
+            (world.organisms[0].energy - before) / prey
+        };
+        for value in [0.0, 1.0, 2.0] {
+            assert!((gain(value) - value).abs() < 1e-3);
+        }
     }
 
     #[test]

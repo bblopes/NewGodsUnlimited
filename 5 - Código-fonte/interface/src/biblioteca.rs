@@ -60,7 +60,7 @@ pub fn tipo_da_chave(chave: &str) -> Option<&'static str> {
         "mental" | "burn_intensity" | "burn_cost" => "decisoes",
         "mutators_on" => "genoma",
         "emission" | "lifetime" => "fito",
-        _ if chave.starts_with("dc_") => "decisoes",
+        _ if chave.starts_with("dc_") || chave == "prey_value" => "decisoes",
         _ if chave.starts_with("move_") => "corpo",
         _ if chave.starts_with("phyto_") || chave.starts_with("red_") => "fito",
         _ if chave.starts_with("membrane_") => "membrana",
