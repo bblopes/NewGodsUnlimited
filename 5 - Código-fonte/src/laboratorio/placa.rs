@@ -19,6 +19,7 @@ use crate::config::{WORLD_HEIGHT, WORLD_WIDTH};
 use crate::environment::flow::FlowField;
 use crate::environment::map::MapDefinition;
 use crate::laboratorio::regras::{aplicar_regras_na_placa, EnvSettings};
+use crate::laboratorio::retrato::{fotografar_genomas, FotoDoGenoma, Retrato, GENOMAS_A_CADA};
 use crate::simulation::genome::Genome;
 use crate::simulation::mat::Det;
 use crate::simulation::world::{BehaviorStats, LifeStats, World, BEHAVIOR_MOTOR_COUNT};
@@ -105,6 +106,21 @@ pub struct Indicadores {
     pub luz_nas_celulas: f32,
     #[serde(default)]
     pub luz_da_placa: f32,
+    /// V13.6.12: ativação média de cada motor por célula por tick, na janela,
+    /// e a parte dela gasta com alvo (só fagocitar, doar e queimar têm alvo).
+    #[serde(default)]
+    pub ativacao: [f32; BEHAVIOR_MOTOR_COUNT],
+    #[serde(default)]
+    pub com_alvo: [f32; BEHAVIOR_MOTOR_COUNT],
+    /// V13.6.12: energia ganha com presas e gasta puxando-as, por célula por
+    /// tick, na janela. A diferença é o lucro da caça.
+    #[serde(default)]
+    pub ganho_da_caca: f32,
+    #[serde(default)]
+    pub custo_da_caca: f32,
+    /// V13.6.12: o que as médias escondem (a mesma medida do Sandbox).
+    #[serde(default)]
+    pub retrato: Retrato,
 }
 
 /// O que a medição guarda entre duas amostras (fora do mundo, fora do hash).
@@ -112,6 +128,8 @@ pub struct Indicadores {
 struct Anterior {
     comportamento: BehaviorStats,
     comida: f64,
+    presas: f64,
+    succao: f64,
     vida: LifeStats,
 }
 
@@ -121,6 +139,8 @@ pub struct Placa {
     pub seed: String,
     pub rotulo: String,
     pub amostras: Vec<Indicadores>,
+    /// V13.6.12: genomas das maiores linhagens, a cada [`GENOMAS_A_CADA`] ticks.
+    pub genomas: Vec<FotoDoGenoma>,
     pub amostra_a_cada: u64,
     /// V13.4.2: lado da placa (300 até a V13.4.1).
     pub lado: f32,
@@ -245,6 +265,7 @@ impl Placa {
             seed: spec.seed,
             rotulo: spec.rotulo,
             amostras: Vec::new(),
+            genomas: Vec::new(),
             amostra_a_cada: amostra_a_cada.max(1),
             lado,
             anterior: Anterior::default(),
@@ -277,6 +298,9 @@ impl Placa {
         if self.world.tick % self.amostra_a_cada == 0 {
             self.amostrar();
         }
+        if self.world.tick % GENOMAS_A_CADA == 0 {
+            self.genomas.extend(fotografar_genomas(&self.world));
+        }
     }
 
     /// V13.6.9: o mesmo `passo`, para quando várias placas rodam lado a lado
@@ -308,6 +332,12 @@ impl Placa {
         let mut motores = [0.0f32; BEHAVIOR_MOTOR_COUNT];
         for (i, m) in motores.iter_mut().enumerate() {
             *m = na_janela(c.active[i] - a.active[i]);
+        }
+        let mut ativacao = [0.0f32; BEHAVIOR_MOTOR_COUNT];
+        let mut com_alvo = [0.0f32; BEHAVIOR_MOTOR_COUNT];
+        for i in 0..BEHAVIOR_MOTOR_COUNT {
+            ativacao[i] = na_janela(c.activation[i] - a.activation[i]);
+            com_alvo[i] = na_janela(c.effective[i] - a.effective[i]);
         }
         let comida_total = comida_acumulada(w);
         let mut por_no: HashMap<u32, u32> = HashMap::new();
@@ -354,6 +384,11 @@ impl Placa {
                 (w.organisms.iter().map(|o| w.sun.light(&w.map, o.position) as f64).sum::<f64>() / n as f64) as f32
             },
             luz_da_placa: luz_media_da_placa(w),
+            ativacao,
+            com_alvo,
+            ganho_da_caca: na_janela(w.ledger.prey - self.anterior.presas),
+            custo_da_caca: na_janela(w.ledger.suction - self.anterior.succao),
+            retrato: Retrato::de(w),
         }
     }
 
@@ -362,6 +397,8 @@ impl Placa {
         self.anterior = Anterior {
             comportamento: self.world.behavior,
             comida: comida_acumulada(&self.world),
+            presas: self.world.ledger.prey,
+            succao: self.world.ledger.suction,
             vida: self.world.life_stats,
         };
         if self.amostras.len() < MAX_AMOSTRAS {

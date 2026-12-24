@@ -11,3 +11,4 @@ pub mod placa;
 pub mod pressao;
 pub mod regras;
 pub mod registro;
+pub mod retrato;

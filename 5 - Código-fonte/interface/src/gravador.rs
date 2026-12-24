@@ -10,6 +10,7 @@
 //!   eventos_sis.jsonl     só no modo sistema: comandos da interface, mouse, teclado
 //!   marcas.jsonl          momentos marcados pelo usuário (F8)
 //!   telemetria.jsonl      uma amostra demográfica por linha
+//!   genomas.jsonl         genomas das maiores linhagens a cada 10 mil ticks (V13.6.12)
 //!   mapas/                o mapa em texto no início e a cada "Aplicar mapa"
 //!   RESUMO.md             linha do tempo pronta para ler primeiro
 //! ```
@@ -32,6 +33,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use new_gods_unlimited::environment::map::{MapDefinition, MAP_GRID_HEIGHT, MAP_GRID_WIDTH};
+use new_gods_unlimited::laboratorio::retrato::{fotografar_genomas, GENOMAS_A_CADA};
+use new_gods_unlimited::simulation::brain::EXTERNAL_SLOT_COUNT;
+use new_gods_unlimited::simulation::world::World;
 
 /// Quantos itens a linha do tempo do RESUMO.md guarda (o .jsonl guarda tudo).
 const LINHA_DO_TEMPO_MAX: usize = 400;
@@ -71,6 +75,9 @@ pub struct Gravacao {
     sis: Option<BufWriter<File>>,
     marcas: BufWriter<File>,
     telemetria: BufWriter<File>,
+    genomas: BufWriter<File>,
+    /// Tick em que a próxima foto dos genomas vence.
+    proxima_foto: u64,
     pub eventos_eco: usize,
     pub eventos_sis: usize,
     pub marcas_feitas: usize,
@@ -109,6 +116,8 @@ impl Gravacao {
             },
             marcas: abrir("marcas.jsonl")?,
             telemetria: abrir("telemetria.jsonl")?,
+            genomas: abrir("genomas.jsonl")?,
+            proxima_foto: tick,
             pasta,
             inicio: Instant::now(),
             inicio_unix_ms,
@@ -241,6 +250,23 @@ impl Gravacao {
                 self.amostras += 1;
             }
             Err(_) => self.falhas += 1,
+        }
+    }
+
+    /// V13.6.12: guarda os genomas das maiores linhagens quando a foto vence.
+    pub fn genomas(&mut self, mundo: &World) {
+        if mundo.tick < self.proxima_foto {
+            return;
+        }
+        self.proxima_foto = mundo.tick + GENOMAS_A_CADA;
+        for foto in fotografar_genomas(mundo) {
+            let linha = serde_json::to_string(&foto).unwrap_or_default();
+            if writeln!(self.genomas, "{linha}").is_err() {
+                self.falhas += 1;
+            }
+        }
+        if self.genomas.flush().is_err() {
+            self.falhas += 1;
         }
     }
 
@@ -379,6 +405,7 @@ impl Gravacao {
              | `eventos_sis.jsonl` | comandos da interface, mouse e teclado (modo sistema) |\n\
              | `marcas.jsonl` | momentos marcados com F8 |\n\
              | `telemetria.jsonl` | amostras demográficas, uma por linha |\n\
+             | `genomas.jsonl` | genomas das maiores linhagens, a cada 10 mil ticks |\n\
              | `mapas/` | o mapa em texto no início e a cada aplicação |\n",
         );
         md
@@ -527,9 +554,21 @@ pub fn comportamento_md(primeira: &Value, ultima: &Value) -> String {
             precisao
         ));
     }
+    // V13.6.12: a faixa entre as células no fim da gravação.
+    let faixa = |chave: &str| -> Option<Vec<f64>> {
+        ultima.get("retrato")?.get(chave)?.as_array()?.iter().map(Value::as_f64).collect()
+    };
+    if let (Some(s), Some(n)) = (faixa("faixa_sensores"), faixa("faixa_nos")) {
+        if s.len() == 5 && n.len() == 5 && n[4] > 0.0 {
+            md.push_str(&format!(
+                "\n- **Entre as células, no fim:** metade lê de {} a {} sensores (a do meio, {}) e tem de {} a {} neurônios ativos (a do meio, {}).",
+                s[1], s[3], s[2], n[1], n[3], n[2]
+            ));
+        }
+    }
     let sensores = (num(ultima, "beh_sensors_read") - num(primeira, "beh_sensors_read")) / celula_ticks;
     md.push_str(&format!(
-        "\n- **Sensores lidos por célula:** {sensores:.1} de 28\n- Ligado = ativação acima de 0,1. Precisão = parte da ativação gasta com alvo (fagocitar: presa ao alcance; doar: doação feita; queimar: membrana encostada).\n"
+        "\n- **Sensores lidos por célula:** {sensores:.1} de {EXTERNAL_SLOT_COUNT}\n- Ligado = ativação acima de 0,1. Precisão = parte da ativação gasta com alvo (fagocitar: presa ao alcance; doar: doação feita; queimar: membrana encostada).\n"
     ));
     md
 }
@@ -711,7 +750,7 @@ mod testes {
         let md = comportamento_md(&primeira, &ultima);
         assert!(md.contains("| fagocitar | 80.0% | 0.600 | 10.0% |"));
         assert!(md.contains("| queimar membrana | 100.0% | 0.900 | 10.0% |"));
-        assert!(md.contains("5.0 de 28"));
+        assert!(md.contains("5.0 de 31"));
         assert!(comportamento_md(&json!({}), &json!({})).contains("Sem dados"));
     }
 

@@ -945,12 +945,16 @@ function petriStage(ov) {
 const PETRI_CORES = ['#5aa9e6', '#e3a14a', '#5fbf86', '#d68cff', '#e5686b', '#e3d34a', '#4ad3c9', '#f08fb8', '#9aa5ff', '#b8d86b', '#ff9f6b', '#8fd1ff', '#c9a27e', '#7be0a3', '#ff7bd5', '#a0a0a0'];
 const PETRI_MOTORES = ['nado', 'reproduzir', 'fagocitar', 'PG', 'P1', 'P2', 'P3', 'doar', 'queimar'];
 const PETRI_DEMO_GRUPOS = [
-  ['pop', 'População'], ['mortes', 'Mortes e nascimentos'], ['idade', 'Idade e gerações'], ['mente', 'Cérebro e sentidos'], ['comp', 'Comportamento'], ['sol', 'Sol e estações'], ['lin', 'Linhagens'],
+  ['pop', 'População'], ['mortes', 'Mortes e nascimentos'], ['idade', 'Idade e gerações'], ['mente', 'Cérebro e sentidos'], ['comp', 'Comportamento'], ['sol', 'Sol e estações'], ['lin', 'Linhagens'], ['variacao', 'Entre as células'],
 ];
 function petriSerie(a, k) {
   // Valores por amostra; taxas (_taxa) viram eventos por 1k ticks entre duas amostras.
   if (k.endsWith('_taxa')) { const b = k.slice(0, -5); return a.map((x, j) => j ? (x[b] - a[j - 1][b]) / Math.max(1, x.tick - a[j - 1].tick) * 1000 : 0).slice(1); }
   if (k.startsWith('motor')) { const m = +k.slice(5); return a.map(x => (x.motores?.[m] || 0) * 100); }
+  if (k === 'precisao') return a.map(x => x.ativacao?.[2] > 0 ? x.com_alvo[2] / x.ativacao[2] * 100 : 0);
+  if (k === 'lucro_da_caca') return a.map(x => (x.ganho_da_caca || 0) - (x.custo_da_caca || 0));
+  if (k === 'mediana_sensores') return a.map(x => x.retrato?.faixa_sensores?.[2] || 0);
+  if (k === 'com_membrana') return a.map(x => x.retrato?.colonias_com_membrana || 0);
   if (k === 'segue') return a.map(x => (x.luz_da_placa || 0) > 0 ? (x.luz_nas_celulas || 0) / x.luz_da_placa : 0);
   if (k === 'n_linhagens') return a.map(x => (x.linhagens || []).length);
   if (k === 'top_linhagem') return a.map(x => { const v = x.vivas || 0; return v ? ((x.linhagens?.[0]?.[1] || 0) / v) * 100 : 0; });
@@ -991,6 +995,16 @@ function petriDemo() {
   else if (grupo === 'mente') charts = [metric('Sensores externos lidos', 'sensores_lidos', 'var(--ac)', ' por tick', 2), metric('Nós ativos por célula', 'nos_ativos', '#d68cff', '', 1), metric('Ligações por célula', 'ligacoes', '#4ad3c9', '', 1)].join('') + '<div class="hint">Sensores lidos: quantos sensores de fora a célula usa por tick. É o termômetro de "a informação vale a pena".</div>';
   else if (grupo === 'comp') charts = (lado ? PETRI_MOTORES.map((m, i) => metric(`Motor ${m}`, 'motor' + i, PETRI_CORES[i], '%')) : [multi('Motores ligados', PETRI_MOTORES.slice(0, 3).map((m, i) => ['motor' + i, PETRI_CORES[i], m]), '% das células-tick'), multi('Feromônios e outros', PETRI_MOTORES.slice(3).map((m, i) => ['motor' + (i + 3), PETRI_CORES[i + 3], m]), '% das células-tick')]).join('');
   else if (grupo === 'sol') charts = [metric('As células seguem o sol?', 'segue', '#e3a14a', '×', 2), metric('Estações por vida', 'estacoes_por_vida', 'var(--wa)', '', 2), metric('Luz onde as células estão', 'luz_nas_celulas', '#e3d34a', '', 3), metric('Luz média da placa', 'luz_da_placa', '#c9a27e', '', 3)].join('') + '<div class="hint">Seguir o sol: luz onde as células estão ÷ luz média da placa. 1 = ao acaso; acima de 1, elas vão atrás da luz.</div>';
+  else if (grupo === 'variacao') {
+    // V13.6.12: os mesmos cartões do Sandbox; placa a placa, só o que cabe numa linha por placa.
+    const cartao = m => `<div class="chartcard"><div class="ct"><b>${m.t}</b><span class="mono">${m.r}</span></div>${m.b()}${m.l ? lg(m.l) : ''}</div>`;
+    const serie = ticks.map((tick, j) => ({ tick, r: retratoMedio(idx.map(i => P[i][j].retrato).filter(temRetrato)) }));
+    const media = k => ticks.map((_, j) => idx.reduce((s, i) => s + (P[i][j][k] || 0), 0) / idx.length);
+    charts = metric('Precisão da caça', 'precisao', '#b48cf0', '% com presa ao alcance', 1);
+    charts += lado ? metric('Lucro da caça por célula por tick', 'lucro_da_caca', '#b8ef7a', '', 3) + metric('Sensores da célula do meio', 'mediana_sensores', 'var(--ac)', '', 0) + metric('Colônias com membrana', 'com_membrana', '#b8ef7a', '', 0)
+      : [medCaca(ticks, media('ganho_da_caca'), media('custo_da_caca'), 90)].concat(medidasCards(serie, 90)).map(cartao).join('');
+    if (idx.length > 1) charts += '<div class="hint">Para comparar as linhagens, escolha uma placa.</div>';
+  }
   else if (grupo === 'lin') {
     charts = [metric('Linhagens vivas (no top)', 'n_linhagens', 'var(--ac)', '', 0), metric('Fatia da maior linhagem', 'top_linhagem', '#d68cff', '%', 0)].join('');
     const tops = idx.map(i => { const a = P[i][len - 1]; return `<tr><td class="mono">${i + 1}</td><td>${(a?.linhagens || []).slice(0, 5).map(([n, v]) => `<span class="mono">#${n}</span> ${v}`).join(' · ') || '—'}</td></tr>`; }).join('');
