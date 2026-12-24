@@ -354,7 +354,8 @@ fn trabalhador(rx: mpsc::Receiver<Ordem>, shared: Arc<Compartilhado>, execucoes:
                     curso = None;
                 }
                 Ordem::Carregar(bateria, genoma) => {
-                    placas = pool.install(|| bateria.montar(&genoma));
+                    // Já conferida ao carregar: aqui não falha.
+                    placas = pool.install(|| bateria.montar(&genoma)).unwrap_or_default();
                     versao += 1;
                     rodando = false;
                     let eventos = vec![Evento::novo(0, "carregar", serde_json::json!({
@@ -612,7 +613,7 @@ mod tests {
     /// A placa da interface é a mesma da biblioteca: o quadro reflete o mundo.
     #[test]
     fn quadro_mostra_a_placa() {
-        let spec = PlacaSpec { env: EnvSettings::default(), seed: "42".into(), rotulo: "A".into() };
+        let spec = PlacaSpec { env: EnvSettings::default(), seed: "42".into(), rotulo: "A".into(), agenda: Vec::new() };
         let p = Placa::nova(spec, &Genome::baseline(), 3);
         let q = quadro_da_placa(&p, true);
         assert_eq!(q.fito_colonia.len(), q.n_fitos);

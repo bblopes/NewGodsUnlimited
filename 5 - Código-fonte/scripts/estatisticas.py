@@ -29,7 +29,7 @@ from statistics import NormalDist, mean, stdev
 JANELA = 0.20
 REPRODUZIR, FAGOCITAR = 1, 2
 LIMIAR_REPRODUTORA, LIMIAR_CANIBAL = 0.9, 0.5
-MEDIDAS = ["vivas", "sensores", "nos", "reproduzir", "fagocitar", "predacao", "precisao", "lucro_da_caca"]
+MEDIDAS = ["vivas", "sensores", "nos", "reproduzir", "fagocitar", "predacao", "precisao", "lucro_da_caca", "invasoras"]
 
 
 def ler_jsonl(caminho):
@@ -62,7 +62,7 @@ def do_sandbox(amostras):
             "ativacao": [por(d("beh_activation", i)) for i in range(9)],
             "com_alvo": [por(d("beh_effective", i)) for i in range(9)],
             "ganho_da_caca": por(d("ledger_prey")), "custo_da_caca": por(d("ledger_suction")),
-            "retrato": b.get("retrato"), "medida": ct > 0,
+            "retrato": b.get("retrato"), "invasoras": b.get("invasoras"), "medida": ct > 0,
         }
         saida.append(linha)
     return saida
@@ -122,6 +122,8 @@ def resumir(linhas):
         "fagocitar": media(lambda x: x["motores"][FAGOCITAR]),
         "predacao": (fim["mortes_fagocitose"] - ini["mortes_fagocitose"]) / mortes if mortes > 0 else 0.0,
         "precisao": None, "lucro_da_caca": None,
+        # Parte das vivas que descende da fundadora invasora, no fim (V13.7.0).
+        "invasoras": fim.get("invasoras"),
     }
     if fim["vivas"] == 0:
         r["regime"] = "morta"

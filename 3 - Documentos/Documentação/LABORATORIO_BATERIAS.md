@@ -97,3 +97,11 @@ python3 -I estatisticas.py quantas --tabela mundos.jsonl --bateria BAT-0008 --me
 ```
 
 A definição de regime é uma só: **reprodutora** tem Reproduzir ligado em 90% ou mais das células-tick; **canibal** tem metade ou mais das mortes por fagocitose; **mista** é o resto; tudo nos últimos 20% da história. Ela não usa o número de células, então vale para qualquer tamanho de mundo. O `analisa_fp.py` do estudo Falcão-Pombo exigia também 500 células e pode discordar em casos raros.
+
+## Testar causas (V13.7.0)
+
+Os três valem na Placa e no Sandbox. Sem usá-los, o mundo é o mesmo de antes, com o mesmo hash.
+
+- **Fundadoras misturadas:** `experimento.invasora` = `{ "neural": "baseline_auto", "genoma": null, "fracao": 0.05 }`. Entra pelo menos uma de cada, espalhadas. A medida `invasoras` diz a parte das vivas que descende dela. A origem é achada subindo a árvore até a fundadora e vendo com qual das duas ela mais se parece.
+- **Agenda:** `experimento.placas[i].agenda` = `[{ "tick": 150000, "regras": { "dc_phago": 0.4 } }]`. Cada placa pode ter a sua (assim o controle fica na mesma bateria). Os campos são os de `EnvSettings`; regra que não existe é erro ao montar. A mudança entra depois de T ticks completos. No Sandbox, reiniciar volta às regras de antes da agenda.
+- **Valor da presa:** `env.prey_value` (padrão 1) multiplica a energia que o predador ganha. Acima de 1 a caça cria energia, abaixo de 1 parte dela some.

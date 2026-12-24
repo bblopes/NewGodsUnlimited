@@ -119,6 +119,9 @@ pub struct EnvSettings {
     pub dc_idle: f32,
     #[serde(default = "default_dc_phago")]
     pub dc_phago: f32,
+    /// V13.7.0: quanto da energia da presa vira energia de quem a come (1 = toda).
+    #[serde(default = "default_prey_value")]
+    pub prey_value: f32,
     #[serde(default = "default_dc_fatigue")]
     pub dc_fatigue: f32,
     #[serde(default = "default_dc_threshold")]
@@ -286,6 +289,10 @@ fn default_dc_idle() -> f32 {
     DEFAULT_IDLE_CHARGE
 }
 
+fn default_prey_value() -> f32 {
+    1.0
+}
+
 fn default_dc_phago() -> f32 {
     DEFAULT_DECISION_PHAGOCYTOSIS_COST
 }
@@ -424,6 +431,7 @@ impl Default for EnvSettings {
             membrane_adhesion: DEFAULT_MEMBRANE_ADHESION,
             dc_idle: DEFAULT_IDLE_CHARGE,
             dc_phago: DEFAULT_DECISION_PHAGOCYTOSIS_COST,
+            prey_value: default_prey_value(),
             dc_fatigue: DEFAULT_FATIGUE_GAIN,
             dc_threshold: DEFAULT_ACTION_THRESHOLD,
             dc_division: DEFAULT_DIVISION_LOSS,
@@ -530,6 +538,7 @@ impl EnvSettings {
         self.membrane_adhesion = self.membrane_adhesion.clamp(0.0, 0.2);
         self.dc_idle = self.dc_idle.clamp(0e+00, 2.0);
         self.dc_phago = self.dc_phago.clamp(0e+00, 5.0);
+        self.prey_value = self.prey_value.clamp(0.0, 10.0);
         self.dc_fatigue = self.dc_fatigue.clamp(0e+00, 2e+01);
         // V9.1.0 (A2): o limiar fixo saiu; cada neurônio tem o seu no genoma.
         self.dc_threshold = 0.0;
@@ -670,6 +679,7 @@ pub fn aplicar_regras_na_placa(world: &mut World, env: &EnvSettings) {
     world.set_burn_settings(env.burn_intensity, env.burn_cost, env.membrane_adhesion);
     world.set_movement_weight(env.movement_weight());
     world.set_decision_costs(env.decision_costs());
+    world.prey_value = env.prey_value;
     world.set_biomass_settings(env.biomass());
     world.set_membrane_rules(env.membrane_min_colony, env.membrane_block, env.membrane_max);
     world.sun = env.sun();

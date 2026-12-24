@@ -177,7 +177,7 @@ mod tests {
 
     #[test]
     fn retrato_concorda_com_o_mundo() {
-        let spec = PlacaSpec { env: EnvSettings::default(), seed: "11".into(), rotulo: String::new() };
+        let spec = PlacaSpec { env: EnvSettings::default(), seed: "11".into(), rotulo: String::new(), agenda: Vec::new() };
         let mut p = Placa::nova_com_intervalo(spec, &Genome::baseline(), 5, 20, 250);
         let flow = corrente_da_placa();
         for _ in 0..300 {

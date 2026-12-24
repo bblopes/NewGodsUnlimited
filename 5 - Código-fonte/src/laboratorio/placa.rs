@@ -18,6 +18,8 @@ use serde::{Deserialize, Serialize};
 use crate::config::{WORLD_HEIGHT, WORLD_WIDTH};
 use crate::environment::flow::FlowField;
 use crate::environment::map::MapDefinition;
+use crate::laboratorio::agenda::Mudanca;
+use crate::laboratorio::fundadoras::Fundadoras;
 use crate::laboratorio::regras::{aplicar_regras_na_placa, EnvSettings};
 use crate::laboratorio::retrato::{fotografar_genomas, FotoDoGenoma, Retrato, GENOMAS_A_CADA};
 use crate::simulation::genome::Genome;
@@ -43,6 +45,9 @@ pub struct PlacaSpec {
     pub seed: String,
     #[serde(default)]
     pub rotulo: String,
+    /// V13.7.0: regras que mudam sozinhas no meio do experimento.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agenda: Vec<Mudanca>,
 }
 
 /// Indicadores de uma placa num instante. As médias "na janela" valem para
@@ -121,6 +126,9 @@ pub struct Indicadores {
     /// V13.6.12: o que as médias escondem (a mesma medida do Sandbox).
     #[serde(default)]
     pub retrato: Retrato,
+    /// V13.7.0: parte das células que descende da fundadora invasora.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invasoras: Option<f32>,
 }
 
 /// O que a medição guarda entre duas amostras (fora do mundo, fora do hash).
@@ -145,6 +153,10 @@ pub struct Placa {
     /// V13.4.2: lado da placa (300 até a V13.4.1).
     pub lado: f32,
     anterior: Anterior,
+    /// V13.7.0: quem fundou a placa e as mudanças marcadas (quantas já foram feitas).
+    pub fundadoras: Fundadoras,
+    agenda: Vec<Mudanca>,
+    mudancas_feitas: usize,
 }
 
 /// Abiogênese proporcional à área: a placa recebe a mesma densidade de fito
@@ -200,14 +212,16 @@ impl Placa {
     /// `celulas`: quantas células fundadoras (V13.3.2). A primeira nasce no
     /// mesmo lugar de sempre; as outras, num anel em volta do centro.
     pub fn nova_com_intervalo(spec: PlacaSpec, genoma: &Genome, fitos: usize, celulas: usize, amostra_a_cada: u64) -> Self {
-        Self::nova_com_lado(spec, genoma, fitos, celulas, amostra_a_cada, LADO_DA_PLACA, 0)
+        Self::nova_com_lado(spec, Fundadoras::iguais(genoma, celulas), fitos, amostra_a_cada, LADO_DA_PLACA, 0)
     }
 
     /// V13.4.2: placa de lado escolhido.
     /// `aquecer`: se maior que zero, a placa começa só com fito e as
     /// fundadoras entram quando houver esse tanto de fitos (como o
     /// pré-aquecimento do Sandbox).
-    pub fn nova_com_lado(spec: PlacaSpec, genoma: &Genome, fitos: usize, celulas: usize, amostra_a_cada: u64, lado: f32, aquecer: usize) -> Self {
+    pub fn nova_com_lado(spec: PlacaSpec, mut fundadoras: Fundadoras, fitos: usize, amostra_a_cada: u64, lado: f32, aquecer: usize) -> Self {
+        fundadoras.genomas.truncate(MAX_FUNDADORAS);
+        let alvo = fundadoras.genomas.len();
         let lado = lado.clamp(LADO_MINIMO, lado_maximo());
         let env = spec.env.sanitized();
         let mut map = MapDefinition::empty();
@@ -240,13 +254,11 @@ impl Placa {
             world.insert_phytoplankton_at(p);
         }
         if aquecer > 0 {
-            let alvo = celulas.clamp(1, MAX_FUNDADORAS);
-            world.hold_founders(vec![genoma.clone(); alvo], aquecer.min(50_000));
+            world.hold_founders(fundadoras.genomas.clone(), aquecer.min(50_000));
         } else {
-            world.insert_organism_with_genome_at(vec2(centro - (centro - lado * 0.15).min(LADO_DA_PLACA * 0.35), centro), genoma.clone());
+            world.insert_organism_with_genome_at(vec2(centro - (centro - lado * 0.15).min(LADO_DA_PLACA * 0.35), centro), fundadoras.genomas[0].clone());
             // As demais em girassol (espiral áurea) pela placa: cada ponto é uma
             // tentativa; o mundo recusa o que encosta em outra célula.
-            let alvo = celulas.clamp(1, MAX_FUNDADORAS);
             let tentativas = alvo * 6;
             for k in 0..tentativas {
                 if world.organisms.len() >= alvo {
@@ -256,7 +268,9 @@ impl Placa {
                 // V13.4.2: as fundadoras ficam perto do fito do centro, como na
                 // placa de 300 (raio de 132), mesmo numa placa maior.
                 let r = (lado * 0.44).min(LADO_DA_PLACA * 0.44) * ((k as f32 + 0.5) / tentativas as f32).sqrt();
-                world.insert_organism_with_genome_at(vec2(centro + r * a.dcos(), centro + r * a.dsin()), genoma.clone());
+                // Quem não coube deixa a vez para o próximo ponto.
+                let proxima = fundadoras.genomas[world.organisms.len()].clone();
+                world.insert_organism_with_genome_at(vec2(centro + r * a.dcos(), centro + r * a.dsin()), proxima);
             }
         }
         let mut placa = Self {
@@ -269,7 +283,11 @@ impl Placa {
             amostra_a_cada: amostra_a_cada.max(1),
             lado,
             anterior: Anterior::default(),
+            fundadoras,
+            agenda: spec.agenda,
+            mudancas_feitas: 0,
         };
+        placa.agenda.sort_by_key(|m| m.tick);
         placa.amostrar();
         placa
     }
@@ -280,7 +298,20 @@ impl Placa {
         aplicar_regras_na_placa(&mut self.world, &self.env);
     }
 
+    /// V13.7.0: aplica as mudanças da agenda que venceram. A agenda já foi
+    /// conferida ao ler a bateria; uma mudança inválida não muda nada.
+    fn cumprir_agenda(&mut self) {
+        while let Some(m) = self.agenda.get(self.mudancas_feitas).filter(|m| m.tick <= self.world.tick) {
+            let nova = m.aplicada(&self.env);
+            self.mudancas_feitas += 1;
+            if let Ok(env) = nova {
+                self.aplicar_regras(env);
+            }
+        }
+    }
+
     pub fn passo(&mut self, flow: &FlowField) {
+        self.cumprir_agenda();
         if self.env.pressure_wave_on {
             self.world.sun.intensity = self.env.wave_intensity(self.world.tick);
         }
@@ -389,6 +420,7 @@ impl Placa {
             ganho_da_caca: na_janela(w.ledger.prey - self.anterior.presas),
             custo_da_caca: na_janela(w.ledger.suction - self.anterior.succao),
             retrato: Retrato::de(w),
+            invasoras: self.fundadoras.fracao_invasora(w),
         }
     }
 
@@ -430,7 +462,7 @@ mod tests {
     use super::*;
 
     fn spec(seed: &str) -> PlacaSpec {
-        PlacaSpec { env: EnvSettings::default(), seed: seed.into(), rotulo: String::new() }
+        PlacaSpec { env: EnvSettings::default(), seed: seed.into(), rotulo: String::new(), agenda: Vec::new() }
     }
 
     #[test]
@@ -459,7 +491,7 @@ mod tests {
         env.sun_spot_radius = 100.0;
         env.sun_dynamic = true;
         env.sun_drift_speed = 5.0;
-        let mut placa = Placa::nova(PlacaSpec { env: env.clone(), seed: "3".into(), rotulo: String::new() }, &genoma, 3);
+        let mut placa = Placa::nova(PlacaSpec { env: env.clone(), seed: "3".into(), rotulo: String::new(), agenda: Vec::new() }, &genoma, 3);
         let sol = placa.world.sun;
         let centro = vec2(150.0, 150.0);
         assert!(sol.light(&placa.world.map, centro) > sol.light(&placa.world.map, vec2(10.0, 10.0)));

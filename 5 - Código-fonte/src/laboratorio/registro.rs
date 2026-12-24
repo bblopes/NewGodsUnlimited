@@ -174,6 +174,22 @@ fn resumo_md(bateria: &Bateria, placas: &[Placa], execucao: &Execucao, fim: u128
             outro => outro,
         }
     );
+    if let Some(inv) = &bateria.experimento.invasora {
+        s += &format!("Fundadoras: {:.0}% são **{}**; as outras, **{}**.\n\n", inv.fracao * 100.0, inv.neural, bateria.experimento.neural);
+        for (i, p) in placas.iter().enumerate() {
+            let parte = p.amostras.last().and_then(|a| a.invasoras).unwrap_or(0.0);
+            s += &format!("- Placa {}: {:.0}% das vivas descendem dela no fim\n", i + 1, parte * 100.0);
+        }
+        s += "\n";
+    }
+    for (i, spec) in bateria.experimento.placas.iter().enumerate() {
+        for m in &spec.agenda {
+            s += &format!("- Placa {}, tick {}: muda {}\n", i + 1, m.tick, serde_json::Value::Object(m.regras.clone()));
+        }
+    }
+    if bateria.experimento.placas.iter().any(|p| !p.agenda.is_empty()) {
+        s += "\n";
+    }
     s += "Primeira → última amostra de cada placa. Sensores = sensores externos lidos por célula por tick; Rep = fração do tempo com o motor Reproduzir ligado.\n\n";
     s += "| Placa | Vivas | Nascimentos | Mortes (fome / idade / fagocitose) | Idade média | Geração máx. | Sensores | Nós ativos | Rep | Hash |\n";
     s += "|---|---|---|---|---|---|---|---|---|---|\n";
@@ -276,7 +292,7 @@ mod tests {
     fn log_vai_e_volta() {
         let b = exemplo();
         let g = b.genoma().unwrap();
-        let mut placas = b.montar(&g);
+        let mut placas = b.montar(&g).unwrap();
         rodar_ate(&mut placas, 2_000, |_| true);
         let base = std::env::temp_dir().join(format!("ngu-log-{}", std::process::id()));
         let exec = Execucao {

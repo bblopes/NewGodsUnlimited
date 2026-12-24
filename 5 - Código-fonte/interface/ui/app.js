@@ -61,7 +61,7 @@ let CATALOG = { version: 0, bank_path: '', bank_error: null, options: [
 // Topologia da rede: vem do motor (INFO.topology); estes são os valores da V13.2.0.
 let TOPO = { external: 31, internal_start: 31, timer_start: 47, motor_start: 50, slot_count: 62, age_slot: 26 };
 const neuralOption = key => CATALOG.options.find(o => o.key === key) || CATALOG.options[0];
-const ENV_LABELS = { mutators_on: 'Genes mutadores', move_on: 'Peso da energia', move_ref: 'Energia que dobra o peso', move_speed: 'Peso · impacto na velocidade', move_cost: 'Peso · impacto no custo do nado', min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', membrane_knee: 'Joelho da membrana', membrane_decay: 'Desgaste da membrana', membrane_regen: 'Regeneração do trecho', membrane_tension: 'Tensão da membrana', burn_intensity: 'Queimar · intensidade', dc_idle: 'Cobrança sem alvo', dc_phago: 'Fagocitar · custo', dc_fatigue: 'Fadiga', dc_threshold: 'Limiar de ação', dc_division: 'Perda na divisão', dc_donation: 'Doar · canal aberto', dc_signal: 'Sinais químicos · custo', dc_sensor: 'Sensores · custo de órgão', burn_cost: 'Queimar · custo', membrane_adhesion: 'Adesão da membrana', biomass_yield: 'Biomassa · rendimento', biomass_gravity: 'Biomassa · gravidade', biomass_range: 'Biomassa · alcance', biomass_bite: 'Biomassa · mordida', biomass_smell: 'Biomassa · cheiro', red_chance: 'Fito vermelho · chance', red_consumption: 'Fito vermelho · consumo', phyto_metab: 'Fito · metabolismo', biomass_decay: 'Biomassa solta · degradação', membrane_min_colony: 'Membrana · colônia mínima', membrane_block: 'Membrana · grossura que bloqueia', membrane_max: 'Membrana · grossura máxima', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir', pressure_on: 'Cortes brutos de Sol', pressure_wave_on: 'Estações', pressure_wave_mean: 'Estações · média', pressure_wave_amp: 'Estações · amplitude', pressure_wave_period: 'Estações · período', sun_dynamic: 'Sol dinâmico', sun_drift_speed: 'Sol que anda · velocidade', sun_drift_angle: 'Sol que anda · direção', sun_spot_radius: 'Mancha de sol (placa) · raio', pressure_survive: 'Fitos que sobrevivem (protocolo)', stab_window: 'Janela de estabilidade', stab_windows: 'Janelas seguidas', stab_tolerance: 'Variação máxima', stab_min_cells: 'População mínima', stab_quiet: 'Sem mudança manual', pressure_brake: 'Freio de extinção' };
+const ENV_LABELS = { mutators_on: 'Genes mutadores', move_on: 'Peso da energia', move_ref: 'Energia que dobra o peso', move_speed: 'Peso · impacto na velocidade', move_cost: 'Peso · impacto no custo do nado', min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', membrane_knee: 'Joelho da membrana', membrane_decay: 'Desgaste da membrana', membrane_regen: 'Regeneração do trecho', membrane_tension: 'Tensão da membrana', burn_intensity: 'Queimar · intensidade', dc_idle: 'Cobrança sem alvo', dc_phago: 'Fagocitar · custo', prey_value: 'Valor da presa', dc_fatigue: 'Fadiga', dc_threshold: 'Limiar de ação', dc_division: 'Perda na divisão', dc_donation: 'Doar · canal aberto', dc_signal: 'Sinais químicos · custo', dc_sensor: 'Sensores · custo de órgão', burn_cost: 'Queimar · custo', membrane_adhesion: 'Adesão da membrana', biomass_yield: 'Biomassa · rendimento', biomass_gravity: 'Biomassa · gravidade', biomass_range: 'Biomassa · alcance', biomass_bite: 'Biomassa · mordida', biomass_smell: 'Biomassa · cheiro', red_chance: 'Fito vermelho · chance', red_consumption: 'Fito vermelho · consumo', phyto_metab: 'Fito · metabolismo', biomass_decay: 'Biomassa solta · degradação', membrane_min_colony: 'Membrana · colônia mínima', membrane_block: 'Membrana · grossura que bloqueia', membrane_max: 'Membrana · grossura máxima', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir', pressure_on: 'Cortes brutos de Sol', pressure_wave_on: 'Estações', pressure_wave_mean: 'Estações · média', pressure_wave_amp: 'Estações · amplitude', pressure_wave_period: 'Estações · período', sun_dynamic: 'Sol dinâmico', sun_drift_speed: 'Sol que anda · velocidade', sun_drift_angle: 'Sol que anda · direção', sun_spot_radius: 'Mancha de sol (placa) · raio', pressure_survive: 'Fitos que sobrevivem (protocolo)', stab_window: 'Janela de estabilidade', stab_windows: 'Janelas seguidas', stab_tolerance: 'Variação máxima', stab_min_cells: 'População mínima', stab_quiet: 'Sem mudança manual', pressure_brake: 'Freio de extinção' };
 const SLOT_NAMES = ['V<', 'V>', 'V^', 'Vv', 'Cx', 'Cy', 'En', '+1', 'Ct', 'PG', 'PGx', 'PGy', 'P1', 'P1x', 'P1y', 'P2', 'P2x', 'P2y', 'P3', 'P3x', 'P3y', 'Fx', 'Fy', 'PF', 'PFx', 'PFy', 'Id', 'Mb', 'Lz', 'Lzx', 'Lzy',
   'I0', 'I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7', 'I8', 'I9', 'I10', 'I11', 'I12', 'I13', 'I14', 'I15', 'T1', 'T2', 'T3',
   '←', '→', '↑', '↓', 'Rep', 'Fag', 'EG', 'E1', 'E2', 'E3', 'Doar', 'Qm'];
@@ -99,7 +99,7 @@ const setF = (path, v) => { const [g, k] = path.split('.'); S[g][k] = v;
 };
 const isDirty = path => { const [g, k] = path.split('.'); if (g === 'env') return S.env[k] !== S.envApplied[k]; if (g === 'init') return S.init[k] !== S.initApplied[k]; return false; };
 const envPending = () => Object.keys(S.env).filter(k => S.env[k] !== S.envApplied[k]);
-const BIO_KEYS = ['mutators_on', 'move_on', 'move_ref', 'move_speed', 'move_cost', 'min_repro', 'limit', 'mental', 'emission', 'lifetime', 'phyto_gen', 'phyto_limit', 'phyto_flip', 'membrane_knee', 'membrane_decay', 'membrane_regen', 'membrane_tension', 'burn_intensity', 'burn_cost', 'membrane_adhesion', 'dc_idle', 'dc_phago', 'dc_fatigue', 'dc_division', 'dc_donation', 'dc_signal', 'dc_sensor', 'membrane_min_colony', 'membrane_block', 'membrane_max', 'biomass_yield', 'biomass_gravity', 'biomass_range', 'biomass_bite', 'biomass_smell', 'red_chance', 'red_consumption', 'phyto_metab', 'biomass_decay'];
+const BIO_KEYS = ['mutators_on', 'move_on', 'move_ref', 'move_speed', 'move_cost', 'min_repro', 'limit', 'mental', 'emission', 'lifetime', 'phyto_gen', 'phyto_limit', 'phyto_flip', 'membrane_knee', 'membrane_decay', 'membrane_regen', 'membrane_tension', 'burn_intensity', 'burn_cost', 'membrane_adhesion', 'dc_idle', 'dc_phago', 'prey_value', 'dc_fatigue', 'dc_division', 'dc_donation', 'dc_signal', 'dc_sensor', 'membrane_min_colony', 'membrane_block', 'membrane_max', 'biomass_yield', 'biomass_gravity', 'biomass_range', 'biomass_bite', 'biomass_smell', 'red_chance', 'red_consumption', 'phyto_metab', 'biomass_decay'];
 const bioPending = () => envPending().filter(k => BIO_KEYS.includes(k));
 const physPending = () => envPending().filter(k => !BIO_KEYS.includes(k));
 const initPending = () => Object.keys(S.init).filter(k => S.init[k] !== S.initApplied[k]);
@@ -107,7 +107,7 @@ const initPending = () => Object.keys(S.init).filter(k => S.init[k] !== S.initAp
 // V9.1.0: presets de parâmetros por seção (e o global "simulacao").
 const PRESET_SECTIONS = {
   celulas: k => ['min_repro', 'limit', 'food_energy', 'mutators_on'].includes(k),
-  decisoes: k => k === 'mental' || k.startsWith('dc_') || k.startsWith('burn_'),
+  decisoes: k => k === 'mental' || k === 'prey_value' || k.startsWith('dc_') || k.startsWith('burn_'),
   peso: k => k.startsWith('move_'),
   fito: k => ['emission', 'lifetime'].includes(k) || k.startsWith('phyto_') || k.startsWith('membrane_') || k.startsWith('red_'),
   biomassa: k => k.startsWith('biomass_'),
@@ -333,6 +333,7 @@ function tabSessao() {
       ${toggle('keepAwake', 'Manter Windows ativo', 'Impede a suspensão enquanto a simulação calcula')}
     `)}
     ${S.mode === 'petri' ? '' : section('s-ciclos', 'Ciclos do mundo', ciclosBlock(), `<span data-pending="phys">${pendingPill(physPending())}</span>`)}
+    ${S.mode === 'petri' ? '' : section('s-agenda', 'Agenda de regras', `<div class="hint">Regras que mudam sozinhas num tick marcado. Vale na run em curso e se repete ao reiniciar.</div>${agendaHtml(S.init.agenda, { agora: F?.tick ?? 0 })}`)}
     ${section('s-init', 'Condições iniciais', `
       <div class="hint">Estes valores só valem quando a sessão é reiniciada.</div>
       <div class="field ${isDirty('init.seed') ? 'dirty' : ''}" data-row="init.seed"><div class="field-top"><label>Seed</label></div>
@@ -341,6 +342,9 @@ function tabSessao() {
       ${toggle('init.warmup', 'Pré-aquecimento', 'A run começa só com fito, em velocidade máxima; as células entram quando houver fito suficiente')}
       ${S.init.warmup !== false ? slider('init.warmup_phyto', 'Fitos para as células entrarem', 200, 20000, 100, 'fitos', '<span>no mapa padrão, 3000 fitos levam uns 6 mil ticks</span>') : ''}
       ${popBlock()}
+      <div class="field ${isDirty('init.invasora') ? 'dirty' : ''}" data-row="init.invasora"><div class="field-top"><label>Misturar com outra fundadora</label></div>
+        <select class="txt" data-f="init.invasora">${invasoraOpcoes(S.init.invasora, S.init.neural)}</select></div>
+      ${S.init.invasora ? slider('init.invasora_fracao', 'Parte das células iniciais', 1, 50, 1, '%', '<span>a Demografia mostra quem toma o mundo</span>', 100, 0) : ''}
       ${toggle('init.amadeus', 'Modo Amadeus', 'Uma única célula central; descendentes ainda mutam')}
       <button class="btn ${ip ? 'warn' : ''} block" data-act="askRestart">${ic('restart')}Reiniciar com estas condições</button>
     `, `<span class="tag ${ip ? 'wa' : ''}">ao reiniciar</span>`)}
@@ -1044,6 +1048,7 @@ function demoCharts(big) {
     card('Energia atual', 'distribuição', histogram(h)),
     ...ledgerCards(w, ticks, h, card, lg),
     ...behaviorCards(w, ticks, h, card, lg),
+    ...(last.invasoras != null ? [card('Descendentes da invasora', fmt(last.invasoras * 100, 1) + '% das células', lineChart(ticks, [{ d: w.map(s => (s.invasoras ?? 0) * 100), c: '#ff8a3d' }], { h }))] : []),
     ...medidasSandbox(w, h).map(m => card(m.t, m.r, m.b(), m.l ? lg(m.l) : '')),
     ...(last.biomass_count != null && (last.biomass_count > 0 || (last.biomass_from_phyto ?? 0) > 0) ? [card('Biomassa', `${fmt(last.biomass_count)} bolotas (${fmt(last.biomass_trapped ?? 0)} presas) · ${fmt(last.biomass_energy ?? 0)} de energia · maior ${fmt(last.biomass_max ?? 0)}`, lineChart(ticks, [{ d: w.map(s => s.biomass_energy ?? 0), c: '#9a6a3a' }, { d: w.map(s => s.biomass_eaten ?? 0), c: 'var(--ok)' }], { h }), lg([['#9a6a3a', 'energia guardada'], ['var(--ok)', 'comida pelas células (acumulado)']]))] : []),
     ...(last.membrane_max ? [card('Membrana das colônias', `média ${fmt(last.membrane_mean)} · maior ${fmt(last.membrane_max)} pontos`, lineChart(ticks, [{ d: w.map(s => s.membrane_max ?? 0), c: '#b8ef7a' }, { d: w.map(s => s.membrane_mean ?? 0), c: 'var(--mu)' }], { h }), lg([['#b8ef7a', 'maior grossura'], ['var(--mu)', 'grossura média (por fito)']]))] : []),
@@ -1892,7 +1897,7 @@ document.addEventListener('input', e => {
   if (t.dataset.f) {
     const path = t.dataset.f; let v;
     if (t.type === 'checkbox') v = t.checked;
-    else if (t.type === 'text') v = t.value;
+    else if (t.type === 'text' || t.tagName === 'SELECT') v = t.value;
     else { v = parseFloat(t.value); if (isNaN(v)) return; v = v / (parseFloat(t.dataset.scale) || 1); }
     if (path === 'keepAwake') { S.keepAwake = v; send({ type: 'keep_awake', value: v }); return; }
     if (['init.cells', 'init.warmup_phyto', 'env.lifetime'].includes(path)) v = Math.round(v);
@@ -1900,6 +1905,7 @@ document.addEventListener('input', e => {
     document.querySelectorAll(`[data-f="${path}"]`).forEach(o => { if (o !== t) { if (o.type === 'checkbox') o.checked = t.checked; else o.value = t.value; } });
     document.querySelectorAll(`[data-row="${path}"]`).forEach(r => r.classList.toggle('dirty', isDirty(path)));
     updatePresetBadges();
+    if (path === 'init.invasora') renderPanel();
     if (path === 'env.lifetime') { const el = document.querySelector('[data-live="lifeSun"]'); if (el) el.textContent = fmt(Math.round(v * 1.5)) + ' ticks'; }
     renderTop(); renderRail(); renderStatus();
     const pb = document.querySelector('[data-pending="bio"]'); if (pb) pb.innerHTML = pendingPill(bioPending());
@@ -2328,7 +2334,7 @@ async function pollFrame() {
     if (F.bank_version !== lastBankVersion) { lastBankVersion = F.bank_version; refreshCatalog(); }
     if (F.env && F.env_version !== lastEnvVersion) {
       const first = lastEnvVersion === null; lastEnvVersion = F.env_version;
-      if (!first) { S.env = { ...F.env }; S.envApplied = { ...F.env }; if (F.init) { S.init = { ...F.init }; S.initApplied = { ...F.init }; } FLOW.key = ''; if (MAP) buildMap(MAP); if (S.presetPending) { S.presetBase = S.presetBase || {}; for (const sec of Object.keys(S.presetPending)) S.presetBase[sec] = { snap: presetSnap(sec) }; S.presetPending = null; } renderAll(); }
+      if (!first) { agendaEventos(prev?.tick ?? 0, F.tick); S.env = { ...F.env }; S.envApplied = { ...F.env }; if (F.init) { S.init = { ...F.init }; S.initApplied = { ...F.init }; } FLOW.key = ''; if (MAP) buildMap(MAP); if (S.presetPending) { S.presetBase = S.presetBase || {}; for (const sec of Object.keys(S.presetPending)) S.presetBase[sec] = { snap: presetSnap(sec) }; S.presetPending = null; } renderAll(); }
     }
     if (F.map_version !== lastMapVersion) { lastMapVersion = F.map_version; MAP = await invoke('map_data'); buildMap(MAP); }
     if (F.paused !== lastPaused || F.speed !== lastSpeed || (F.rec_mode || '') !== lastRec) { lastPaused = F.paused; lastSpeed = F.speed; lastRec = F.rec_mode || ''; renderTop(); }
