@@ -1044,6 +1044,7 @@ function demoCharts(big) {
     card('Energia atual', 'distribuição', histogram(h)),
     ...ledgerCards(w, ticks, h, card, lg),
     ...behaviorCards(w, ticks, h, card, lg),
+    ...medidasSandbox(w, h).map(m => card(m.t, m.r, m.b(), m.l ? lg(m.l) : '')),
     ...(last.biomass_count != null && (last.biomass_count > 0 || (last.biomass_from_phyto ?? 0) > 0) ? [card('Biomassa', `${fmt(last.biomass_count)} bolotas (${fmt(last.biomass_trapped ?? 0)} presas) · ${fmt(last.biomass_energy ?? 0)} de energia · maior ${fmt(last.biomass_max ?? 0)}`, lineChart(ticks, [{ d: w.map(s => s.biomass_energy ?? 0), c: '#9a6a3a' }, { d: w.map(s => s.biomass_eaten ?? 0), c: 'var(--ok)' }], { h }), lg([['#9a6a3a', 'energia guardada'], ['var(--ok)', 'comida pelas células (acumulado)']]))] : []),
     ...(last.membrane_max ? [card('Membrana das colônias', `média ${fmt(last.membrane_mean)} · maior ${fmt(last.membrane_max)} pontos`, lineChart(ticks, [{ d: w.map(s => s.membrane_max ?? 0), c: '#b8ef7a' }, { d: w.map(s => s.membrane_mean ?? 0), c: 'var(--mu)' }], { h }), lg([['#b8ef7a', 'maior grossura'], ['var(--mu)', 'grossura média (por fito)']]))] : []),
     ...(last.membrane_max || last.membrane_breaches ? [card('Membranas rompidas', `${fmt(last.membrane_open ?? 0)} trechos abertos agora em ${fmt(last.membrane_open_colonies ?? 0)} colônias · ${fmt(last.membrane_breaches ?? 0)} rompimentos no total`, lineChart(rt, [{ d: rate(w, 'membrane_breaches'), c: 'var(--wa)' }], { h }), lg([['var(--wa)', 'rompimentos / 1k ticks (Queimar abrindo um trecho)']])), card('Trechos de membrana abertos', 'agora, a cada amostra', lineChart(ticks, [{ d: w.map(s => s.membrane_open ?? 0), c: 'var(--dg)' }, { d: w.map(s => s.membrane_open_colonies ?? 0), c: 'var(--mu)' }], { h }), lg([['var(--dg)', 'trechos abertos'], ['var(--mu)', 'colônias com trecho aberto']]))] : []),
@@ -1051,6 +1052,13 @@ function demoCharts(big) {
     ...(last.phyto_gene_stock != null && last.phyto_gene_stock > 0 ? [card('Genoma do fitoplâncton', `estoque ${fmt(last.phyto_gene_stock * 100)}% · membrana ${fmt(last.phyto_gene_membrane * 100)}% · coesão ${fmt(last.phyto_gene_cohesion * 100)}%`, lineChart(ticks, [{ d: w.map(s => (s.phyto_gene_stock ?? 0) * 100), c: '#2fa84f' }, { d: w.map(s => (s.phyto_gene_membrane ?? 0) * 100), c: '#8c5a2d' }, { d: w.map(s => (s.phyto_gene_cohesion ?? 0) * 100), c: '#e1c83c' }, { d: w.map(s => (s.phyto_stock ?? 0) * 100), c: 'var(--mu)' }], { h }), lg([['#2fa84f', 'estoque %'], ['#8c5a2d', 'membrana %'], ['#e1c83c', 'coesão %'], ['var(--mu)', 'estoque cheio %']]))] : []),
   ].flat();
   return demoAssemble(items, big);
+}
+/* V13.6.12: os cartões de medidas.js, com a caça tirada do livro-caixa. */
+function medidasSandbox(w, h) {
+  const porCelula = k => w.slice(1).map((x, i) => { const c = (x.beh_cell_ticks ?? 0) - (w[i].beh_cell_ticks ?? 0); return c > 0 ? ((x[k] ?? 0) - (w[i][k] ?? 0)) / c : 0; });
+  const ganho = porCelula('ledger_prey'), custo = porCelula('ledger_suction');
+  const caca = ganho.some(v => v > 0) || custo.some(v => v > 0) ? [medCaca(w.slice(1).map(s => s.tick), ganho, custo, h)] : [];
+  return caca.concat(medidasCards(w.map(s => ({ tick: s.tick, r: s.retrato })), h));
 }
 /* Livro-caixa de energia das células (V6.0.0): de onde vem e para onde vai. */
 const LEDGER_IN = [['ledger_food', 'comida (fito)'], ['ledger_biomass', 'biomassa'], ['ledger_prey', 'presas'], ['ledger_inserted', 'células inseridas']];

@@ -21,6 +21,7 @@ conferido contra o código. Agrupado por tema, na ordem de dependência sugerida
 - ✅ V13.5.0 ✨: Claude no controle com o .exe aberto: roteiros em `4 - Dados/Laboratorio/Fila`, pedido de permissão, faixa "Claude no controle", narração, campos travados, Assumir (Esc), Devolver e Cancelar, eventos no log. Formato em `Documentação/ROTEIROS_DO_CLAUDE.md`.
 - ✅ V13.6.8 🧰: baterias do expediente no `ngu-placa.exe` do Windows (C:\Jarvis\laboratorio), secretário no WSL; `ngu-placa` Linux sem powershell.exe.
 - ✅ V13.6.9 ⚡: placas lado a lado não dividem o tick (fila no grupo de threads) e não esperam a mais lenta; BAT-0038 15k ticks 370 → 125 s em 4 núcleos, hash igual.
+- ✅ V13.6.12 🧰: medidas novas na Placa e no Sandbox (sensores um por um, faixa entre as células, linhagens comparadas, lucro e precisão da caça, colônias com membrana), genomas das maiores linhagens gravados e `scripts/estatisticas.py` (tabela única, margem de erro, seed por seed, quantas seeds). A V13.6.11 está reservada para o laboratório da madrugada.
 - ✅ V13.6.10 🧰: secretário com jornada contínua (`abrir --continuo --parar-em`), relatório da manhã, teto de tokens e de chamadas da noite; gancho pre-push só para a branch laboratorio; Claude local sem git de escrita.
 - ✅ V13.6.7 🧰: `ngu-placa.exe` e `ngu-placa` Linux publicados na Release (vão para `4 - Dados/Laboratorio/bin/`).
 - ✅ V13.6.6 🧰: secretário do laboratório local (WSL, timers do systemd, expediente 7h30–19h); ver `Documentação/LABORATORIO_LOCAL.md`.

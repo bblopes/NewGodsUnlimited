@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use new_gods_unlimited::config::{WORLD_HEIGHT, WORLD_WIDTH};
 use new_gods_unlimited::environment::flow::FlowField;
 use new_gods_unlimited::environment::map::{MapDefinition, MAP_GRID_HEIGHT, MAP_GRID_WIDTH};
+use new_gods_unlimited::laboratorio::retrato::Retrato;
 use new_gods_unlimited::simulation::brain::{
     AGE_SENSOR_SLOT, EXTERNAL_SLOT_COUNT, INTERNAL_START, MOTOR_START, NEURAL_NODE_COUNT, SLOT_COUNT,
     TIMER_INTERNAL_START,
@@ -666,6 +667,8 @@ pub struct Sample {
     pub beh_activation: [f64; BEHAVIOR_MOTOR_COUNT],
     pub beh_effective: [f64; BEHAVIOR_MOTOR_COUNT],
     pub beh_sensors_read: f64,
+    /// V13.6.12: o que as médias escondem, com a mesma medida da Placa de Petri.
+    pub retrato: Retrato,
     /// V6.1.0: biomassa (bolotas, energia guardada, maior bolota, presas) e o
     /// livro-caixa dela (entradas, comida, pó e erro das contas).
     pub biomass_count: usize,
@@ -2861,6 +2864,7 @@ fn worker(
                     sample.food_energy = average_phyto_stock(&state.world);
                     if let Some(gravacao) = state.gravacao.as_mut() {
                         gravacao.amostra(&sample);
+                        gravacao.genomas(&state.world);
                         // V10.0.4: troca de nó dominante e varreduras.
                         let top = sample.lin_ids[0];
                         let share = sample.lin_alive[0] as f32 / sample.population.max(1) as f32;
@@ -3652,6 +3656,7 @@ fn capture_sample(world: &World) -> Sample {
         beh_activation: world.behavior.activation,
         beh_effective: world.behavior.effective,
         beh_sensors_read: world.behavior.sensors_read,
+        retrato: Retrato::de(world),
         biomass_count: world.biomass.len(),
         biomass_energy,
         biomass_max: world.biomass.iter().map(|item| item.energy).fold(0.0, f32::max),
@@ -4068,5 +4073,32 @@ mod testes_ascii {
         assert_eq!(a.top_color[0], 0xAA_BBCC);
         assert_eq!(a.food, vec![0, 2, 1]);
         assert_eq!(a.colony, vec![0, 1, 0]);
+    }
+}
+
+#[cfg(test)]
+mod testes_retrato {
+    use super::*;
+
+    /// V13.6.12: a amostra do Sandbox traz o mesmo retrato da Placa de Petri.
+    #[test]
+    fn sandbox_e_placa_medem_igual() {
+        use new_gods_unlimited::laboratorio::placa::{Placa, PlacaSpec};
+        use new_gods_unlimited::laboratorio::regras::EnvSettings;
+        let spec = PlacaSpec { env: EnvSettings::default(), seed: "11".into(), rotulo: String::new() };
+        let mut placa = Placa::nova(spec, &Genome::baseline(), 5);
+        placa.amostrar();
+        let amostra = capture_sample(&placa.world);
+        assert!(amostra.retrato.faixa_nos[4] > 0.0);
+        assert_eq!(amostra.retrato, placa.amostras.last().unwrap().retrato);
+    }
+
+    /// Run salva antes da V13.6.12 não tem retrato: carrega com ele vazio.
+    #[test]
+    fn amostra_antiga_ainda_carrega() {
+        let mut v = serde_json::to_value(Sample { population: 7, ..Sample::default() }).unwrap();
+        v.as_object_mut().unwrap().remove("retrato");
+        let lida: Sample = serde_json::from_value(v).unwrap();
+        assert_eq!((lida.population, lida.retrato), (7, Retrato::default()));
     }
 }

@@ -9,6 +9,7 @@
 //!   bateria.json          a bateria exatamente como rodou (com o genoma)
 //!   eventos.jsonl         o que aconteceu durante a execução (montar, rodar, regras…)
 //!   placas/01/indicadores.jsonl   uma linha por amostra
+//!   placas/01/genomas.jsonl       genomas das maiores linhagens (V13.6.12)
 //!   RESUMO.md             a tabela para ler primeiro
 //! ```
 
@@ -114,6 +115,13 @@ pub fn gravar(base: &Path, bateria: &Bateria, placas: &[Placa], eventos: &[Event
             writeln!(f, "{}", serde_json::to_string(a).unwrap_or_default())?;
         }
         f.flush()?;
+        if !p.genomas.is_empty() {
+            let mut g = BufWriter::new(File::create(dir.join("genomas.jsonl"))?);
+            for foto in &p.genomas {
+                writeln!(g, "{}", serde_json::to_string(foto).unwrap_or_default())?;
+            }
+            g.flush()?;
+        }
     }
 
     fs::write(pasta.join("RESUMO.md"), resumo_md(bateria, placas, execucao, fim))?;

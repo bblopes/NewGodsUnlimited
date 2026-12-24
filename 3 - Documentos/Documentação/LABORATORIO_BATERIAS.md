@@ -64,6 +64,7 @@ Campos que o programa não conhece são ignorados.
   bateria.json              a bateria como rodou (sempre com o genoma)
   eventos.jsonl             carregar, rodar, pausar, velocidade, conclusao, encerrar…
   placas/01/indicadores.jsonl
+  placas/01/genomas.jsonl        (V13.6.12)
   RESUMO.md
 ```
 
@@ -78,3 +79,21 @@ ngu-placa exemplo
 ```
 
 O CI "Laboratório sem tela" roda a bateria de exemplo no Linux e no Windows e compara os hashes. Desde a V13.3.2 eles têm que ser iguais: as funções matemáticas do motor vêm do `libm` (`simulation::mat`). Código novo do motor deve usar `Det` (`.dsin()`, `.dexp()`, `.dpowf()`…) e nunca `f32::sin` e afins.
+
+## Medidas da V13.6.12 e tabela única
+
+As mesmas medidas aparecem na Placa (Demografia › Entre as células) e no Sandbox (Demografia), e vão para os logs dos dois: `indicadores.jsonl` na Placa, `telemetria.jsonl` nas gravações do Sandbox.
+
+- **`retrato`**: parte das células que lê cada um dos 31 sensores; faixas de 10%, 25%, 50%, 75% e 90% entre as células para sensores, neurônios e energia; as 8 maiores linhagens (vivas, sensores, caçando, dividindo, energia); colônias, colônias com membrana e a maior; energia média de um fito.
+- **Só na Placa, por janela:** `ativacao` e `com_alvo` por motor, `ganho_da_caca` e `custo_da_caca`. O Sandbox já tem os totais (`beh_*` e `ledger_*`), e a tela tira deles a mesma conta.
+- **`genomas.jsonl`**: a cada 10 mil ticks, o genoma da célula mais antiga de cada uma das 3 maiores linhagens. O hexadecimal serve direto em `experimento.genoma`.
+
+`5 - Código-fonte/scripts/estatisticas.py` junta tudo (só biblioteca padrão):
+
+```bash
+python3 -I estatisticas.py tabela <pasta de execuções> <pasta de gravações> --saida mundos.jsonl
+python3 -I estatisticas.py comparar mundos.jsonl --bateria BAT-0038 --medida sensores fagocitar
+python3 -I estatisticas.py quantas --tabela mundos.jsonl --bateria BAT-0008 --medida sensores --diferenca 2
+```
+
+A definição de regime é uma só: **reprodutora** tem Reproduzir ligado em 90% ou mais das células-tick; **canibal** tem metade ou mais das mortes por fagocitose; **mista** é o resto; tudo nos últimos 20% da história. Ela não usa o número de células, então vale para qualquer tamanho de mundo. O `analisa_fp.py` do estudo Falcão-Pombo exigia também 500 células e pode discordar em casos raros.
