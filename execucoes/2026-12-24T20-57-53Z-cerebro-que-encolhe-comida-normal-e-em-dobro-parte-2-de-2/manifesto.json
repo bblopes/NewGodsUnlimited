@@ -1,0 +1,253 @@
+{
+  "bateria": "Cérebro que encolhe: comida normal e em dobro, parte 2 de 2",
+  "bateria_id": "BAT-0048",
+  "deriva_de": null,
+  "encerrado_por": "conclusao",
+  "fim": "2026-12-24T21:24:58Z",
+  "formato": 1,
+  "inicio": "2026-12-24T20:57:53Z",
+  "motores": [
+    "nado",
+    "reproduzir",
+    "fagocitar",
+    "pg",
+    "p1",
+    "p2",
+    "p3",
+    "doar",
+    "queimar"
+  ],
+  "nota": "Primeiras com a V13.7.0: volta do preço, valor da presa e cérebro que encolhe · Linux (GitHub Actions, 4 núcleos): https://github.com/bblopes/NewGodsUnlimited/actions/runs/51665686607",
+  "origem": "claude",
+  "placas": [
+    {
+      "amostras": 151,
+      "hash": "c253d6cce2a1eccd",
+      "indice": 1,
+      "rotulo": "fito guarda 92 · seed 415",
+      "seed": "415",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "a39530134c113b55",
+      "indice": 2,
+      "rotulo": "fito guarda 92 · seed 416",
+      "seed": "416",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "85fa055525a922c3",
+      "indice": 3,
+      "rotulo": "fito guarda 92 · seed 417",
+      "seed": "417",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "dd0578edb6ec6747",
+      "indice": 4,
+      "rotulo": "fito guarda 92 · seed 418",
+      "seed": "418",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "8bef318e4e2e996f",
+      "indice": 5,
+      "rotulo": "fito guarda 92 · seed 419",
+      "seed": "419",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "01a677e45eec7392",
+      "indice": 6,
+      "rotulo": "fito guarda 92 · seed 420",
+      "seed": "420",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "295896a792a1aae7",
+      "indice": 7,
+      "rotulo": "fito guarda 92 · seed 421",
+      "seed": "421",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "f4683d08472c098d",
+      "indice": 8,
+      "rotulo": "fito guarda 92 · seed 422",
+      "seed": "422",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "0d5fcc49be5343ce",
+      "indice": 9,
+      "rotulo": "fito guarda 92 · seed 423",
+      "seed": "423",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "288f7e2a07ff0bfa",
+      "indice": 10,
+      "rotulo": "fito guarda 92 · seed 424",
+      "seed": "424",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "7563d357c1dd3112",
+      "indice": 11,
+      "rotulo": "fito guarda 92 · seed 425",
+      "seed": "425",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "5db95530c2904ced",
+      "indice": 12,
+      "rotulo": "fito guarda 92 · seed 426",
+      "seed": "426",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "c09a059269a71def",
+      "indice": 13,
+      "rotulo": "fito guarda 92 · seed 427",
+      "seed": "427",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "8b2b148e57102fcc",
+      "indice": 14,
+      "rotulo": "fito guarda 92 · seed 428",
+      "seed": "428",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "d8fa7ed75d56ad2a",
+      "indice": 15,
+      "rotulo": "fito guarda 184 · seed 415",
+      "seed": "415",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "7bcaca3e481f4407",
+      "indice": 16,
+      "rotulo": "fito guarda 184 · seed 416",
+      "seed": "416",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "25bb14d2f0127fba",
+      "indice": 17,
+      "rotulo": "fito guarda 184 · seed 417",
+      "seed": "417",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "7d7f7555e28e6d60",
+      "indice": 18,
+      "rotulo": "fito guarda 184 · seed 418",
+      "seed": "418",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "9056b1a03eef6926",
+      "indice": 19,
+      "rotulo": "fito guarda 184 · seed 419",
+      "seed": "419",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "eb27246244e5e654",
+      "indice": 20,
+      "rotulo": "fito guarda 184 · seed 420",
+      "seed": "420",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "a0d5c1d4a5e1933c",
+      "indice": 21,
+      "rotulo": "fito guarda 184 · seed 421",
+      "seed": "421",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "76c730ede02aebb6",
+      "indice": 22,
+      "rotulo": "fito guarda 184 · seed 422",
+      "seed": "422",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "ef753418b3d14723",
+      "indice": 23,
+      "rotulo": "fito guarda 184 · seed 423",
+      "seed": "423",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "041b78b141c50b9b",
+      "indice": 24,
+      "rotulo": "fito guarda 184 · seed 424",
+      "seed": "424",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "40dff47e06594695",
+      "indice": 25,
+      "rotulo": "fito guarda 184 · seed 425",
+      "seed": "425",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "45f2642572ccaabe",
+      "indice": 26,
+      "rotulo": "fito guarda 184 · seed 426",
+      "seed": "426",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "c074305888aeb3cd",
+      "indice": 27,
+      "rotulo": "fito guarda 184 · seed 427",
+      "seed": "427",
+      "tick": 300000
+    },
+    {
+      "amostras": 151,
+      "hash": "0aeb857d1c2103b5",
+      "indice": 28,
+      "rotulo": "fito guarda 184 · seed 428",
+      "seed": "428",
+      "tick": 300000
+    }
+  ],
+  "programa": "ngu-placa",
+  "segundos": 1625.002,
+  "tese": "cérebro",
+  "ticks": 300000,
+  "versao": "1.1.0"
+}
