@@ -133,7 +133,7 @@ const SENSOR_PF: u32 = 0b111 << 23;
 /// V13.2.0: claridade do sol (Lz, Lzx, Lzy nos slots 28–30).
 const SENSOR_LIGHT: u32 = 0b111 << 28;
 
-/// V13.8.0: energia mínima padrão para o canibal se dividir. Só come quem tem
+/// V14.0.0: energia mínima padrão para o canibal se dividir. Só come quem tem
 /// raio 10% maior, e o raio vem da energia: filha de uma mãe de 120 nasce com
 /// 57 e não conseguiria comer ninguém (o mínimo é 140).
 pub const DEFAULT_CANNIBAL_REPRODUCTION_MINIMUM: f32 = 1_500.0;
@@ -144,7 +144,7 @@ pub const CANNIBAL_EMISSION_FLOOR: f32 = 0.25;
 /// Quanto um fito encostado num canibal é empurrado por tick, no máximo.
 const CANNIBAL_BUMP_PER_TICK: f32 = 4.0;
 
-/// V13.8.0: contagens de uma espécie desde a abertura do mundo (só medida;
+/// V14.0.0: contagens de uma espécie desde a abertura do mundo (só medida;
 /// não vai no checkpoint).
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -159,7 +159,7 @@ pub struct SpeciesStats {
     pub biomass_energy: f64,
 }
 
-/// V13.8.0: separa (quem entra já, canibais que esperam). Sem vegetariano na
+/// V14.0.0: separa (quem entra já, canibais que esperam). Sem vegetariano na
 /// lista, ou com o alvo em 0, entram todos.
 pub fn split_waiting_cannibals(founders: Vec<Genome>, prey_target: usize) -> (Vec<Genome>, Vec<Genome>) {
     if prey_target == 0 || !founders.iter().any(|genome| genome.species() == Species::Vegetarian) {
@@ -1678,12 +1678,12 @@ pub struct World {
     /// células com o período das Estações. Só medição: não muda nada no
     /// mundo e não vai no checkpoint.
     pub life_stats: LifeStats,
-    /// V13.8.0: contagens por espécie, na ordem de `Species`.
+    /// V14.0.0: contagens por espécie, na ordem de `Species`.
     pub species_stats: [SpeciesStats; 3],
-    /// V13.8.0: energia mínima para o canibal se dividir. Regra do mundo: não
+    /// V14.0.0: energia mínima para o canibal se dividir. Regra do mundo: não
     /// vai no checkpoint, como as outras.
     pub cannibal_reproduction_minimum: f32,
-    /// V13.8.0: multiplica o que o canibal gasta por tick para viver e nadar
+    /// V14.0.0: multiplica o que o canibal gasta por tick para viver e nadar
     /// (1 = igual ao vegetariano). Com menos, ele aguenta mais tempo sem comer.
     pub cannibal_upkeep: f32,
     /// Livro-caixa de energia das células (V6.0.0). Não vai no checkpoint.
@@ -1775,7 +1775,7 @@ pub struct World {
     pub warmup_phyto_target: usize,
     /// V6.0.7: tick em que os fundadores do pré-aquecimento entraram.
     pub founders_released_at: Option<u64>,
-    /// V13.8.0: canibais fundadores esperando haver `cannibal_prey_target`
+    /// V14.0.0: canibais fundadores esperando haver `cannibal_prey_target`
     /// vegetarianos vivos. Como no pré-aquecimento, não vão no checkpoint.
     pub waiting_cannibals: Vec<Genome>,
     pub cannibal_prey_target: usize,
@@ -2280,7 +2280,7 @@ impl World {
         let movement_weight = self.movement_weight;
         for organism in &mut self.organisms {
             self.behavior.record(organism);
-            // V13.8.0: vale 1 para quem não é canibal, e multiplicar por 1 é exato.
+            // V14.0.0: vale 1 para quem não é canibal, e multiplicar por 1 é exato.
             let upkeep = if organism.species() == Species::Cannibal { self.cannibal_upkeep } else { 1.0 };
             let body_cost_scale = organism.physical_area_scale();
             let mut swim_cost = organism.motors.energy_cost(MAX_MOTOR_ENERGY_COST);
@@ -2632,7 +2632,7 @@ impl World {
         self.release_founders_if_ready();
     }
 
-    /// V13.8.0: separa os canibais de uma lista de fundadoras e devolve quem
+    /// V14.0.0: separa os canibais de uma lista de fundadoras e devolve quem
     /// entra já. Sem vegetariano na lista, ou com o alvo em 0, entram todos.
     pub fn hold_cannibals(&mut self, founders: Vec<Genome>) -> Vec<Genome> {
         let (now, waiting) = split_waiting_cannibals(founders, self.cannibal_prey_target);
@@ -4441,7 +4441,7 @@ impl World {
             .flatten()
             .filter_map(|index| {
                 let organism = &self.organisms[*index];
-                // V13.8.0: o canibal encosta no fito e não come.
+                // V14.0.0: o canibal encosta no fito e não come.
                 if organism.species() == Species::Cannibal {
                     return None;
                 }
@@ -4460,7 +4460,7 @@ impl World {
             .map(|winner| winner.0)
     }
 
-    /// V13.8.0: o canibal colide com o fito solto e o empurra para a borda do
+    /// V14.0.0: o canibal colide com o fito solto e o empurra para a borda do
     /// corpo. Colônia com membrana já tem o contato dela (`apply_membrane_contacts`).
     fn bump_phytoplankton(&mut self, winners: &[Option<usize>], grid: &CellGrid) {
         if !self.organisms.iter().any(|organism| organism.species() == Species::Cannibal) {
@@ -5371,7 +5371,7 @@ impl World {
         let large = BiomassGrid::larger_than(&self.biomass, SMALL);
         let mut eaten_total = 0.0f64;
         for organism in &mut self.organisms {
-            // V13.8.0: biomassa também é resto de fito, então o canibal não
+            // V14.0.0: biomassa também é resto de fito, então o canibal não
             // come. Com ela, ele vivia sem caçar mesmo depois da última presa.
             if organism.species() == Species::Cannibal {
                 continue;

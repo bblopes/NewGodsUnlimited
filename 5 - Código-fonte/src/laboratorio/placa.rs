@@ -255,7 +255,7 @@ impl Placa {
         if aquecer > 0 {
             world.hold_founders(fundadoras.genomas.clone(), aquecer.min(50_000));
         } else {
-            // V13.8.0: os canibais podem ter que esperar as presas.
+            // V14.0.0: os canibais podem ter que esperar as presas.
             let genomas = world.hold_cannibals(fundadoras.genomas.clone());
             let alvo = genomas.len();
             world.insert_organism_with_genome_at(vec2(centro - (centro - lado * 0.15).min(LADO_DA_PLACA * 0.35), centro), genomas[0].clone());

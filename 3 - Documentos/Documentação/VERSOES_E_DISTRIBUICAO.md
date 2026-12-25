@@ -37,6 +37,7 @@ título das Releases do GitHub:
 | V11 | **Revamp da navegação** | modos Sandbox, Placa de Petri e Viveiro; abas em cards (Mundo, Biologia); Seres vivos com observado obrigatório; Demografia em componentes; Placa de Petri e editor de rede; protótipo no canvas "NGU V11 — Revamp da navegação" |
 | V12 | **Arena ASCII** | versão paralela estética: a arena desenhada em caracteres coloridos (zoom em níveis, seleção em cores invertidas, modo químico), painéis e gráficos continuam em HTML; motor intocado; ver `Propostas/PROPOSTA_V12_ARENA_ASCII.md` |
 | V13 | **Placa de Petri** | presets em cascata (V13.0.0: global › gerais › locais, Biologia reorganizada) e a Placa de Petri para montar populações e testar; a antiga V13.0.0 "Motor organizado" (PR #69) será renumerada |
+| V14 | **Duas espécies** | vegetariano e canibal, no Sandbox e na Placa; saiu primeiro como V13.8.0 e foi renumerada a pedido do Lopes (25/12) |
 
 Uma nova versão maior (V3…) ganha o título da mudança grande que ela traz.
 

@@ -233,7 +233,7 @@ Após aprovar esta especificação, a implementação deve começar pela migraç
 segura do genoma e da topologia neural. Só então entram a malha química e os
 novos controles visuais, para que saves antigos permaneçam legíveis.
 
-## O feromônio do canibal (V13.8.0)
+## O feromônio do canibal (V14.0.0)
 
 As duas espécies, **vegetariano** e **canibal**, têm um químico a mais: o `PC`
 (`C8` no código). Os seletores do genoma só vão de `C0` a `C7`, então uma célula

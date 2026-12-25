@@ -17,7 +17,7 @@ use crate::{
 /// dois eixos. A malha só é renderizada quando o filtro químico está ligado.
 pub const FIELD_WIDTH: usize = 128;
 pub const FIELD_HEIGHT: usize = 72;
-/// C0 a C7, escolhidos pelo genoma, e C8, o feromônio do canibal (V13.8.0).
+/// C0 a C7, escolhidos pelo genoma, e C8, o feromônio do canibal (V14.0.0).
 pub const GENERIC_CHANNEL_COUNT: usize = 9;
 pub const PHEROMONE_RANGE: f32 = 500.0;
 pub const BASAL_PG_PPM: f32 = 1.0;
@@ -373,7 +373,7 @@ impl PheromoneField {
         result
     }
 
-    /// V13.8.0: o PC sem a parte da própria célula. Sem isso o canibal só
+    /// V14.0.0: o PC sem a parte da própria célula. Sem isso o canibal só
     /// sentiria a si mesmo, e um vegetariano que o imitasse fugiria de si.
     /// Perto de parede a parte própria pode ser descontada a mais (a conta
     /// não refaz a linha de visão); o resultado nunca fica negativo.
@@ -413,7 +413,7 @@ impl PheromoneField {
             0.0
         };
         let mut sensors = self.sensors_at(&self.pg, organism.position, total_pg * affinity);
-        // V13.8.0: o canibal acha células pelo gradiente do PG. Ele é grande e
+        // V14.0.0: o canibal acha células pelo gradiente do PG. Ele é grande e
         // emite muito, então desconta o próprio cheiro para não seguir a si.
         if organism.species() == Species::Cannibal {
             let others = self.others_at(&self.pg, organism, own_pg);

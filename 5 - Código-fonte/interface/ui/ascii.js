@@ -366,7 +366,7 @@
       const sx = sxOf(F.xs[i]), sy = syOf(F.ys[i]), r = F.radii[i] * s;
       if (sx < -r - 40 || sy < -r - 40 || sx > o.cw + r + 40 || sy > o.ch + r + 40) continue;
       const id = F.ids[i], isSel = id === o.selected;
-      // V13.8.0: no ASCII não há contorno, então o canibal é todo vermelho.
+      // V14.0.0: no ASCII não há contorno, então o canibal é todo vermelho.
       const col = chemL ? contrast : mask && !mask[i] ? DIM : F.species?.[i] === 2 ? 0xff5a5f : (F.colors[i] & 0xFFFFFF);
       // V12.0.2: célula sob o mouse ganha fundo claro da própria cor.
       const f = isSel ? darken(col) : col, b = isSel ? col : id === ov.hoverCell ? mix(arenaRgb, [col >> 16 & 255, col >> 8 & 255, col & 255], 0.35) : undefined;
