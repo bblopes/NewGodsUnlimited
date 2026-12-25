@@ -8,6 +8,7 @@ use macroquad::prelude::*;
 use crate::{
     config::{WORLD_HEIGHT, WORLD_WIDTH},
     environment::map::{MapDefinition, WallClearance},
+    simulation::genome::{Species, CANNIBAL_CHANNEL},
     simulation::parallel::{for_each_chunk_mut, map_indices},
     simulation::world::{CELL_RADIUS, Organism, Phytoplankton},
 };
@@ -16,7 +17,8 @@ use crate::{
 /// dois eixos. A malha só é renderizada quando o filtro químico está ligado.
 pub const FIELD_WIDTH: usize = 128;
 pub const FIELD_HEIGHT: usize = 72;
-pub const GENERIC_CHANNEL_COUNT: usize = 8;
+/// C0 a C7, escolhidos pelo genoma, e C8, o feromônio do canibal (V13.8.0).
+pub const GENERIC_CHANNEL_COUNT: usize = 9;
 pub const PHEROMONE_RANGE: f32 = 500.0;
 pub const BASAL_PG_PPM: f32 = 1.0;
 pub const GENERIC_PPM: f32 = 0.85;
@@ -48,6 +50,7 @@ impl PheromoneDisplay {
         match self {
             Self::Pg => "PG · assinatura genética".to_owned(),
             Self::Food => "PF · alimento (fitoplâncton)".to_owned(),
+            Self::Generic(CANNIBAL_CHANNEL) => "PC · feromônio do canibal".to_owned(),
             Self::Generic(channel) => format!("C{channel} · químico genérico"),
             Self::All => "Todos os feromônios".to_owned(),
         }
@@ -353,8 +356,14 @@ impl PheromoneField {
         if groups[1..4].iter().any(|wanted| *wanted) {
             for (slot, channel) in organism.genome.pheromone_channels().into_iter().enumerate() {
                 if groups[slot + 1] {
-                    result[slot + 1] =
-                        self.sensors_at(&self.generic[channel as usize], organism.position, -1.0);
+                    let field = &self.generic[channel as usize];
+                    result[slot + 1] = if channel == CANNIBAL_CHANNEL {
+                        let activation = organism.motors.emit_p3;
+                        let own = if activation > 0.01 { GENERIC_PPM * activation * chemical_emission_scale(organism) } else { 0.0 };
+                        self.others_at(field, organism, own)
+                    } else {
+                        self.sensors_at(field, organism.position, -1.0)
+                    };
                 }
             }
         }
@@ -362,6 +371,33 @@ impl PheromoneField {
             result[4] = self.sensors_at(&self.food, organism.position, -1.0);
         }
         result
+    }
+
+    /// V13.8.0: o PC sem a parte da própria célula. Sem isso o canibal só
+    /// sentiria a si mesmo, e um vegetariano que o imitasse fugiria de si.
+    /// Perto de parede a parte própria pode ser descontada a mais (a conta
+    /// não refaz a linha de visão); o resultado nunca fica negativo.
+    fn others_at(&self, field: &[f32], organism: &Organism, own: f32) -> ChemicalSensors {
+        let denominator = 2.0 * (PHEROMONE_RANGE * 0.38).powi(2);
+        let others = |x: usize, y: usize| {
+            let distance_squared = organism.position.distance_squared(cell_center(x, y));
+            let mine = if own > 0.0 && distance_squared <= PHEROMONE_RANGE_SQUARED {
+                own * (-distance_squared / denominator).dexp()
+            } else {
+                0.0
+            };
+            let rest = field[self.index(x, y)] - mine;
+            // Resto do arredondamento da soma não é cheiro de ninguém.
+            if rest > own * 1e-4 { rest } else { 0.0 }
+        };
+        let (x, y) = self.cell(organism.position);
+        let (left, right) = (others(x.saturating_sub(1), y), others((x + 1).min(FIELD_WIDTH - 1), y));
+        let (above, below) = (others(x, y.saturating_sub(1)), others(x, (y + 1).min(FIELD_HEIGHT - 1)));
+        ChemicalSensors {
+            intensity: (others(x, y) / SENSOR_PPM_SCALE).clamp(0.0, 1.0),
+            gradient_x: ((right - left) / SENSOR_PPM_SCALE).dtanh(),
+            gradient_y: ((above - below) / SENSOR_PPM_SCALE).dtanh(),
+        }
     }
 
     fn pg_sensors(&self, organism: &Organism) -> ChemicalSensors {
@@ -376,7 +412,15 @@ impl PheromoneField {
         } else {
             0.0
         };
-        self.sensors_at(&self.pg, organism.position, total_pg * affinity)
+        let mut sensors = self.sensors_at(&self.pg, organism.position, total_pg * affinity);
+        // V13.8.0: o canibal acha células pelo gradiente do PG. Ele é grande e
+        // emite muito, então desconta o próprio cheiro para não seguir a si.
+        if organism.species() == Species::Cannibal {
+            let others = self.others_at(&self.pg, organism, own_pg);
+            sensors.gradient_x = others.gradient_x;
+            sensors.gradient_y = others.gradient_y;
+        }
+        sensors
     }
 
     pub fn display_value(&self, display: PheromoneDisplay, x: usize, y: usize) -> f32 {

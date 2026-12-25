@@ -10,7 +10,8 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::simulation::brain::EXTERNAL_SLOT_COUNT;
-use crate::simulation::world::{Organism, World, BEHAVIOR_ACTIVE_THRESHOLD};
+use crate::simulation::genome::Species;
+use crate::simulation::world::{Organism, SpeciesStats, World, BEHAVIOR_ACTIVE_THRESHOLD};
 
 /// Linhagens (nós da árvore) descritas em cada retrato, as com mais vivas.
 pub const LINHAGENS_NO_RETRATO: usize = 8;
@@ -33,9 +34,49 @@ pub struct PerfilDaLinhagem {
     pub energia: f32,
 }
 
+/// V13.8.0: uma das duas espécies no instante do retrato.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PerfilDaEspecie {
+    pub vivas: u32,
+    pub energia: f32,
+    /// Fração das vivas com alguma ligação que lê o PC (feromônio do canibal).
+    pub sentem_pc: f32,
+    /// Fração das vivas emitindo PC agora. No vegetariano, são os imitadores.
+    pub emitem_pc: f32,
+    /// Nascimentos, mortes por causa e energia comida, desde a abertura.
+    pub contas: SpeciesStats,
+}
+
+/// Slots do terceiro canal químico, que nas espécies é o PC.
+const LEITURA_DO_PC: u32 = 0b111 << 18;
+
+impl PerfilDaEspecie {
+    fn de(world: &World, especie: Species) -> Self {
+        let mut perfil = Self { contas: world.species_stats[especie as usize], ..Self::default() };
+        let (mut energia, mut sentem, mut emitem) = (0.0f64, 0u32, 0u32);
+        for o in world.organisms.iter().filter(|o| o.species() == especie) {
+            perfil.vivas += 1;
+            energia += o.energy as f64;
+            sentem += (o.brain.external_reads() & LEITURA_DO_PC != 0) as u32;
+            emitem += (o.motors.emit_p3 > BEHAVIOR_ACTIVE_THRESHOLD) as u32;
+        }
+        if perfil.vivas > 0 {
+            let n = perfil.vivas as f64;
+            perfil.energia = mil(energia / n);
+            perfil.sentem_pc = mil(sentem as f64 / n);
+            perfil.emitem_pc = mil(emitem as f64 / n);
+        }
+        perfil
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Retrato {
+    /// V13.8.0: vegetarianos e canibais. Tudo zero num mundo sem espécies.
+    pub vegetarianos: PerfilDaEspecie,
+    pub canibais: PerfilDaEspecie,
     /// Fração das células vivas que lê cada sensor externo, na ordem dos slots.
     pub sensores: [f32; EXTERNAL_SLOT_COUNT],
     /// Faixas entre as células: 10%, 25%, mediana, 75% e 90%.
@@ -124,6 +165,8 @@ impl Retrato {
             c.1 |= fito.in_membrane_colony();
         }
         Self {
+            vegetarianos: PerfilDaEspecie::de(world, Species::Vegetarian),
+            canibais: PerfilDaEspecie::de(world, Species::Cannibal),
             sensores: contagem.map(|c| if n == 0 { 0.0 } else { mil(c as f64 / n as f64) }),
             faixa_sensores: faixa(world.organisms.iter().map(|o| lidos(o) as f32).collect()),
             faixa_nos: faixa(world.organisms.iter().map(|o| o.brain.active_node_count() as f32).collect()),

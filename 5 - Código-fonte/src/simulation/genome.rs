@@ -70,6 +70,19 @@ const PF_Y_SLOT: usize = 25;
 const CONSTANT_SLOT: usize = 7;
 /// Motor Reproduzir (quinto motor).
 const REPRODUCE_MOTOR_SLOT: usize = MOTOR_START + 4;
+/// Motor Fagocitar (sexto motor).
+const PHAGOCYTOSE_MOTOR_SLOT: usize = MOTOR_START + 5;
+/// Terceiro canal químico: nas espécies da V13.8.0 ele é o PC.
+const P3_SLOT: usize = 18;
+const P3_X_SLOT: usize = 19;
+const P3_Y_SLOT: usize = 20;
+const EMIT_P3_MOTOR_SLOT: usize = MOTOR_START + 9;
+const CONTACT_SLOT: usize = 8;
+const PG_X_SLOT: usize = 10;
+const PG_Y_SLOT: usize = 11;
+/// Registros da Baseline automutação que o canibal de partida não usa: 12 que
+/// seguem o cheiro do fito e 14 da reprodução de última hora.
+const CANNIBAL_CLEARED_RECORDS: usize = 26;
 /// Reprodução de última hora: oito ligações Id → Reproduzir (peso +1) e
 /// viés da constante (−5,75). A entrada do motor é `8 × Id − 5,75`, que só
 /// passa de 1,386 (ativação 0,60) com Id ≥ 0,89.
@@ -116,6 +129,27 @@ const NEURAL_NODE_ACTIVITY_OFFSET: usize = FOOD_SENSOR_ALLELE_OFFSET + FOOD_SENS
 /// Bits que não mutam: a atividade antiga (vestígio da V8) e a reserva.
 const FROZEN_START: usize = NEURAL_NODE_ACTIVITY_OFFSET;
 const FROZEN_END: usize = MUTATOR_OFFSET;
+/// V13.8.0: a espécie mora em 2 dos 4 bits de reserva. Eles ficam na faixa
+/// que não muta: a filha é sempre da espécie da mãe. Em todo genoma anterior
+/// valem 0 (sem espécie), então o tamanho do genoma e os saves não mudam.
+const SPECIES_OFFSET: usize = NEURAL_NODE_ACTIVITY_OFFSET + NEURAL_NODE_ACTIVITY_BITS;
+const SPECIES_BITS: usize = 2;
+const _: () = assert!(SPECIES_OFFSET + SPECIES_BITS <= FROZEN_END);
+/// V13.8.0: substância do feromônio do canibal (PC). Os canais do genoma vão
+/// de 0 a 7, então nenhuma célula sem espécie consegue emiti-la ou senti-la.
+pub const CANNIBAL_CHANNEL: u8 = 8;
+
+/// V13.8.0: dieta fixa, herdada sem mutação.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Species {
+    /// Come fito e, se o cérebro ligar Fagocitar, células (a regra de sempre).
+    #[default]
+    Free,
+    /// Come fito. Nunca tem o motor Fagocitar.
+    Vegetarian,
+    /// Come células. Encosta no fito e não come. Sempre emite PC.
+    Cannibal,
+}
 
 /// Regiões que um mutador do tipo "região" pode apontar.
 pub const MUTATOR_REGION_NAMES: [&str; 6] = ["fiação", "alcance", "canais", "longevidade", "mutadores", "neurônios"];
@@ -355,6 +389,74 @@ impl Genome {
         genome.write_mutator(0, true, MutatorTarget::Global, 12);
         genome.write_mutator(1, true, MutatorTarget::Region(5), 13);
         genome
+    }
+
+    pub fn species(&self) -> Species {
+        match self.read_bits(SPECIES_OFFSET, SPECIES_BITS) {
+            1 => Species::Vegetarian,
+            2 => Species::Cannibal,
+            _ => Species::Free,
+        }
+    }
+
+    pub fn with_species(&self, species: Species) -> Self {
+        let mut genome = self.clone();
+        genome.write_bits(SPECIES_OFFSET, SPECIES_BITS, species as u32);
+        genome
+    }
+
+    /// V13.8.0: vegetariano de partida. É a Baseline automutação que também
+    /// sente o PC e nada para o lado contrário. Não emite PC: se um dia
+    /// emitir, foi a evolução que inventou.
+    pub fn vegetarian() -> Self {
+        let mut genome = Self::baseline_automutation().with_species(Species::Vegetarian);
+        genome.wire_gradient(P3_X_SLOT, P3_Y_SLOT, -8, 2);
+        genome
+    }
+
+    /// V13.8.0: canibal de partida. Segue o cheiro das outras células (PG),
+    /// afasta-se de outros canibais (PC) e fagocita quem encosta. Perto de
+    /// muito PC o ataque enfraquece: é o reconhecimento, e ele é fraco de
+    /// propósito, porque com mais peso os canibais paravam de caçar. Divide-se
+    /// assim que junta a energia mínima e já nasce emitindo PC.
+    pub fn cannibal() -> Self {
+        let mut genome = Self::baseline_automutation().with_species(Species::Cannibal);
+        // Sai o que é de quem come fito (seguir o PF) e a reprodução de última
+        // hora: um canibal cheio não tem por que esperar a velhice.
+        for record in 0..CANNIBAL_CLEARED_RECORDS {
+            genome.write_record(record, 0, 0, 0, false);
+        }
+        for _ in 0..2 {
+            genome.wire_free_record(CONSTANT_SLOT, REPRODUCE_MOTOR_SLOT, 8);
+        }
+        genome.wire_gradient(PG_X_SLOT, PG_Y_SLOT, 8, 3);
+        for _ in 0..3 {
+            genome.wire_free_record(CONTACT_SLOT, PHAGOCYTOSE_MOTOR_SLOT, 8);
+        }
+        for _ in 0..2 {
+            genome.wire_free_record(P3_SLOT, PHAGOCYTOSE_MOTOR_SLOT, -8);
+        }
+        genome.wire_gradient(P3_X_SLOT, P3_Y_SLOT, -8, 4);
+        genome.wire_free_record(CONSTANT_SLOT, EMIT_P3_MOTOR_SLOT, 4);
+        genome
+    }
+
+    /// Liga um gradiente químico aos quatro motores de nado, `copies` vezes.
+    /// Peso positivo nada para o cheiro; negativo, para longe dele.
+    fn wire_gradient(&mut self, x_slot: usize, y_slot: usize, weight: i8, copies: usize) {
+        // Motores na ordem esquerda, direita, cima, baixo; Y positivo = acima.
+        for _ in 0..copies {
+            self.wire_free_record(x_slot, MOTOR_START + 1, weight);
+            self.wire_free_record(x_slot, MOTOR_START, -weight);
+            self.wire_free_record(y_slot, MOTOR_START + 2, weight);
+            self.wire_free_record(y_slot, MOTOR_START + 3, -weight);
+        }
+    }
+
+    /// Grava uma ligação no primeiro registro desligado.
+    fn wire_free_record(&mut self, source: usize, destination: usize, weight: i8) {
+        let record = (0..CONNECTION_RECORDS).find(|&r| !self.read_record(r).3).expect("sem registro livre");
+        self.write_record(record, source, destination, weight, true);
     }
 
     /// Acrescenta a reprodução de última hora a um genoma existente, sem
@@ -897,11 +999,13 @@ impl Genome {
     /// alimenta, então a saída é sempre 0) fica parado e não paga. Motor sem
     /// nenhuma ligação efetiva chegando também.
     pub fn live_nodes(&self) -> [bool; NEURAL_NODE_COUNT] {
+        // V13.8.0: no vegetariano, ligação que chega em Fagocitar não existe.
+        let vegetarian = self.species() == Species::Vegetarian;
         let mut candidates = [(0usize, 0usize); CONNECTION_RECORDS];
         let mut count = 0;
         for record_index in 0..CONNECTION_RECORDS {
             let (source, destination, _, active) = self.read_record(record_index);
-            if active && is_legal_connection(source, destination) {
+            if active && is_legal_connection(source, destination) && !(vegetarian && destination == PHAGOCYTOSE_MOTOR_SLOT) {
                 candidates[count] = (source, destination);
                 count += 1;
             }
@@ -1084,6 +1188,10 @@ impl Genome {
             self.read_bits(CHANNEL_REGION_OFFSET + 3, 3) as u8,
             self.read_bits(CHANNEL_REGION_OFFSET + 6, 3) as u8,
         ];
+        // V13.8.0: nas duas espécies, P3 é sempre o feromônio do canibal.
+        if self.species() != Species::Free {
+            channels[2] = CANNIBAL_CHANNEL;
+        }
         for index in 1..channels.len() {
             while channels[..index].contains(&channels[index]) {
                 channels[index] = (channels[index] + 1) % 8;
@@ -1364,6 +1472,47 @@ fn hsl_to_rgb(hue: f32, saturation: f32, lightness: f32) -> [u8; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_especie_nunca_muta_e_o_vegetariano_nunca_fagocita() {
+        let mut random = 11u64;
+        for (founder, species) in [(Genome::vegetarian(), Species::Vegetarian), (Genome::cannibal(), Species::Cannibal)] {
+            let mut genome = founder;
+            for _ in 0..400 {
+                genome = Genome::mutated_from(&genome, &mut random);
+                assert_eq!(genome.species(), species);
+                assert_eq!(genome.pheromone_channels()[2], CANNIBAL_CHANNEL);
+                assert!(!genome.pheromone_channels()[..2].contains(&CANNIBAL_CHANNEL));
+            }
+        }
+        // Mesmo com a ligação escrita à mão, o motor não existe no vegetariano.
+        let mut forced = Genome::vegetarian();
+        forced.wire_free_record(CONSTANT_SLOT, PHAGOCYTOSE_MOTOR_SLOT, 24);
+        assert!(forced.decode_connections().iter().all(|c| c.destination != PHAGOCYTOSE_MOTOR_SLOT));
+        let free = forced.with_species(Species::Free);
+        assert!(free.decode_connections().iter().any(|c| c.destination == PHAGOCYTOSE_MOTOR_SLOT));
+    }
+
+    #[test]
+    fn genomas_de_antes_das_especies_nao_tem_especie() {
+        for genome in [Genome::baseline(), Genome::baseline_automutation(), Genome::food_gradient_ideal()] {
+            assert_eq!(genome.species(), Species::Free);
+            assert!(genome.pheromone_channels().iter().all(|channel| *channel < CANNIBAL_CHANNEL));
+        }
+    }
+
+    #[test]
+    fn fundadores_das_especies_nascem_com_a_fiacao_combinada() {
+        let wired = |genome: &Genome, source, destination| {
+            genome.decode_connections().iter().any(|c| c.source == source && c.destination == destination)
+        };
+        let vegetarian = Genome::vegetarian();
+        assert!(wired(&vegetarian, P3_X_SLOT, MOTOR_START) && wired(&vegetarian, P3_Y_SLOT, MOTOR_START + 3));
+        assert!(!vegetarian.decode_connections().iter().any(|c| c.destination == EMIT_P3_MOTOR_SLOT));
+        let cannibal = Genome::cannibal();
+        assert!(wired(&cannibal, CONSTANT_SLOT, EMIT_P3_MOTOR_SLOT));
+        assert!(wired(&cannibal, CONTACT_SLOT, PHAGOCYTOSE_MOTOR_SLOT) && wired(&cannibal, P3_SLOT, PHAGOCYTOSE_MOTOR_SLOT));
+    }
 
     #[test]
     fn random_genome_decodes_to_half_of_its_records_as_active_connections() {

@@ -122,6 +122,16 @@ pub struct EnvSettings {
     /// V13.7.0: quanto da energia da presa vira energia de quem a come (1 = toda).
     #[serde(default = "default_prey_value")]
     pub prey_value: f32,
+    /// V13.8.0: energia mínima para o canibal se dividir (o vegetariano usa `min_repro`).
+    #[serde(default = "default_cannibal_repro")]
+    pub cannibal_repro: f32,
+    /// V13.8.0: gasto do canibal por tick, em relação ao do vegetariano.
+    #[serde(default = "default_cannibal_upkeep")]
+    pub cannibal_upkeep: f32,
+    /// V13.8.0: os canibais fundadores só entram com este tanto de vegetarianos
+    /// vivos (0 = entram junto).
+    #[serde(default = "default_cannibal_after")]
+    pub cannibal_after: f32,
     #[serde(default = "default_dc_fatigue")]
     pub dc_fatigue: f32,
     #[serde(default = "default_dc_threshold")]
@@ -289,6 +299,18 @@ fn default_dc_idle() -> f32 {
     DEFAULT_IDLE_CHARGE
 }
 
+fn default_cannibal_after() -> f32 {
+    100.0
+}
+
+fn default_cannibal_upkeep() -> f32 {
+    crate::simulation::world::DEFAULT_CANNIBAL_UPKEEP
+}
+
+fn default_cannibal_repro() -> f32 {
+    crate::simulation::world::DEFAULT_CANNIBAL_REPRODUCTION_MINIMUM
+}
+
 fn default_prey_value() -> f32 {
     1.0
 }
@@ -432,6 +454,9 @@ impl Default for EnvSettings {
             dc_idle: DEFAULT_IDLE_CHARGE,
             dc_phago: DEFAULT_DECISION_PHAGOCYTOSIS_COST,
             prey_value: default_prey_value(),
+            cannibal_repro: default_cannibal_repro(),
+            cannibal_upkeep: default_cannibal_upkeep(),
+            cannibal_after: default_cannibal_after(),
             dc_fatigue: DEFAULT_FATIGUE_GAIN,
             dc_threshold: DEFAULT_ACTION_THRESHOLD,
             dc_division: DEFAULT_DIVISION_LOSS,
@@ -539,6 +564,9 @@ impl EnvSettings {
         self.dc_idle = self.dc_idle.clamp(0e+00, 2.0);
         self.dc_phago = self.dc_phago.clamp(0e+00, 5.0);
         self.prey_value = self.prey_value.clamp(0.0, 10.0);
+        self.cannibal_upkeep = self.cannibal_upkeep.clamp(0.05, 3.0);
+        self.cannibal_after = self.cannibal_after.clamp(0.0, 5_000.0).round();
+        self.cannibal_repro = self.cannibal_repro.clamp(60.0, 5_000.0);
         self.dc_fatigue = self.dc_fatigue.clamp(0e+00, 2e+01);
         // V9.1.0 (A2): o limiar fixo saiu; cada neurônio tem o seu no genoma.
         self.dc_threshold = 0.0;
@@ -680,6 +708,9 @@ pub fn aplicar_regras_na_placa(world: &mut World, env: &EnvSettings) {
     world.set_movement_weight(env.movement_weight());
     world.set_decision_costs(env.decision_costs());
     world.prey_value = env.prey_value;
+    world.cannibal_reproduction_minimum = env.cannibal_repro;
+    world.cannibal_upkeep = env.cannibal_upkeep;
+    world.cannibal_prey_target = env.cannibal_after as usize;
     world.set_biomass_settings(env.biomass());
     world.set_membrane_rules(env.membrane_min_colony, env.membrane_block, env.membrane_max);
     world.sun = env.sun();

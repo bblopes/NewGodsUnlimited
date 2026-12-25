@@ -56,11 +56,11 @@ pub const PARTES_DO_GLOBAL: [&str; 3] = ["celulas", "fito_biomassa", "mundo"];
 /// que vão com o sol (V13.6.2).
 pub fn tipo_da_chave(chave: &str) -> Option<&'static str> {
     Some(match chave {
-        "min_repro" | "limit" | "dc_division" | "food_energy" => "reproducao",
+        "min_repro" | "limit" | "dc_division" | "food_energy" | "cannibal_repro" => "reproducao",
         "mental" | "burn_intensity" | "burn_cost" => "decisoes",
         "mutators_on" => "genoma",
         "emission" | "lifetime" => "fito",
-        _ if chave.starts_with("dc_") || chave == "prey_value" => "decisoes",
+        _ if chave.starts_with("dc_") || chave == "prey_value" || chave.starts_with("cannibal_") => "decisoes",
         _ if chave.starts_with("move_") => "corpo",
         _ if chave.starts_with("phyto_") || chave.starts_with("red_") => "fito",
         _ if chave.starts_with("membrane_") => "membrana",

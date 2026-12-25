@@ -29,7 +29,7 @@ from statistics import NormalDist, mean, stdev
 JANELA = 0.20
 REPRODUZIR, FAGOCITAR = 1, 2
 LIMIAR_REPRODUTORA, LIMIAR_CANIBAL = 0.9, 0.5
-MEDIDAS = ["vivas", "sensores", "nos", "reproduzir", "fagocitar", "predacao", "precisao", "lucro_da_caca", "invasoras"]
+MEDIDAS = ["vivas", "sensores", "nos", "reproduzir", "fagocitar", "predacao", "precisao", "lucro_da_caca", "invasoras", "vegetarianos", "canibais"]
 
 
 def ler_jsonl(caminho):
@@ -139,6 +139,11 @@ def resumir(linhas):
         r["precisao"] = sum(x["com_alvo"][FAGOCITAR] for x in janela) / ativacao if ativacao > 0 else None
         r["lucro_da_caca"] = media(lambda x: x["ganho_da_caca"] - x["custo_da_caca"])
     retrato = fim.get("retrato")
+    # As duas espécies (V13.8.0). Placa sem espécie fica sem valor, não com zero.
+    especies = {k: (retrato or {}).get(k) for k in ("vegetarianos", "canibais")}
+    if all(especies.values()) and any(e["vivas"] or e["contas"]["births"] for e in especies.values()):
+        r.update({k: e["vivas"] for k, e in especies.items()})
+        r["especies"] = especies
     if retrato and (retrato["faixa_nos"][4] > 0 or retrato["colonias"] > 0):
         r["sensores_um_a_um"] = retrato["sensores"]
         r["faixa_sensores"], r["faixa_nos"] = retrato["faixa_sensores"], retrato["faixa_nos"]

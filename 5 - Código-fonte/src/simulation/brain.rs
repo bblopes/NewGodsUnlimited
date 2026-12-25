@@ -374,6 +374,14 @@ impl Brain {
         motors
     }
 
+    /// V13.8.0: emissão obrigatória do canibal. O cérebro pode emitir mais,
+    /// nunca menos. Devolve o motor já corrigido.
+    pub fn hold_p3_floor(&mut self, mut motors: MotorOutput, floor: f32) -> MotorOutput {
+        motors.emit_p3 = motors.emit_p3.max(floor);
+        self.last_slots[MOTOR_START + 9] = motors.emit_p3;
+        motors
+    }
+
     pub fn configure_network(
         &mut self,
         connections: Vec<DecodedConnection>,

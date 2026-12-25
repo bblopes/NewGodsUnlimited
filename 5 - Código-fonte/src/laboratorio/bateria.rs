@@ -304,6 +304,8 @@ pub fn genoma_embutido(chave: &str) -> Option<Genome> {
             Some(guia.with_last_hour_reproduction().unwrap_or(guia))
         }
         "baseline_auto" => Some(Genome::baseline_automutation()),
+        "vegetariano" => Some(Genome::vegetarian()),
+        "canibal" => Some(Genome::cannibal()),
         _ => None,
     }
 }

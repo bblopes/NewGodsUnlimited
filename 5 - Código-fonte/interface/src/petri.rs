@@ -55,6 +55,10 @@ pub struct PlacaQuadro {
     /// V13.6.1: cor genética, id e energia de cada célula (mesma ordem de `celulas`).
     pub cores: Vec<u32>,
     pub ids: Vec<u64>,
+    /// V13.8.0: espécie de cada célula (vazio quando ninguém tem espécie) e
+    /// canibais que esperam haver vegetarianos.
+    pub especies: Vec<u8>,
+    pub canibais_esperando: usize,
     pub energias: Vec<f32>,
     /// V13.6.1: placa vista por dentro (a do foco): todos os fitos, com a cor
     /// de cada um, a colônia e a grossura da membrana (-1 = não é nó).
@@ -164,6 +168,8 @@ fn quadro_da_placa(p: &Placa, detalhe: bool) -> PlacaQuadro {
             })
             .collect(),
         ids: w.organisms.iter().map(|o| o.id).collect(),
+        especies: crate::engine::especies_das_celulas(w),
+        canibais_esperando: w.waiting_cannibals.len(),
         energias: w.organisms.iter().map(|o| o.energy).collect(),
         detalhe,
         ..Default::default()

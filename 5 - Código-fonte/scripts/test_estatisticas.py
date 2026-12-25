@@ -51,6 +51,16 @@ class Testes(unittest.TestCase):
         self.assertEqual(r["queda"], [8.0, 3.0])
         self.assertIsNone(e.maior_queda([{"tick": t, "sensores_lidos": 5 + t % 2} for t in range(50)]))
 
+    def test_especies_so_aparecem_onde_existem(self):
+        uma = lambda vivas, births: {"vivas": vivas, "contas": {"births": births}}
+        base = {"faixa_nos": [0] * 5, "colonias": 0}
+        linhas = historia()
+        linhas[-1]["retrato"] = {**base, "vegetarianos": uma(90, 40), "canibais": uma(0, 3)}
+        r = e.resumir(linhas)
+        self.assertEqual((r["vegetarianos"], r["canibais"]), (90, 0))
+        linhas[-1]["retrato"] = {**base, "vegetarianos": uma(0, 0), "canibais": uma(0, 0)}
+        self.assertNotIn("canibais", e.resumir(linhas))
+
     def test_contas_conhecidas(self):
         lo, hi = e.wilson(5, 10)
         self.assertAlmostEqual(lo, 0.2366, 3)
