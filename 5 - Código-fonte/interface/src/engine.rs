@@ -149,7 +149,7 @@ impl InitSettings {
 const BASELINE_KEY: &str = "baseline";
 const PF_GUIDE_KEY: &str = "pfguia";
 const BASELINE_AUTO_KEY: &str = "baseline_auto";
-/// V13.8.0: as duas espécies.
+/// V14.0.0: as duas espécies.
 const VEGETARIAN_KEY: &str = "vegetariano";
 const CANNIBAL_KEY: &str = "canibal";
 
@@ -483,7 +483,7 @@ pub struct Frame {
     /// quantas células esperam.
     pub warmup_phyto: usize,
     pub warmup_cells: usize,
-    /// V13.8.0: canibais esperando, quantos vegetarianos nascidos no mundo
+    /// V14.0.0: canibais esperando, quantos vegetarianos nascidos no mundo
     /// eles esperam e quantos há (tudo 0 quando não há ninguém esperando).
     pub waiting_cannibals: usize,
     pub waiting_target: usize,
@@ -512,7 +512,7 @@ pub struct Frame {
     pub energies: Vec<f32>,
     pub ranges: Vec<f32>,
     pub crowded: Vec<u8>,
-    /// V13.8.0: 0 = sem espécie, 1 = vegetariano, 2 = canibal (vazio quando
+    /// V14.0.0: 0 = sem espécie, 1 = vegetariano, 2 = canibal (vazio quando
     /// ninguém tem espécie).
     pub species: Vec<u8>,
     /// V10.0.1: com um nó destacado, 1 para as células dele (vazio sem destaque).
@@ -1367,7 +1367,7 @@ fn make_world(
     let mut world = if warmup {
         World::new_with_founder_genomes(seed, 0, map.clone(), &[])
     } else {
-        // V13.8.0: com as duas espécies, os canibais esperam haver presas.
+        // V14.0.0: com as duas espécies, os canibais esperam haver presas.
         let (now, waiting) = split_waiting_cannibals(founders.clone(), env.cannibal_after as usize);
         let mut world = World::new_with_founder_genomes(seed, now.len(), map.clone(), &now);
         world.waiting_cannibals = waiting;
@@ -1401,7 +1401,7 @@ fn make_world(
     (world, fundadoras.par)
 }
 
-/// V13.8.0: regras das duas espécies, iguais no Sandbox e na placa.
+/// V14.0.0: regras das duas espécies, iguais no Sandbox e na placa.
 fn aplicar_regras_das_especies(world: &mut World, env: &EnvSettings) {
     world.cannibal_reproduction_minimum = env.cannibal_repro;
     world.cannibal_upkeep = env.cannibal_upkeep;
@@ -1422,7 +1422,7 @@ fn par_de_fundadoras(init: &InitSettings, residente: &Genome, shared: &Shared) -
 /// Petri (as mesmas chamadas de `make_world`). Corrente e pressão ficam de
 /// fora: a placa não tem corrente, e as Estações são aplicadas a cada lote.
 
-/// V13.8.0: espécie de cada célula, ou vazio se nenhuma tem espécie.
+/// V14.0.0: espécie de cada célula, ou vazio se nenhuma tem espécie.
 pub fn especies_das_celulas(world: &World) -> Vec<u8> {
     let especies: Vec<u8> = world.organisms.iter().map(|organism| organism.species() as u8).collect();
     if especies.iter().all(|especie| *especie == 0) { Vec::new() } else { especies }
@@ -3492,7 +3492,7 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
         bits_value(&channel_bits[3..6]),
         bits_value(&channel_bits[6..9]),
     ];
-    // V13.8.0: nas espécies o P3 é fixo (PC); não é canal repetido.
+    // V14.0.0: nas espécies o P3 é fixo (PC); não é canal repetido.
     let normalized = raw_channels
         .iter()
         .zip(channels.iter())
@@ -3617,7 +3617,7 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
                 Species::Cannibal => "canibal",
             }
             .to_owned(),
-            note: "Os 2 primeiros bits são a espécie (V13.8.0): não mutam, então a filha é sempre da espécie da mãe. Os outros estão livres.".to_owned(),
+            note: "Os 2 primeiros bits são a espécie (V14.0.0): não mutam, então a filha é sempre da espécie da mãe. Os outros estão livres.".to_owned(),
         },
         GenomeSection {
             key: "mutadores".to_owned(),

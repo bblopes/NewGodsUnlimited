@@ -1,8 +1,8 @@
-/* V13.8.0: as duas espécies (vegetariano e canibal). O que o Sandbox e a Placa
+/* V14.0.0: as duas espécies (vegetariano e canibal). O que o Sandbox e a Placa
    de Petri têm em comum: o botão que prepara tudo, o contorno do canibal na
    arena e os cartões da Demografia. */
 const ESP_VEG = '#5fbf86', ESP_CAN = '#ff5a5f';
-/* Ponto de partida em que as duas conviveram nas baterias da V13.8.0: fito
+/* Ponto de partida em que as duas conviveram nas baterias da V14.0.0: fito
    farto (sol cheio, colônias pequenas) e divisão mais cara. Com as regras de
    fábrica o fito é pouco e sobram vegetarianos de menos para um canibal. */
 const ESPECIES = {

@@ -55,7 +55,7 @@ pub struct PlacaQuadro {
     /// V13.6.1: cor genética, id e energia de cada célula (mesma ordem de `celulas`).
     pub cores: Vec<u32>,
     pub ids: Vec<u64>,
-    /// V13.8.0: espécie de cada célula (vazio quando ninguém tem espécie) e
+    /// V14.0.0: espécie de cada célula (vazio quando ninguém tem espécie) e
     /// canibais que esperam haver vegetarianos.
     pub especies: Vec<u8>,
     pub canibais_esperando: usize,

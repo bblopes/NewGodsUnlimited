@@ -18,6 +18,7 @@ grande mudança dela:
 | `V11 - Revamp da navegação/` | V11.x | **revamp da navegação**: modos Sandbox, Placa de Petri e Viveiro, abas em cards, Seres vivos, Demografia em componentes; protótipo aprovado em 05/12 |
 | `V12 - Arena ASCII/` | V12.x | **arena ASCII**: a arena desenhada em caracteres coloridos, com zoom em níveis de detalhe e seletor Clássico/ASCII; motor intocado |
 | `V13 - Placa de Petri/` | V13.x | **placa de Petri**: presets em cascata (global › gerais › locais) e Biologia reorganizada, depois a Placa de Petri para montar e testar populações |
+| `V14 - Duas espécies/` | V14.x | **duas espécies**: vegetariano e canibal, com dieta travada no genoma e o feromônio do canibal |
 | `V6 - Fitoplâncton e biomassa/` | V6.x | **fitoplâncton e biomassa**: fito com energia e genoma, colônias com membrana, biomassa; começa pelo livro-caixa de energia |
 
 ```text
@@ -101,7 +102,7 @@ e a oficial anterior vai para `_histórico/`. Versões reprovadas também vão p
 | `V13 - Placa de Petri/V13.6.10/` | 🧰 Jornada contínua no secretário (madrugada inteira, relatório da manhã, teto de tokens da noite) e push travado na branch `laboratorio` | 19/12/2026 |
 | `V13 - Placa de Petri/V13.6.12/` | 🧰 Estatísticas mais ricas na Placa e no Sandbox: sensores um por um, faixa entre as células, linhagens comparadas, lucro da caça, genomas gravados e tabela única com margem de erro | 24/12/2026 |
 | `V13 - Placa de Petri/V13.7.0/` | ✨ Testar causas, na Placa e no Sandbox: fundadoras misturadas, agenda de regras que mudam num tick marcado e valor da presa | 24/12/2026 |
-| `V13 - Placa de Petri/V13.8.0/` | ✨ Duas espécies, vegetariano e canibal, na Placa e no Sandbox: dieta travada no genoma, feromônio do canibal (PC) e Demografia por espécie | 25/12/2026 |
+| `V14 - Duas espécies/V14.0.0/` | ✨ Duas espécies, vegetariano e canibal, na Placa e no Sandbox: dieta travada no genoma, feromônio do canibal (PC) e Demografia por espécie | 25/12/2026 |
 | `V13 - Placa de Petri/V13.5.0/` | ✨ Claude no controle: roteiros do Claude numa fila em arquivos, pedido de permissão, faixa e narração, campos travados e Assumir (Esc) | 13/12/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.4/` | Sensor de contato com membrana (Mb) e motor Queimar (Qm); Baseline já perfura; membrana segura a comida; empuxo × coesão, adesão e fagocitose pela colônia | 28/11/2026 |
 | `V6 - Fitoplâncton e biomassa/V6.0.7/` | Pré-aquecimento: a run abre só com fito e as células entram com 3000 fitos; abre e já roda | 29/11/2026 |

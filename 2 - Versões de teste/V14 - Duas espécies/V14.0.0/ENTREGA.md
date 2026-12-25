@@ -1,6 +1,6 @@
-# V13.8.0 — Duas espécies: vegetariano e canibal
+# V14.0.0 — Duas espécies: vegetariano e canibal
 
-**Data:** 25/12/2026 · **Versão maior:** V13 — Placa de Petri · **Categoria:** ✨ Funcionalidade
+**Data:** 25/12/2026 · **Versão maior:** V14 — Duas espécies · **Categoria:** ✨ Funcionalidade
 
 ## Pedido
 - Separar as células em duas espécies, **vegetariano** e **canibal**, mais o fitoplâncton (Lopes, 24/12).
@@ -8,6 +8,7 @@
 - Sem marca no corpo: o canibal emite um feromônio só dele, obrigatório, ligado no cérebro e com custo pequeno.
 - O vegetariano nasce com a fiação que sente esse feromônio. Pode evoluir para emitir também.
 - Tudo vale no Sandbox **e** na Placa de Petri.
+- Lançar como V14, e não como V13.8 (Lopes, 25/12). O programa é o mesmo que saiu antes como V13.8.0; só o número mudou.
 
 ## Entregue
 - **O que muda para você:** um botão, **Preparar as duas espécies**, no Sandbox (Execução › Condições iniciais) e na Placa (Experimento › Em cada placa). Ele escolhe as fundadoras e as regras que sustentam as duas. Sem usá-lo, o mundo é o de antes.

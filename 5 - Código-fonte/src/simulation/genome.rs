@@ -72,7 +72,7 @@ const CONSTANT_SLOT: usize = 7;
 const REPRODUCE_MOTOR_SLOT: usize = MOTOR_START + 4;
 /// Motor Fagocitar (sexto motor).
 const PHAGOCYTOSE_MOTOR_SLOT: usize = MOTOR_START + 5;
-/// Terceiro canal químico: nas espécies da V13.8.0 ele é o PC.
+/// Terceiro canal químico: nas espécies da V14.0.0 ele é o PC.
 const P3_SLOT: usize = 18;
 const P3_X_SLOT: usize = 19;
 const P3_Y_SLOT: usize = 20;
@@ -129,17 +129,17 @@ const NEURAL_NODE_ACTIVITY_OFFSET: usize = FOOD_SENSOR_ALLELE_OFFSET + FOOD_SENS
 /// Bits que não mutam: a atividade antiga (vestígio da V8) e a reserva.
 const FROZEN_START: usize = NEURAL_NODE_ACTIVITY_OFFSET;
 const FROZEN_END: usize = MUTATOR_OFFSET;
-/// V13.8.0: a espécie mora em 2 dos 4 bits de reserva. Eles ficam na faixa
+/// V14.0.0: a espécie mora em 2 dos 4 bits de reserva. Eles ficam na faixa
 /// que não muta: a filha é sempre da espécie da mãe. Em todo genoma anterior
 /// valem 0 (sem espécie), então o tamanho do genoma e os saves não mudam.
 const SPECIES_OFFSET: usize = NEURAL_NODE_ACTIVITY_OFFSET + NEURAL_NODE_ACTIVITY_BITS;
 const SPECIES_BITS: usize = 2;
 const _: () = assert!(SPECIES_OFFSET + SPECIES_BITS <= FROZEN_END);
-/// V13.8.0: substância do feromônio do canibal (PC). Os canais do genoma vão
+/// V14.0.0: substância do feromônio do canibal (PC). Os canais do genoma vão
 /// de 0 a 7, então nenhuma célula sem espécie consegue emiti-la ou senti-la.
 pub const CANNIBAL_CHANNEL: u8 = 8;
 
-/// V13.8.0: dieta fixa, herdada sem mutação.
+/// V14.0.0: dieta fixa, herdada sem mutação.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Species {
     /// Come fito e, se o cérebro ligar Fagocitar, células (a regra de sempre).
@@ -405,7 +405,7 @@ impl Genome {
         genome
     }
 
-    /// V13.8.0: vegetariano de partida. É a Baseline automutação que também
+    /// V14.0.0: vegetariano de partida. É a Baseline automutação que também
     /// sente o PC e nada para o lado contrário. Não emite PC: se um dia
     /// emitir, foi a evolução que inventou.
     pub fn vegetarian() -> Self {
@@ -414,7 +414,7 @@ impl Genome {
         genome
     }
 
-    /// V13.8.0: canibal de partida. Segue o cheiro das outras células (PG),
+    /// V14.0.0: canibal de partida. Segue o cheiro das outras células (PG),
     /// afasta-se de outros canibais (PC) e fagocita quem encosta. Perto de
     /// muito PC o ataque enfraquece: é o reconhecimento, e ele é fraco de
     /// propósito, porque com mais peso os canibais paravam de caçar. Divide-se
@@ -999,7 +999,7 @@ impl Genome {
     /// alimenta, então a saída é sempre 0) fica parado e não paga. Motor sem
     /// nenhuma ligação efetiva chegando também.
     pub fn live_nodes(&self) -> [bool; NEURAL_NODE_COUNT] {
-        // V13.8.0: no vegetariano, ligação que chega em Fagocitar não existe.
+        // V14.0.0: no vegetariano, ligação que chega em Fagocitar não existe.
         let vegetarian = self.species() == Species::Vegetarian;
         let mut candidates = [(0usize, 0usize); CONNECTION_RECORDS];
         let mut count = 0;
@@ -1188,7 +1188,7 @@ impl Genome {
             self.read_bits(CHANNEL_REGION_OFFSET + 3, 3) as u8,
             self.read_bits(CHANNEL_REGION_OFFSET + 6, 3) as u8,
         ];
-        // V13.8.0: nas duas espécies, P3 é sempre o feromônio do canibal.
+        // V14.0.0: nas duas espécies, P3 é sempre o feromônio do canibal.
         if self.species() != Species::Free {
             channels[2] = CANNIBAL_CHANNEL;
         }

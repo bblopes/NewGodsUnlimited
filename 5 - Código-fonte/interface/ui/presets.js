@@ -332,7 +332,7 @@ const BIO_GROUPS = {
   'b-rep': [
     ['Quando divide', [
       ['env.min_repro', 'Mínimo para reproduzir', 1, 5000, 1, 'energia', '<span>acima disso o motor Reproduzir é aceito</span>'],
-      ['env.cannibal_repro', 'Mínimo do canibal', 60, 5000, 10, 'energia', '<span>o mesmo, só para a espécie canibal (V13.8.0)</span>'],
+      ['env.cannibal_repro', 'Mínimo do canibal', 60, 5000, 10, 'energia', '<span>o mesmo, só para a espécie canibal (V14.0.0)</span>'],
       ['env.limit', 'Limite obrigatório', 100, 20000, 50, 'energia', '<span>divisão forçada neste teto</span>']]],
     ['Custo da divisão', [
       ['env.dc_division', 'Perda na divisão', 0, 30, 1, '% da energia', '<span>fração da energia do pai que se perde ao dividir</span>', 100, 0]]],

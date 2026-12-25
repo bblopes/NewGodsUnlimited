@@ -34,7 +34,7 @@ pub struct PerfilDaLinhagem {
     pub energia: f32,
 }
 
-/// V13.8.0: uma das duas espécies no instante do retrato.
+/// V14.0.0: uma das duas espécies no instante do retrato.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PerfilDaEspecie {
@@ -74,7 +74,7 @@ impl PerfilDaEspecie {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Retrato {
-    /// V13.8.0: vegetarianos e canibais. Tudo zero num mundo sem espécies.
+    /// V14.0.0: vegetarianos e canibais. Tudo zero num mundo sem espécies.
     pub vegetarianos: PerfilDaEspecie,
     pub canibais: PerfilDaEspecie,
     /// Fração das células vivas que lê cada sensor externo, na ordem dos slots.

@@ -722,7 +722,7 @@ function nnLayout() {
   return { w, hgt, pos };
 }
 // P1/P2/P3 (sensores 12–20) e E1/E2/E3 (8º a 10º motores) trabalham com a substância escolhida pelo genoma.
-/* V13.8.0: o canal 8 é o PC, o feromônio do canibal. */
+/* V14.0.0: o canal 8 é o PC, o feromônio do canibal. */
 const chemName = c => c === 8 ? 'PC' : `C${c}`;
 const emitSlots = () => [TOPO.motor_start + 7, TOPO.motor_start + 8, TOPO.motor_start + 9];
 function chemOf(i, channels) {

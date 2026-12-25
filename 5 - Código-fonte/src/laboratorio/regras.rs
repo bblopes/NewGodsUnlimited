@@ -122,13 +122,13 @@ pub struct EnvSettings {
     /// V13.7.0: quanto da energia da presa vira energia de quem a come (1 = toda).
     #[serde(default = "default_prey_value")]
     pub prey_value: f32,
-    /// V13.8.0: energia mínima para o canibal se dividir (o vegetariano usa `min_repro`).
+    /// V14.0.0: energia mínima para o canibal se dividir (o vegetariano usa `min_repro`).
     #[serde(default = "default_cannibal_repro")]
     pub cannibal_repro: f32,
-    /// V13.8.0: gasto do canibal por tick, em relação ao do vegetariano.
+    /// V14.0.0: gasto do canibal por tick, em relação ao do vegetariano.
     #[serde(default = "default_cannibal_upkeep")]
     pub cannibal_upkeep: f32,
-    /// V13.8.0: os canibais fundadores só entram com este tanto de vegetarianos
+    /// V14.0.0: os canibais fundadores só entram com este tanto de vegetarianos
     /// vivos (0 = entram junto).
     #[serde(default = "default_cannibal_after")]
     pub cannibal_after: f32,
