@@ -8,6 +8,11 @@
 //! Campos que não existem no arquivo (parâmetros mais novos que a run) ficam
 //! com o padrão de `EnvSettings::default()`.
 //!
+//! V14.1.0: a abertura traz as duas espécies e as regras em que elas
+//! conviveram nos testes (fito farto, divisão mais cara). As da run de 29/11
+//! sustentam poucos vegetais para um carnívoro. O mapa continua o mesmo.
+//! Os números são os mesmos de `ESPECIES` em `ui/especies.js`.
+//!
 //! V13.0.0: um preset global da biblioteca pode ser marcado para a abertura
 //! (ver `biblioteca.rs`); sem marcação, abre com este padrão de fábrica.
 
@@ -92,7 +97,7 @@ pub fn env() -> EnvSettings {
 pub fn init() -> InitSettings {
     let fabrica = init_de_fabrica();
     match abertura().and_then(|r| r.init) {
-        Some(init) => mesclar(fabrica, Some(&init)),
+        Some(init) => mesclar(fabrica.clone(), Some(&init)).com_as_especies(&fabrica),
         None => fabrica,
     }
 }
@@ -114,16 +119,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn abertura_usa_a_run_de_29_11() {
+    fn abertura_traz_as_duas_especies() {
         let env = env();
         assert_eq!(env.flow_preset, "Redemoinho");
-        assert!((env.limit - 20_000.0).abs() < 0.5);
-        assert!((env.min_repro - 800.0).abs() < 0.5);
-        assert!((env.sun_basal - 0.1).abs() < 1e-4);
+        assert!((env.limit - 5_000.0).abs() < 0.5);
+        assert!((env.min_repro - 600.0).abs() < 0.5);
+        assert!((env.cannibal_upkeep - 0.15).abs() < 1e-4);
+        assert!((env.cannibal_after - 1_000.0).abs() < 0.5);
         let init = init();
         assert_eq!(init.seed, "847291530");
-        assert_eq!(init.cells, 20);
+        assert_eq!((init.cells, init.neural.as_str(), init.invasora.as_str()), (400, "vegetariano", "canibal"));
+        assert!((init.invasora_fracao - 0.1).abs() < 1e-6);
         let mapa = mapa();
         assert!(mapa.wall_values().iter().any(|&v| v != 0));
+    }
+
+    #[test]
+    fn preset_de_antes_das_especies_vira_a_mistura_de_fabrica() {
+        let fabrica = init_de_fabrica();
+        let antigo = InitSettings { neural: "baseline".into(), invasora: String::new(), cells: 50, ..fabrica.clone() };
+        let novo = antigo.com_as_especies(&fabrica);
+        assert_eq!((novo.cells, novo.neural.as_str(), novo.invasora.as_str()), (50, "vegetariano", "canibal"));
+        let so_vegetal = InitSettings { invasora: String::new(), ..fabrica.clone() };
+        assert_eq!(so_vegetal.clone().com_as_especies(&fabrica).invasora, "");
     }
 }

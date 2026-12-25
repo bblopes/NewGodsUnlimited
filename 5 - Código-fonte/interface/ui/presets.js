@@ -81,7 +81,7 @@ function libWhy(t) {
     else if (libWhy(p).length) out.push(`${LIB_NOME[p]} alterado`);
   }
   // V13.3.0: a população inicial padrão fica no preset global.
-  if (t === 'simulacao' && S.init && S.init.neural !== popDefaultKey()) out.push(`População inicial: ${neuralOption(S.init.neural).name}`);
+  if (t === 'simulacao' && S.init && popTexto(S.init) !== popTexto(popPadrao())) out.push(`População inicial: ${popTexto(S.init)}`);
   return out;
 }
 const libDirty = t => libWhy(t).length > 0;
@@ -146,7 +146,7 @@ function libComp(t) {
       ${troc ? `<span class="alt" title="o preset salvo aponta para ${esc(salvo)}">trocado</span>` : alt ? '<span class="alt">● alterado</span>' : '<span class="muted" style="font-size:11px" title="igual ao salvo">✓</span>'}
       <button class="btn icon sm" data-act="libGoto" data-v="${p}" title="Abrir ${esc(LIB_NOME[p])} para mexer nos valores">${ic('right')}</button>
       ${open ? libPopList(p) : ''}</div>`;
-  }).join('')}${t === 'simulacao' ? `<div class="crow" style="cursor:default"><span class="k">Condições iniciais</span><span class="v">seed ${esc(it.init?.seed ?? '')} · ${fmt(it.init?.cells)} células · ${esc(neuralOption(it.init?.neural || 'baseline').name)}</span><span class="muted" style="font-size:11px">ao reiniciar</span></div>` : ''}</div>`;
+  }).join('')}${t === 'simulacao' ? `<div class="crow" style="cursor:default"><span class="k">Condições iniciais</span><span class="v">seed ${esc(it.init?.seed ?? '')} · ${it.init ? esc(popTexto(comEspecies(it.init))) : ''}</span><span class="muted" style="font-size:11px">ao reiniciar</span></div>` : ''}</div>`;
 }
 function libBox(t) {
   return `<div class="gbox" id="lib-${t}"><h4>${ic('layers')}${esc(LIB_TITULO(t))}</h4>${libBar(t)}${libComp(t)}</div>`;
@@ -157,10 +157,21 @@ function libGlobalDrawer() {
     <div class="drawer-b">${libData() ? `<div class="openbox">${ic('flag')}<span style="flex:1;min-width:0"><span class="lbl">O programa abre com</span><br><b>${esc(libData().abertura || FAB)}</b></span><button class="btn sm" data-act="libOpenPick">Trocar</button></div>
       ${libBar('simulacao')}${libComp('simulacao')}` : '<div class="hint">Carregando os presets…</div>'}</div></div>`;
 }
-/* População inicial padrão: a do preset global carregado (fábrica = Baseline). */
-function popDefaultKey() {
-  const it = libFind('simulacao', LIB.cur.simulacao || FAB);
-  return it?.init?.neural || libData()?.fabrica_init?.neural || 'baseline';
+/* População inicial padrão: a do preset global carregado. Preset de antes das
+   espécies vale como a mistura de fábrica com a mesma quantidade de células
+   (o motor faz igual na abertura, em `com_as_especies`). */
+function comEspecies(init) {
+  if (popQuantos(init)) return init;
+  return { ...init, neural: ESPECIES.residente, invasora: ESPECIES.invasora, invasora_fracao: ESPECIES.fracao };
+}
+function popPadrao() {
+  const it = libFind('simulacao', LIB.cur.simulacao || FAB), init = it?.init || libData()?.fabrica_init;
+  return init ? comEspecies(init) : S.init;
+}
+/* Aparece na população inicial só quando ela está diferente do padrão. */
+function popPadraoHtml() {
+  const def = popPadrao();
+  return popTexto(def) === popTexto(S.init) ? '' : `<div class="defbox">${ic('flag')}<span style="flex:1;min-width:0"><b class="alt" style="font-size:12.5px">● Alterado</b><br><small class="muted">O padrão é ${esc(popTexto(def))}.</small></span><button class="btn sm pri" data-act="popDefault">Definir como padrão</button></div>`;
 }
 /* Linha curta no topo da tela. */
 function libTopChip() {
@@ -312,10 +323,10 @@ const LIB_ACT = {
   popDefault() {
     const nome = LIB.cur.simulacao || FAB, it = libFind('simulacao', nome);
     if (!it || it.origem === 'fabrica') { say('O padrão de fábrica não muda: salve um preset global seu', false); S.drawer = 'global'; ACT.libSave('simulacao'); return; }
-    const init = { ...(it.init || S.init), neural: S.init.neural };
+    const init = { ...(it.init || S.init), neural: S.init.neural, invasora: S.init.invasora, invasora_fracao: S.init.invasora_fracao, cells: S.init.cells };
     send({ type: 'library_save', tipo: 'simulacao', nome, env: { ...S.env }, partes: { ...(it.partes || {}) }, init });
     it.init = init; it.modified = Math.floor(Date.now() / 1000);
-    say(`Padrão da população inicial: ${neuralOption(S.init.neural).name} (no preset global “${nome}”)`);
+    say(`Padrão da população inicial: ${popTexto(S.init)} (no preset global “${nome}”)`);
     renderPanel(); renderTop();
   },
   goInsert() { S.tab = 'seres'; S.collapsed = false; S.sub = S.sub || {}; S.sub.seres = null; renderRail(); renderPanel(); },
@@ -332,7 +343,7 @@ const BIO_GROUPS = {
   'b-rep': [
     ['Quando divide', [
       ['env.min_repro', 'Mínimo para reproduzir', 1, 5000, 1, 'energia', '<span>acima disso o motor Reproduzir é aceito</span>'],
-      ['env.cannibal_repro', 'Mínimo do canibal', 60, 5000, 10, 'energia', '<span>o mesmo, só para a espécie canibal (V14.0.0)</span>'],
+      ['env.cannibal_repro', 'Mínimo do carnívoro', 60, 5000, 10, 'energia', '<span>o mesmo, só para o carnívoro</span>'],
       ['env.limit', 'Limite obrigatório', 100, 20000, 50, 'energia', '<span>divisão forçada neste teto</span>']]],
     ['Custo da divisão', [
       ['env.dc_division', 'Perda na divisão', 0, 30, 1, '% da energia', '<span>fração da energia do pai que se perde ao dividir</span>', 100, 0]]],
@@ -347,9 +358,9 @@ const BIO_GROUPS = {
     ['Fagocitar', [
       ['env.dc_phago', 'Custo', 0, 2, 0.01, 'energia/tick', '<span>com o motor no máximo, numa célula de raio R</span>', 1, 2],
       ['env.prey_value', 'Valor da presa', 0, 500, 5, '% da energia dela', '<span>quanto da energia da presa vai para quem a come; 100 = toda, como sempre foi</span>', 100, 0]]],
-    ['Canibal (espécie)', [
-      ['env.cannibal_upkeep', 'Gasto por tick', 5, 300, 5, '% do vegetariano', '<span>o que ele paga para viver, nadar e sentir; com menos, aguenta mais tempo sem comer</span>', 100, 0],
-      ['env.cannibal_after', 'Espera por vegetarianos', 0, 1000, 10, 'nascidos aqui', '<span>os canibais fundadores só entram com este tanto de presas vivas; 0 = entram junto</span>']]],
+    ['Carnívoro (espécie)', [
+      ['env.cannibal_upkeep', 'Gasto por tick', 5, 300, 5, '% do vegetal', '<span>o que ele paga para viver, nadar e sentir; com menos, aguenta mais tempo sem comer</span>', 100, 0],
+      ['env.cannibal_after', 'Espera por vegetais', 0, 1000, 10, 'nascidos aqui', '<span>os carnívoros fundadores só entram com este tanto de presas vivas; 0 = entram junto</span>']]],
     ['Fadiga e ação sem alvo · Queimar e Fagocitar', [
       ['env.dc_fatigue', 'Fadiga', 0, 10, 0.1, '× no máximo', '<span>usar sem parar multiplica o custo de Queimar e Fagocitar por até 1 + este valor (~100 ticks seguidos); 0 = sem fadiga</span>', 1, 1],
       ['env.dc_idle', 'Cobrança sem alvo', 0, 2, 0.05, '× custo', '<span>Queimar e Fagocitar ligados sem alvo pagam esta fração do custo com alvo; 0 = regra antiga</span>', 1, 2]]],

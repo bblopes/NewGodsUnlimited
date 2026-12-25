@@ -6,6 +6,7 @@ conferido contra o código. Agrupado por tema, na ordem de dependência sugerida
 ## V14 — Duas espécies (25/12/2026)
 
 - ✅ V14.0.0 ✨: duas espécies, vegetariano e canibal, com dieta travada no genoma e o feromônio do canibal (PC). Próximas: calibrar a escala de energia (thread própria), reconhecimento mais fino entre canibais (hoje, com mais peso, eles param de caçar) e, mais adiante, fisionomia do corpo. A marca no corpo foi descartada em favor do feromônio.
+- ✅ V14.1.0 ✨: população inicial só com Baseline vegetal e Baseline carnívoro; o vegetal não tem Fagocitar e o carnívoro não tem Queimar membrana; borda da espécie para dentro, selo e contagem; o programa abre com as duas. Próximas: 🧪 baterias só de equilíbrio populacional (pedido do Lopes, 25/12); 🖥️ Biologia, linhagens e genética separadas por espécie; ✨ transformar célula salva em Vegetal ou Carnívoro.
 
 ## V13 — Placa de Petri (12/12/2026)
 

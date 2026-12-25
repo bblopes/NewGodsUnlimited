@@ -50,7 +50,7 @@ impl PheromoneDisplay {
         match self {
             Self::Pg => "PG · assinatura genética".to_owned(),
             Self::Food => "PF · alimento (fitoplâncton)".to_owned(),
-            Self::Generic(CANNIBAL_CHANNEL) => "PC · feromônio do canibal".to_owned(),
+            Self::Generic(CANNIBAL_CHANNEL) => "PC · feromônio do carnívoro".to_owned(),
             Self::Generic(channel) => format!("C{channel} · químico genérico"),
             Self::All => "Todos os feromônios".to_owned(),
         }

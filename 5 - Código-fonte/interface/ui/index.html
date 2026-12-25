@@ -127,8 +127,8 @@ svg.i{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .field-top{display:flex;align-items:center;gap:8px}
 .field-top label{color:var(--tx);font-size:12.5px}
 .field-top .unit{color:var(--mu2);font-size:11.5px}
-.field-top .num{margin-left:auto;width:86px;height:26px;border-radius:6px;border:1px solid var(--bd2);background:var(--s2);padding:0 7px;text-align:right;font-family:'Cascadia Mono',Consolas,monospace;font-size:12px}
-.field-top .num:focus,.txt:focus{outline:none;border-color:var(--ac)}
+.field-top .num,.esp-linha .num{margin-left:auto;width:86px;height:26px;border-radius:6px;border:1px solid var(--bd2);background:var(--s2);padding:0 7px;text-align:right;font-family:'Cascadia Mono',Consolas,monospace;font-size:12px}
+.field-top .num:focus,.esp-linha .num:focus,.txt:focus{outline:none;border-color:var(--ac)}
 .field.dirty .field-top label::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--wa);margin-right:6px;vertical-align:1px}
 .field.dirty .num{border-color:rgba(227,179,65,.55)}
 input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:4px;border-radius:2px;background:var(--s4);outline:none;margin:4px 0}
@@ -195,6 +195,7 @@ input[type=range]::-moz-range-thumb{width:10px;height:10px;border-radius:50%;bac
 .legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--mu);margin-top:2px}
 .legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:0}
 .uitip{position:fixed;z-index:200;display:none;pointer-events:none;max-width:320px;padding:6px 9px;border-radius:6px;background:var(--s3);color:var(--tx);border:1px solid var(--bd);font-size:11.5px;line-height:1.35;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.drawer .nn{flex:none}
 .nn .nn-hit{cursor:help}
 .nn text{font-family:'Cascadia Mono',Consolas,monospace;font-size:9.5px;fill:var(--mu)}
 .genome{display:grid;grid-template-columns:repeat(64,1fr);gap:1px}
@@ -402,6 +403,21 @@ table.res.mono th,table.res.mono td{padding:5px 6px;white-space:normal}
 .bitrow i.b{background:var(--ok)}
 .split{display:flex;height:10px;border-radius:5px;overflow:hidden;gap:2px}
 .noanim .drawer,.noanim .modal{animation:none}
+.esp-selo{display:inline-block;padding:1px 8px;border-radius:99px;color:#0e1012;font-weight:700;font-size:11px;line-height:17px;letter-spacing:.02em}
+.esp-faixa{display:flex;flex-direction:column;gap:1px;padding:8px 16px;color:#0e1012}
+.esp-faixa b{font-size:17px;line-height:1.2}
+.esp-faixa span{font-size:12px}
+.esp-pop{display:flex;flex-direction:column;gap:8px}
+.esp-linha{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--bd2);border-radius:8px}
+.esp-linha i{flex:none;width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 4px var(--esp)}
+.esp-linha .nome{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.esp-linha small{color:var(--mu);font-size:11.5px;line-height:1.35}
+.esp-linha .num{width:72px;flex:none;color:var(--tx)}
+.esp-conta{display:flex;gap:6px}
+.esp-conta:empty{display:none}
+body:has(.petri-banner) .esp-conta{margin-top:24px}
+.esp-conta span{display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;background:var(--ov);border:1px solid var(--bd2);font-size:13px}
+.esp-conta i{width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 3px var(--esp)}
 </style>
 </head>
 <body>
@@ -411,7 +427,7 @@ table.res.mono th,table.res.mono td{padding:5px 6px;white-space:normal}
   <div class="main" id="main">
     <div class="stage" id="stage">
       <canvas id="arena"></canvas>
-      <div class="overlay-tl" id="layerChips"></div>
+      <div class="overlay-tl"><div id="espConta" class="esp-conta"></div><div id="layerChips"></div></div>
       <div id="stageBanner"></div>
       <div class="overlay-br" id="camCtl"></div>
       <div class="tip" id="tip"></div>
