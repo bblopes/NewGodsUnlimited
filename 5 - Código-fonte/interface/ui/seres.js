@@ -13,13 +13,13 @@ const SUN_LIFE = 1.5; // SUNLIT_PHYTOPLANKTON_LIFESPAN_MULTIPLIER do motor
 
 /* ---------------- Indivíduos para inserir ---------------- */
 function insGroups() {
-  const opts = CATALOG.options.filter(o => o.compatible && !ARCH.set.has(o.key));
-  const pop = F?.population ?? 0;
+  const opts = CATALOG.options.filter(o => o.compatible && o.species);
   const nodes = (GEN?.lineages || []).filter(n => n.alive > 0).sort((a, b) => b.alive - a.alive).slice(0, 6);
-  const medio = [{ key: 'avg:pop', name: 'Média da população inteira', description: `${fmt(pop)} células vivas · cada bit pela maioria`, color: null }]
-    .concat(nodes.map(n => ({ key: 'avg:node:' + n.id, name: `Média do nó #${n.code}`, description: `${fmt(n.alive)} vivas · ${fmt(n.alive / Math.max(1, GEN.population) * 100, 0)}% da população`, color: n.color })));
+  const media = (key, e, n) => n ? [{ key, species: e, name: `Média dos ${ESP[e].muitos}`, description: `${fmt(n)} vivos · cada bit pela maioria`, color: null }] : [];
+  const medio = [...media('avg:veg', 1, F?.vegetarians), ...media('avg:can', 2, F?.cannibals)]
+    .concat(nodes.map(n => ({ key: 'avg:node:' + n.id, species: n.species, name: `Média do nó #${n.code}`, description: `${fmt(n.alive)} vivas · ${fmt(n.alive / Math.max(1, GEN.population) * 100, 0)}% da população`, color: n.color })));
   return [
-    ['emb', 'Embutidos', 'Baseline e Ideal', opts.filter(o => !o.saved)],
+    ['emb', 'As duas espécies', 'Baseline vegetal e Baseline carnívoro', opts.filter(o => !o.saved)],
     ['salvos', 'Indivíduos salvos', 'os que você salvou no banco', opts.filter(o => o.saved)],
     ['medio', 'Indivíduo médio da genética atual', 'calculado na hora, das células vivas', medio],
   ];
@@ -29,19 +29,20 @@ function insName(key = S.insKey) {
   for (const [, , , list] of insGroups()) { const o = list.find(x => x.key === key); if (o) return o.name; }
   return key.startsWith('avg:') ? 'Indivíduo médio' : neuralOption(key).name;
 }
+const insEspecie = (key = S.insKey) => insGroups().flatMap(g => g[3]).find(o => o.key === key)?.species;
 function insRow(o) {
   const on = S.insKey === o.key, avg = o.key.startsWith('avg:');
   return `<div class="choice ${on ? 'on' : ''}" style="padding:0;align-items:stretch">
-    <button class="choice" style="border:0;background:none;flex:1;min-width:0" data-act="insPick" data-v="${esc(o.key)}"><span class="rd"></span>${o.color ? `<span class="sw-c" style="background:${esc(o.color)};margin-top:1px"></span>` : ''}<span style="min-width:0"><b>${esc(o.name)}</b><small>${esc(o.description)}</small></span></button>
+    <button class="choice" style="border:0;background:none;flex:1;min-width:0" data-act="insPick" data-v="${esc(o.key)}"><span class="rd"></span>${o.color ? `<span class="sw-c" style="background:${esc(o.color)};margin-top:1px"></span>` : ''}<span style="min-width:0"><b>${o.species ? espSelo(o.species) + ' ' : ''}${esc(o.name)}</b><small>${esc(o.description)}</small></span></button>
     ${avg ? '' : `<button class="btn icon ghost" style="height:auto;width:34px;border-radius:0 8px 8px 0" data-act="viewInd" data-v="${esc(o.key)}" title="Ver o indivíduo">${ic('eye')}</button>`}</div>`;
 }
 function insertCellView() {
-  S.insOpen = S.insOpen || {};
+  S.insOpen = S.insOpen || { emb: true };
   const groups = insGroups();
   const dd = ([g, t, s, list]) => {
     const open = !!S.insOpen[g], has = list.some(o => o.key === S.insKey);
     return `<div class="gsec ${open ? 'open' : ''}"><button class="gh" data-act="insGrp" data-v="${g}"><span class="chev">${ic('chev')}</span><span style="flex:1;min-width:0"><b>${t}</b><small>${has ? 'escolhido: ' + esc(insName()) : `${list.length} · ${s}`}</small></span>${has ? '<span class="dirtydot" style="background:var(--ac)"></span>' : ''}</button>
-      ${open ? `<div class="gb" style="gap:6px">${list.length ? list.map(insRow).join('') : `<div class="hint">${g === 'salvos' ? 'Abra uma célula em Acompanhar e clique em Salvar para ela aparecer aqui.' : 'Nada aqui.'}</div>`}
+      ${open ? `<div class="gb" style="gap:6px">${list.length ? list.map(insRow).join('') : `<div class="hint">${g === 'salvos' ? 'Abra uma célula em Acompanhar e clique em Salvar para ela aparecer aqui. Os salvos de antes das espécies continuam no banco, mas não entram mais nesta lista.' : 'Nada aqui.'}</div>`}
         ${g === 'medio' ? `<div class="hint">O genoma médio é montado bit a bit pela maioria (o bit fica ligado se mais da metade tem ele ligado), na hora do clique.${GEN ? '' : ' Carregando os nós da árvore…'}</div>` : ''}</div>` : ''}</div>`;
   };
   const ok = !!S.insKey, cel = S.insert && S.insertKind !== 'fito';

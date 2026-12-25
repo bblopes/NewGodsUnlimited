@@ -1871,7 +1871,7 @@ dependencies = [
 
 [[package]]
 name = "new_gods_unlimited_interface"
-version = "14.0.0"
+version = "14.1.0"
 dependencies = [
  "macroquad",
  "new_gods_unlimited",

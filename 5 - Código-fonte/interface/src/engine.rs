@@ -135,6 +135,22 @@ impl Default for InitSettings {
 }
 
 impl InitSettings {
+    /// V14.1.0: a população inicial é sempre das duas espécies. Um preset de
+    /// antes delas guarda uma fundadora só; ela vira a mistura de fábrica, com
+    /// a mesma quantidade de células.
+    pub fn com_as_especies(self, fabrica: &InitSettings) -> Self {
+        let especie = |key: &str| key == VEGETARIAN_KEY || key == CANNIBAL_KEY;
+        if especie(&self.neural) && (self.invasora.is_empty() || especie(&self.invasora)) {
+            return self;
+        }
+        Self {
+            neural: fabrica.neural.clone(),
+            invasora: fabrica.invasora.clone(),
+            invasora_fracao: fabrica.invasora_fracao,
+            ..self
+        }
+    }
+
     fn seed(&self) -> u64 {
         self.seed.trim().parse().unwrap_or(DEFAULT_SEED)
     }
@@ -167,11 +183,19 @@ fn builtin_genome(key: &str) -> Option<Genome> {
 }
 
 /// V13.3.0: genoma médio (bit a bit pela maioria) das células vivas:
-/// `avg:pop` para a população inteira ou `avg:node:<id>` para um nó da árvore.
+/// `avg:veg` e `avg:can` para uma espécie, `avg:node:<id>` para um nó da
+/// árvore ou `avg:pop` para a população inteira.
 fn average_genome(key: &str, world: &World) -> Option<Genome> {
     let rest = key.strip_prefix("avg:")?;
     if rest == "pop" {
         return Genome::majority(world.organisms.iter().map(|organism| &organism.genome));
+    }
+    if let Some(species) = match rest {
+        "veg" => Some(Species::Vegetarian),
+        "can" => Some(Species::Cannibal),
+        _ => None,
+    } {
+        return Genome::majority(world.organisms.iter().filter(|o| o.species() == species).map(|o| &o.genome));
     }
     let node: u32 = rest.strip_prefix("node:")?.parse().ok()?;
     Genome::majority(world.organisms.iter().filter(|organism| organism.lineage_node == node).map(|organism| &organism.genome))
@@ -391,6 +415,10 @@ pub struct GenomeMap {
     pub total_bits: usize,
     /// Substância de P1, P2 e P3 (0 a 7 → C0 a C7).
     pub channels: [u8; 3],
+    /// V14.1.0: 0 = sem espécie, 1 = vegetal, 2 = carnívoro, e o motor que a
+    /// espécie não tem.
+    pub species: u8,
+    pub missing_motor: Option<usize>,
     pub sections: Vec<GenomeSection>,
     pub records: Vec<GenomeRecord>,
 }
@@ -488,6 +516,9 @@ pub struct Frame {
     pub waiting_cannibals: usize,
     pub waiting_target: usize,
     pub waiting_now: usize,
+    /// V14.1.0: vivas de cada espécie (vale também com o desenho desligado).
+    pub vegetarians: usize,
+    pub cannibals: usize,
     /// Ticks por segundo realmente simulados (relógio de parede).
     pub tps: f32,
     /// Teto de cálculo: quantos ticks/s o motor faria sem o limitador.
@@ -849,6 +880,7 @@ pub struct LineageInfo {
     pub children: u32,
     pub pruned_children: u32,
     pub drift: Vec<DriftInfo>,
+    pub species: u8,
     /// Uma célula viva do nó (para "seguir uma célula").
     pub sample_id: Option<u64>,
 }
@@ -872,6 +904,8 @@ pub struct NeuralOption {
     pub key: String,
     pub name: String,
     pub description: String,
+    /// V14.1.0: 0 = sem espécie (salvo antes da V14), 1 = vegetal, 2 = carnívoro.
+    pub species: u8,
     pub color: Option<String>,
     pub saved: bool,
     pub compatible: bool,
@@ -1128,35 +1162,19 @@ impl Engine {
     pub fn neural_catalog(&self) -> NeuralCatalog {
         let mut options = vec![
             NeuralOption {
-                key: BASELINE_KEY.to_owned(),
-                name: "Baseline".to_owned(),
-                description: "O antigo PF guia: escolhe um eixo de cada vez pelo PF (com internos) e se divide no fim da vida."
-                    .to_owned(),
-                color: Some(baseline_genome().genetic_hex()),
-                saved: false,
-                compatible: true,
-            },
-            NeuralOption {
-                key: BASELINE_AUTO_KEY.to_owned(),
-                name: "Ideal".to_owned(),
-                description: "O antigo Baseline automutação: PFx/PFy direto nos motores, mutadores já ligados (geral ×2,6, neurônios ×4,4)."
-                    .to_owned(),
-                color: Some(Genome::baseline_automutation().genetic_hex()),
-                saved: false,
-                compatible: true,
-            },
-            NeuralOption {
                 key: VEGETARIAN_KEY.to_owned(),
-                name: "Vegetariano".to_owned(),
-                description: "Come fito e nunca fagocita. Sente o feromônio do canibal (PC) e nada para longe dele.".to_owned(),
+                name: "Baseline vegetal".to_owned(),
+                description: "Come fito. Não tem o motor Fagocitar. Sente o feromônio do carnívoro (PC) e nada para longe dele.".to_owned(),
+                species: Species::Vegetarian as u8,
                 color: Some(Genome::vegetarian().genetic_hex()),
                 saved: false,
                 compatible: true,
             },
             NeuralOption {
                 key: CANNIBAL_KEY.to_owned(),
-                name: "Canibal".to_owned(),
-                description: "Come células e tromba no fito sem comer. Sempre emite PC. Precisa de vegetarianos no mundo.".to_owned(),
+                name: "Baseline carnívoro".to_owned(),
+                description: "Come células e tromba no fito sem comer. Não tem o motor Queimar membrana. Sempre emite PC.".to_owned(),
+                species: Species::Cannibal as u8,
                 color: Some(Genome::cannibal().genetic_hex()),
                 saved: false,
                 compatible: true,
@@ -1165,7 +1183,8 @@ impl Engine {
         let (bank_path, bank_error) = match self.shared.banco.lock() {
             Ok(banco) => {
                 for individuo in banco.dados.individuos.iter().rev() {
-                    let compatible = genoma_de(individuo).is_some();
+                    let genome = genoma_de(individuo);
+                    let compatible = genome.is_some();
                     options.push(NeuralOption {
                         key: format!("ind:{}", individuo.id),
                         name: individuo.nome.clone(),
@@ -1174,6 +1193,7 @@ impl Engine {
                         } else {
                             "Genoma salvo num formato antigo; precisa de migração.".to_owned()
                         },
+                        species: genome.map_or(0, |genome| genome.species() as u8),
                         color: Some(individuo.cor.clone()),
                         saved: true,
                         compatible,
@@ -1213,8 +1233,8 @@ impl Engine {
             ),
             VEGETARIAN_KEY => (
                 Genome::vegetarian(),
-                "Vegetariano".to_owned(),
-                "Indivíduo embutido: o Ideal com a espécie travada em vegetariano. Come fito, nunca tem o motor Fagocitar e nasce com P3 ligado ao feromônio do canibal (PC), nadando para longe dele. Não nasce emitindo PC, mas pode evoluir para isso.".to_owned(),
+                "Baseline vegetal".to_owned(),
+                "Come fito. A espécie não tem o motor Fagocitar, e a mutação não pode criá-lo. Nasce com P3 ligado ao feromônio do carnívoro (PC), nadando para longe dele. Não nasce emitindo PC, mas pode evoluir para isso.".to_owned(),
                 "embutido".to_owned(),
                 None,
                 None,
@@ -1222,8 +1242,8 @@ impl Engine {
             ),
             CANNIBAL_KEY => (
                 Genome::cannibal(),
-                "Canibal".to_owned(),
-                "Indivíduo embutido: come só células. Segue o cheiro delas (PG), afasta-se de outros canibais (PC), fagocita quem encosta e emite PC o tempo todo. O cérebro pode emitir mais, nunca menos que o piso.".to_owned(),
+                "Baseline carnívoro".to_owned(),
+                "Come só células. A espécie não tem o motor Queimar membrana, e a mutação não pode criá-lo. Segue o cheiro das células (PG), afasta-se de outros carnívoros (PC), fagocita quem encosta e emite PC o tempo todo. O cérebro pode emitir mais, nunca menos que o piso.".to_owned(),
                 "embutido".to_owned(),
                 None,
                 None,
@@ -1750,9 +1770,9 @@ impl WorkerState {
                 let founder = match founder_genome(&self.init.neural, shared) {
                     Some(genome) => genome,
                     None => {
-                        self.say("Indivíduo não encontrado no banco; usando o Baseline", false);
-                        self.init.neural = BASELINE_KEY.to_owned();
-                        baseline_genome()
+                        self.say("Indivíduo não encontrado no banco; usando o Baseline vegetal", false);
+                        self.init.neural = VEGETARIAN_KEY.to_owned();
+                        Genome::vegetarian()
                     }
                 };
                 (self.world, self.par) = make_world(&self.init, &self.env, &self.applied_map, &founder, shared);
@@ -2562,6 +2582,8 @@ impl WorkerState {
             waiting_cannibals: world.waiting_cannibals.len(),
             waiting_target: if world.waiting_cannibals.is_empty() { 0 } else { world.cannibal_prey_target },
             waiting_now: if world.waiting_cannibals.is_empty() { 0 } else { world.vegetarians_born_here() },
+            vegetarians: world.organisms.iter().filter(|o| o.species() == Species::Vegetarian).count(),
+            cannibals: world.organisms.iter().filter(|o| o.species() == Species::Cannibal).count(),
             tps: if self.paused { 0.0 } else { self.effective_tps },
             capacity_tps: self.estimated_tps,
             publish_hz,
@@ -3466,7 +3488,9 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
         let raw_weight = bits_value(&record_bits[12..18]) as i32;
         let weight_steps = if raw_weight & 0b10_0000 != 0 { raw_weight - 64 } else { raw_weight };
         let active = &record_bits[18..19] == "1";
-        let legal = source < MOTOR_START && (INTERNAL_START..SLOT_COUNT).contains(&destination);
+        let legal = source < MOTOR_START
+            && (INTERNAL_START..SLOT_COUNT).contains(&destination)
+            && genome.species().missing_motor() != Some(destination);
         let nodes_on = legal
             && genome.neural_slot_is_active(destination)
             && (source < INTERNAL_START || genome.neural_slot_is_active(source));
@@ -3562,7 +3586,7 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
                 "P1 = C{} · P2 = C{} · P3 = {}",
                 channels[0],
                 channels[1],
-                if channels[2] == CANNIBAL_CHANNEL { "PC (feromônio do canibal)".to_owned() } else { format!("C{}", channels[2]) }
+                if channels[2] == CANNIBAL_CHANNEL { "PC (feromônio do carnívoro)".to_owned() } else { format!("C{}", channels[2]) }
             ),
             note: format!(
                 "Três grupos de 3 bits ({}, {}, {}). Desde a V9 têm região própria no fim do genoma (antes ficavam dentro do registro 63).{}",
@@ -3613,8 +3637,8 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
             bits: reserve,
             summary: match genome.species() {
                 Species::Free => "sem espécie",
-                Species::Vegetarian => "vegetariano",
-                Species::Cannibal => "canibal",
+                Species::Vegetarian => "vegetal",
+                Species::Cannibal => "carnívoro",
             }
             .to_owned(),
             note: "Os 2 primeiros bits são a espécie (V14.0.0): não mutam, então a filha é sempre da espécie da mãe. Os outros estão livres.".to_owned(),
@@ -3677,6 +3701,8 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
         note: "16 bits: de 1.000 a 11.000 ticks. Entra na cor, no PG e na semelhança, e muta com o genoma (1/64 por nascimento na taxa-base; os mutadores regulam).".to_owned(),
     });
     GenomeMap {
+        species: genome.species() as u8,
+        missing_motor: genome.species().missing_motor(),
         total_bits: GENOME_BIT_COUNT,
         channels,
         sections,
@@ -4089,6 +4115,7 @@ fn lineage_report(world: &World) -> Vec<LineageInfo> {
                 opened_tick: node.opened_tick,
                 extinct_tick: if alive > 0 { None } else { node.extinct_tick },
                 color: node.founder_genome.genetic_hex(),
+                species: node.founder_genome.species() as u8,
                 founder_id: node.founder_id,
                 wires: node.wiring.len(),
                 gained,

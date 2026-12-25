@@ -60,9 +60,3 @@ document.addEventListener('input', e => {
 function agendaEventos(antes, agora) {
   for (const l of agendaLinhas(S.init.agenda)) if (l.tick >= antes && l.tick <= agora) S.events.push({ tick: l.tick, label: 'agenda · ' + l.texto });
 }
-/* Escolha da fundadora invasora: as opções do banco, mais a do arquivo se ela não estiver nele. */
-function invasoraOpcoes(atual, residente) {
-  const ops = CATALOG.options.filter(o => o.compatible !== false && o.key !== residente);
-  const fora = atual && !ops.some(o => o.key === atual) ? `<option value="${esc(atual)}" selected>${esc(atual)}</option>` : '';
-  return `<option value="">nenhuma: todas iguais</option>${fora}${ops.map(o => `<option value="${esc(o.key)}" ${o.key === atual ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}`;
-}

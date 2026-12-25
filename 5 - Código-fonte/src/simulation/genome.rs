@@ -151,6 +151,18 @@ pub enum Species {
     Cannibal,
 }
 
+impl Species {
+    /// V14.1.0: o motor que a espécie não tem. O vegetal não fagocita; o
+    /// carnívoro não queima membrana (o contato com ela ele continua sentindo).
+    pub fn missing_motor(self) -> Option<usize> {
+        match self {
+            Species::Free => None,
+            Species::Vegetarian => Some(PHAGOCYTOSE_MOTOR_SLOT),
+            Species::Cannibal => Some(BURN_MOTOR_SLOT),
+        }
+    }
+}
+
 /// Regiões que um mutador do tipo "região" pode apontar.
 pub const MUTATOR_REGION_NAMES: [&str; 6] = ["fiação", "alcance", "canais", "longevidade", "mutadores", "neurônios"];
 
@@ -410,8 +422,21 @@ impl Genome {
     /// emitir, foi a evolução que inventou.
     pub fn vegetarian() -> Self {
         let mut genome = Self::baseline_automutation().with_species(Species::Vegetarian);
+        genome.clear_missing_motor();
         genome.wire_gradient(P3_X_SLOT, P3_Y_SLOT, -8, 2);
         genome
+    }
+
+    /// Desliga os registros que chegam no motor que a espécie não tem, para o
+    /// fundador nascer com o genoma limpo.
+    fn clear_missing_motor(&mut self) {
+        let missing = self.species().missing_motor();
+        for record in 0..CONNECTION_RECORDS {
+            let (_, destination, _, active) = self.read_record(record);
+            if active && missing == Some(destination) {
+                self.write_record(record, 0, 0, 0, false);
+            }
+        }
     }
 
     /// V14.0.0: canibal de partida. Segue o cheiro das outras células (PG),
@@ -426,6 +451,7 @@ impl Genome {
         for record in 0..CANNIBAL_CLEARED_RECORDS {
             genome.write_record(record, 0, 0, 0, false);
         }
+        genome.clear_missing_motor();
         for _ in 0..2 {
             genome.wire_free_record(CONSTANT_SLOT, REPRODUCE_MOTOR_SLOT, 8);
         }
@@ -999,13 +1025,13 @@ impl Genome {
     /// alimenta, então a saída é sempre 0) fica parado e não paga. Motor sem
     /// nenhuma ligação efetiva chegando também.
     pub fn live_nodes(&self) -> [bool; NEURAL_NODE_COUNT] {
-        // V14.0.0: no vegetariano, ligação que chega em Fagocitar não existe.
-        let vegetarian = self.species() == Species::Vegetarian;
+        // Ligação que chega no motor que a espécie não tem não existe.
+        let missing = self.species().missing_motor();
         let mut candidates = [(0usize, 0usize); CONNECTION_RECORDS];
         let mut count = 0;
         for record_index in 0..CONNECTION_RECORDS {
             let (source, destination, _, active) = self.read_record(record_index);
-            if active && is_legal_connection(source, destination) && !(vegetarian && destination == PHAGOCYTOSE_MOTOR_SLOT) {
+            if active && is_legal_connection(source, destination) && missing != Some(destination) {
                 candidates[count] = (source, destination);
                 count += 1;
             }
@@ -1472,6 +1498,29 @@ fn hsl_to_rgb(hue: f32, saturation: f32, lightness: f32) -> [u8; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cada_especie_nasce_e_fica_sem_o_motor_que_nao_tem() {
+        let mut random = 23u64;
+        for (founder, missing) in [(Genome::vegetarian(), PHAGOCYTOSE_MOTOR_SLOT), (Genome::cannibal(), BURN_MOTOR_SLOT)] {
+            assert_eq!(founder.species().missing_motor(), Some(missing));
+            for record in 0..CONNECTION_RECORDS {
+                let (_, destination, _, active) = founder.read_record(record);
+                assert!(!(active && destination == missing));
+            }
+            let mut genome = founder;
+            for _ in 0..400 {
+                genome = Genome::mutated_from(&genome, &mut random);
+                assert!(!genome.neural_slot_is_active(missing));
+                assert!(genome.decode_connections().iter().all(|c| c.destination != missing));
+            }
+        }
+        // Mesmo com a ligação escrita à mão, o canibal não ganha o Queimar.
+        let mut forced = Genome::cannibal();
+        forced.wire_free_record(CONSTANT_SLOT, BURN_MOTOR_SLOT, 24);
+        assert!(!forced.neural_slot_is_active(BURN_MOTOR_SLOT));
+        assert_eq!(Species::Free.missing_motor(), None);
+    }
 
     #[test]
     fn a_especie_nunca_muta_e_o_vegetariano_nunca_fagocita() {

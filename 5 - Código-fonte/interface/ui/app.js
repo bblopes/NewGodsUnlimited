@@ -52,18 +52,17 @@ const TABS = [
   { id: 'pressao', label: 'Pressão', icon: 'pulse' },
 ];
 // Configurações neurais: geradores fixos + indivíduos salvos no banco (vem do motor).
-// População inicial: indivíduos embutidos (Baseline, PF guia) + os salvos no banco (vem do motor).
+// População inicial: só as duas espécies. Os outros são os salvos no banco (vem do motor).
 let CATALOG = { version: 0, bank_path: '', bank_error: null, options: [
-  { key: 'baseline', name: 'Baseline', description: 'Segue PFx/PFy direto nos motores, sem internos, e se divide no fim da vida.', saved: false, compatible: true },
-  { key: 'baseline_auto', name: 'Baseline automutação', description: 'Baseline que já nasce com mutadores ligados: geral ×2,6 e neurônios ×4,4.', saved: false, compatible: true },
-  { key: 'vegetariano', name: 'Vegetariano', description: 'Come fito e nunca fagocita. Sente o feromônio do canibal (PC) e nada para longe dele.', saved: false, compatible: true },
-  { key: 'canibal', name: 'Canibal', description: 'Come células e tromba no fito sem comer. Sempre emite PC. Precisa de vegetarianos no mundo.', saved: false, compatible: true },
-  { key: 'pfguia', name: 'PF guia', description: 'Escolhe um eixo de cada vez pelo PF (com internos) e se divide no fim da vida.', saved: false, compatible: true },
+  { key: 'vegetariano', name: 'Baseline vegetal', description: 'Come fito. Não tem o motor Fagocitar.', species: 1, saved: false, compatible: true },
+  { key: 'canibal', name: 'Baseline carnívoro', description: 'Come células e tromba no fito sem comer. Não tem o motor Queimar membrana.', species: 2, saved: false, compatible: true },
 ] };
+// Fundadoras de runs e baterias feitas antes das espécies: ainda abrem, mas não se escolhe mais.
+const NEURAL_ANTIGOS = { baseline: 'Baseline antiga', baseline_auto: 'Ideal antiga', pfguia: 'PF guia antiga' };
 // Topologia da rede: vem do motor (INFO.topology); estes são os valores da V13.2.0.
 let TOPO = { external: 31, internal_start: 31, timer_start: 47, motor_start: 50, slot_count: 62, age_slot: 26 };
-const neuralOption = key => CATALOG.options.find(o => o.key === key) || CATALOG.options[0];
-const ENV_LABELS = { mutators_on: 'Genes mutadores', move_on: 'Peso da energia', move_ref: 'Energia que dobra o peso', move_speed: 'Peso · impacto na velocidade', move_cost: 'Peso · impacto no custo do nado', min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', membrane_knee: 'Joelho da membrana', membrane_decay: 'Desgaste da membrana', membrane_regen: 'Regeneração do trecho', membrane_tension: 'Tensão da membrana', burn_intensity: 'Queimar · intensidade', dc_idle: 'Cobrança sem alvo', dc_phago: 'Fagocitar · custo', prey_value: 'Valor da presa', cannibal_repro: 'Canibal · mínimo reprodução', cannibal_upkeep: 'Canibal · gasto por tick', cannibal_after: 'Canibal · espera por vegetarianos', dc_fatigue: 'Fadiga', dc_threshold: 'Limiar de ação', dc_division: 'Perda na divisão', dc_donation: 'Doar · canal aberto', dc_signal: 'Sinais químicos · custo', dc_sensor: 'Sensores · custo de órgão', burn_cost: 'Queimar · custo', membrane_adhesion: 'Adesão da membrana', biomass_yield: 'Biomassa · rendimento', biomass_gravity: 'Biomassa · gravidade', biomass_range: 'Biomassa · alcance', biomass_bite: 'Biomassa · mordida', biomass_smell: 'Biomassa · cheiro', red_chance: 'Fito vermelho · chance', red_consumption: 'Fito vermelho · consumo', phyto_metab: 'Fito · metabolismo', biomass_decay: 'Biomassa solta · degradação', membrane_min_colony: 'Membrana · colônia mínima', membrane_block: 'Membrana · grossura que bloqueia', membrane_max: 'Membrana · grossura máxima', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir', pressure_on: 'Cortes brutos de Sol', pressure_wave_on: 'Estações', pressure_wave_mean: 'Estações · média', pressure_wave_amp: 'Estações · amplitude', pressure_wave_period: 'Estações · período', sun_dynamic: 'Sol dinâmico', sun_drift_speed: 'Sol que anda · velocidade', sun_drift_angle: 'Sol que anda · direção', sun_spot_radius: 'Mancha de sol (placa) · raio', pressure_survive: 'Fitos que sobrevivem (protocolo)', stab_window: 'Janela de estabilidade', stab_windows: 'Janelas seguidas', stab_tolerance: 'Variação máxima', stab_min_cells: 'População mínima', stab_quiet: 'Sem mudança manual', pressure_brake: 'Freio de extinção' };
+const neuralOption = key => CATALOG.options.find(o => o.key === key) || { key, name: NEURAL_ANTIGOS[key] || key, description: '', species: 0, saved: false, compatible: true };
+const ENV_LABELS = { mutators_on: 'Genes mutadores', move_on: 'Peso da energia', move_ref: 'Energia que dobra o peso', move_speed: 'Peso · impacto na velocidade', move_cost: 'Peso · impacto no custo do nado', min_repro: 'Mínimo reprodução', limit: 'Limite obrigatório', mental: 'Custo mental', emission: 'Abiogênese', lifetime: 'Vida-base sem sol', phyto_rate: 'Multiplicação sob luz', phyto_gen: 'Geração no sol', phyto_limit: 'Limite do fito', phyto_flip: 'Chance de flip por bit', membrane_knee: 'Joelho da membrana', membrane_decay: 'Desgaste da membrana', membrane_regen: 'Regeneração do trecho', membrane_tension: 'Tensão da membrana', burn_intensity: 'Queimar · intensidade', dc_idle: 'Cobrança sem alvo', dc_phago: 'Fagocitar · custo', prey_value: 'Valor da presa', cannibal_repro: 'Carnívoro · mínimo reprodução', cannibal_upkeep: 'Carnívoro · gasto por tick', cannibal_after: 'Carnívoro · espera por vegetais', dc_fatigue: 'Fadiga', dc_threshold: 'Limiar de ação', dc_division: 'Perda na divisão', dc_donation: 'Doar · canal aberto', dc_signal: 'Sinais químicos · custo', dc_sensor: 'Sensores · custo de órgão', burn_cost: 'Queimar · custo', membrane_adhesion: 'Adesão da membrana', biomass_yield: 'Biomassa · rendimento', biomass_gravity: 'Biomassa · gravidade', biomass_range: 'Biomassa · alcance', biomass_bite: 'Biomassa · mordida', biomass_smell: 'Biomassa · cheiro', red_chance: 'Fito vermelho · chance', red_consumption: 'Fito vermelho · consumo', phyto_metab: 'Fito · metabolismo', biomass_decay: 'Biomassa solta · degradação', membrane_min_colony: 'Membrana · colônia mínima', membrane_block: 'Membrana · grossura que bloqueia', membrane_max: 'Membrana · grossura máxima', food_energy: 'Energia por fito', flow_on: 'Corrente ligada', flow_intensity: 'Intensidade da corrente', flow_preset: 'Modelo de corrente', ac_on: 'Anti-cramming', ac_force: 'Força anti-cramming', ac_distance: 'Espaço anti-cramming', sun_intensity: 'Intensidade do sol', sun_basal: 'Luz basal', sun_threshold: 'Luz mínima para reproduzir', pressure_on: 'Cortes brutos de Sol', pressure_wave_on: 'Estações', pressure_wave_mean: 'Estações · média', pressure_wave_amp: 'Estações · amplitude', pressure_wave_period: 'Estações · período', sun_dynamic: 'Sol dinâmico', sun_drift_speed: 'Sol que anda · velocidade', sun_drift_angle: 'Sol que anda · direção', sun_spot_radius: 'Mancha de sol (placa) · raio', pressure_survive: 'Fitos que sobrevivem (protocolo)', stab_window: 'Janela de estabilidade', stab_windows: 'Janelas seguidas', stab_tolerance: 'Variação máxima', stab_min_cells: 'População mínima', stab_quiet: 'Sem mudança manual', pressure_brake: 'Freio de extinção' };
 const SLOT_NAMES = ['V<', 'V>', 'V^', 'Vv', 'Cx', 'Cy', 'En', '+1', 'Ct', 'PG', 'PGx', 'PGy', 'P1', 'P1x', 'P1y', 'P2', 'P2x', 'P2y', 'P3', 'P3x', 'P3y', 'Fx', 'Fy', 'PF', 'PFx', 'PFy', 'Id', 'Mb', 'Lz', 'Lzx', 'Lzy',
   'I0', 'I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7', 'I8', 'I9', 'I10', 'I11', 'I12', 'I13', 'I14', 'I15', 'T1', 'T2', 'T3',
   '←', '→', '↑', '↓', 'Rep', 'Fag', 'EG', 'E1', 'E2', 'E3', 'Doar', 'Qm'];
@@ -230,7 +229,7 @@ setInterval(() => {
 
 /* ------------------------------ Barra superior ------------------------------ */
 function cellsText() { return F?.warmup_phyto ? `${fmt(F.warmup_cells)} aguardando` : fmt(F?.population); }
-function canibaisText() { return F?.waiting_cannibals ? `${fmt(F.waiting_now)} / ${fmt(F.waiting_target)} vegetarianos` : 'entraram'; }
+function esperaText() { return F?.waiting_cannibals ? `${fmt(F.waiting_now)} / ${fmt(F.waiting_target)} vegetais` : 'entraram'; }
 function warmText() { return F?.warmup_phyto ? `${fmt(F.food_count)} / ${fmt(F.warmup_phyto)} fitos` : 'concluído'; }
 let lastWarm = null, lastWait = null;
 function renderTop() {
@@ -246,7 +245,7 @@ function renderTop() {
       <div class="kv"><small>Tick</small><b class="mono" data-live="tick">${fmt(F?.tick)}</b></div>
       <div class="kv"><small>Células</small><b class="mono" data-live="cells">${cellsText()}</b></div>
       ${F?.warmup_phyto ? `<div class="kv" title="As células entram quando o fito chegar na meta; enquanto isso a simulação roda na velocidade máxima"><small>Pré-aquecimento</small><b class="mono" data-live="warm">${warmText()}</b></div>` : ''}
-      ${F?.waiting_cannibals ? `<div class="kv" title="Os canibais entram quando houver vegetarianos nascidos aqui em número suficiente"><small>Canibais esperando</small><b class="mono" data-live="canw">${canibaisText()}</b></div>` : ''}
+      ${F?.waiting_cannibals ? `<div class="kv" title="Os carnívoros entram quando houver vegetais nascidos aqui em número suficiente"><small>Carnívoros esperando</small><b class="mono" data-live="canw">${esperaText()}</b></div>` : ''}
       <div class="kv"><small>Fitoplâncton</small><b class="mono" data-live="food">${fmt(F?.food_count)}</b></div>
       <div class="kv"><small>Ticks/s</small><b class="mono" data-live="tps">${fmt(F?.tps)}</b></div>
     </div>
@@ -293,41 +292,8 @@ function renderPanel() {
   if (S.drawer === 'global') renderLayer();
 }
 
-/* V11.0.1: população inicial numa lista só, com busca, arquivar e apagar. */
-const ARCH = { set: new Set((() => { try { return JSON.parse(localStorage.getItem('ngu-arquivados') || '[]'); } catch { return []; } })()) };
-function archSave() { try { localStorage.setItem('ngu-arquivados', JSON.stringify([...ARCH.set])); } catch { } }
-function popBlock() {
-  const cur = neuralOption(S.init.neural), open = S.popOpen === true, showArch = !!S.popArch;
-  const def = popDefaultKey(), isDef = S.init.neural === def;
-  const list = CATALOG.options.filter(o => ARCH.set.has(o.key) === showArch);
-  const nArch = CATALOG.options.filter(o => ARCH.set.has(o.key)).length;
-  const q = (S.popQuery || '').toLowerCase();
-  const row = o => `<div class="choice ${S.init.neural === o.key ? 'on' : ''}" data-popname="${esc(o.name.toLowerCase())}" style="padding:0;align-items:stretch;${q && !o.name.toLowerCase().includes(q) ? 'display:none' : ''}">
-      <button class="choice" style="border:0;background:none;flex:1;min-width:0" data-act="neural" data-v="${esc(o.key)}" ${o.compatible && !showArch ? '' : 'disabled'}><span class="rd"></span>${o.color ? `<span class="sw-c" style="background:${esc(o.color)};margin-top:1px"></span>` : ''}<span style="min-width:0"><b>${esc(o.name)} <span class="tag">${o.saved ? 'salvo' : 'embutido'}</span></b><small>${esc(o.description)}</small></span></button>
-      <button class="btn icon ghost" style="height:auto;width:34px;border-radius:0" data-act="viewInd" data-v="${esc(o.key)}" title="Ver o indivíduo">${ic('eye')}</button>
-      <button class="btn icon ghost" style="height:auto;width:34px;border-radius:0 ${showArch && o.saved ? '0 0' : '8px 8px'} 0" data-act="popArchive" data-v="${esc(o.key)}" title="${showArch ? 'Reativar' : 'Arquivar'}">${ic(showArch ? 'undo' : 'x')}</button>
-      ${showArch && o.saved ? `<button class="btn sm ghost danger" style="height:auto;border-radius:0 8px 8px 0" data-act="popDelete" data-v="${esc(o.key)}">${S.delArm === 'ind:' + o.key ? 'Confirmar' : 'Apagar'}</button>` : ''}</div>`;
-  return `<div class="field" style="border:1px solid var(--bd2);border-radius:8px;overflow:hidden;gap:0">
-    <button class="sec-h" style="padding:9px 10px;background:var(--s2)" data-act="popToggle"><span class="chev" style="display:inline-flex;transform:${open ? 'none' : 'rotate(-90deg)'}">${ic('chev')}</span>População inicial<span class="meta">${cur.color ? `<span class="sw-c" style="background:${esc(cur.color)}"></span>` : ''}${esc(cur.name)}${isDef ? '' : ' <span class="alt">● fora do padrão</span>'}</span></button>
-    ${open ? `<div style="padding:8px;display:flex;flex-direction:column;gap:6px">
-      <div class="hint">As células iniciais são cópias deste indivíduo, cada uma com uma rodada de mutação.</div>
-      ${isDef ? `<div class="defbox ok">${ic('flag')}<span style="flex:1;min-width:0"><b>É o padrão</b><br><small class="muted">Salvo no preset global “${esc(LIB.cur.simulacao || FAB)}”.</small></span></div>`
-        : `<div class="defbox">${ic('flag')}<span style="flex:1;min-width:0"><b class="alt" style="font-size:12.5px">● Alterado</b><br><small class="muted">O padrão é ${esc(neuralOption(def).name)}.</small></span><button class="btn sm pri" data-act="popDefault">Definir como padrão</button></div>`}
-      <input class="txt" data-g="popQuery" placeholder="Buscar indivíduo" value="${esc(S.popQuery || '')}">
-      ${showArch ? '<div class="hint" style="color:var(--wa)">Arquivados: não aparecem na lista. Reative ou apague de vez (só os salvos).</div>' : ''}
-      <div class="choices">${list.length ? list.map(row).join('') : `<div class="hint">${showArch ? 'Nenhum arquivado.' : 'Nada aqui.'}</div>`}</div>
-      <button class="btn sm ghost" style="align-self:flex-start" data-act="popArchToggle">${showArch ? 'Voltar para a lista' : `Mostrar arquivados (${nArch})`}</button>
-      ${CATALOG.bank_error ? `<div class="hint" style="color:var(--dg)">${esc(CATALOG.bank_error)}</div>` : ''}
-      ${!showArch && !CATALOG.options.some(o => o.saved) ? `<div class="hint">Abra uma célula e clique em <b>${ic('save')} Salvar</b> para ela aparecer aqui.</div>` : ''}
-    </div>` : ''}</div>`;
-}
 function tabSessao() {
   const ip = initPending().length;
-  const neural = neuralOption(S.init.neural);
-  const saved = CATALOG.options.filter(o => o.saved);
-  const option = o => `<div class="choice ${S.init.neural === o.key ? 'on' : ''}" style="padding:0;align-items:stretch">
-      <button class="choice" style="border:0;background:none;flex:1" data-act="neural" data-v="${esc(o.key)}" ${o.compatible ? '' : 'disabled'}><span class="rd"></span>${o.color ? `<span class="sw-c" style="background:${esc(o.color)};margin-top:1px"></span>` : ''}<span><b>${esc(o.name)}</b><small>${esc(o.description)}</small></span></button>
-      <button class="btn icon ghost" style="height:auto;width:38px;border-radius:0 8px 8px 0" data-act="viewInd" data-v="${esc(o.key)}" title="Ver o indivíduo">${ic('eye')}</button></div>`;
   const body = `
     ${section('s-exec', 'Execução', `
       <div class="readouts">${ro('Tick', fmt(F?.tick), '', 'tick')}${ro('Células vivas', fmt(F?.population), '', 'cells')}${ro('Ticks/s', fmt(F?.tps), '', 'tps')}${ro('Publicação', fmt(F?.publish_hz) + ' Hz', '', 'pub')}${ro('Teto de cálculo (sem limitador)', fmt(F?.capacity_tps) + ' ticks/s', 'wide', 'cap')}</div>
@@ -340,16 +306,12 @@ function tabSessao() {
     ${S.mode === 'petri' ? '' : section('s-agenda', 'Agenda de regras', `<div class="hint">Regras que mudam sozinhas num tick marcado. Vale na run em curso e se repete ao reiniciar.</div>${agendaHtml(S.init.agenda, { agora: F?.tick ?? 0 })}`)}
     ${section('s-init', 'Condições iniciais', `
       <div class="hint">Estes valores só valem quando a sessão é reiniciada.</div>
-      ${especiesBotao('especies', ESPECIES.sandbox)}
+      ${popBlock('s')}
+      ${popPadraoHtml()}
       <div class="field ${isDirty('init.seed') ? 'dirty' : ''}" data-row="init.seed"><div class="field-top"><label>Seed</label></div>
         <div class="row"><input class="txt mono" type="text" data-f="init.seed" value="${esc(S.init.seed)}"><button class="btn sm" data-act="newSeed">${ic('shuffle')}Nova</button></div></div>
-      ${slider('init.cells', 'Células iniciais', 1, 3000, 1)}
       ${toggle('init.warmup', 'Pré-aquecimento', 'A run começa só com fito, em velocidade máxima; as células entram quando houver fito suficiente')}
       ${S.init.warmup !== false ? slider('init.warmup_phyto', 'Fitos para as células entrarem', 200, 20000, 100, 'fitos', '<span>no mapa padrão, 3000 fitos levam uns 6 mil ticks</span>') : ''}
-      ${popBlock()}
-      <div class="field ${isDirty('init.invasora') ? 'dirty' : ''}" data-row="init.invasora"><div class="field-top"><label>Misturar com outra fundadora</label></div>
-        <select class="txt" data-f="init.invasora">${invasoraOpcoes(S.init.invasora, S.init.neural)}</select></div>
-      ${S.init.invasora ? slider('init.invasora_fracao', 'Parte das células iniciais', 1, 50, 1, '%', '<span>a Demografia mostra quem toma o mundo</span>', 100, 0) : ''}
       ${toggle('init.amadeus', 'Modo Amadeus', 'Uma única célula central; descendentes ainda mutam')}
       <button class="btn ${ip ? 'warn' : ''} block" data-act="askRestart">${ic('restart')}Reiniciar com estas condições</button>
     `, `<span class="tag ${ip ? 'wa' : ''}">ao reiniciar</span>`)}
@@ -696,6 +658,7 @@ function tabCelulas() {
       <button class="btn icon ${S.follow ? 'pri' : ''}" data-act="follow" title="Seguir na arena">${ic('target')}</button>
       <button class="btn icon" data-act="cellNav" data-v="1" title="]">${ic('right')}</button>
     </div>
+    ${espFaixa(d.genome_map?.species)}
     <div style="padding:10px 16px 0"><button class="btn block" data-act="askSave">${ic('save')}Salvar este indivíduo no banco</button></div>
     <div style="padding:10px 16px;border-bottom:1px solid var(--bd)"><div class="row"><span class="muted">${ic('search')}</span><input class="txt mono" placeholder="Buscar por id e Enter…" data-g="cellSearch" style="height:28px"></div></div>
     ${sec('resumo', 'Resumo', `
@@ -715,14 +678,15 @@ function tabCelulas() {
 }
 
 // Rede neural: 27 sensores, 19 internos, 11 motores; fios e nós coloridos pelo sinal real.
-function nnLayout() {
+/* V14.1.0: `falta` é o motor que a espécie não tem; ele não entra no desenho. */
+function nnLayout(falta = null) {
   const rowH = 13, w = 300, hgt = TOPO.external * rowH + 26, pos = [];
-  const col = (from, to, x) => { const n = to - from, off = 18 + (hgt - 18 - n * rowH) / 2; for (let i = 0; i < n; i++) pos[from + i] = [x, off + i * rowH + rowH / 2]; };
+  const col = (from, to, x) => { const ids = Array.from({ length: to - from }, (_, i) => from + i).filter(i => i !== falta), off = 18 + (hgt - 18 - ids.length * rowH) / 2; ids.forEach((id, i) => { pos[id] = [x, off + i * rowH + rowH / 2]; }); };
   col(0, TOPO.external, 34); col(TOPO.internal_start, TOPO.motor_start, 150); col(TOPO.motor_start, TOPO.slot_count, 266);
   return { w, hgt, pos };
 }
 // P1/P2/P3 (sensores 12–20) e E1/E2/E3 (8º a 10º motores) trabalham com a substância escolhida pelo genoma.
-/* V14.0.0: o canal 8 é o PC, o feromônio do canibal. */
+/* V14.0.0: o canal 8 é o PC, o feromônio do carnívoro. */
 const chemName = c => c === 8 ? 'PC' : `C${c}`;
 const emitSlots = () => [TOPO.motor_start + 7, TOPO.motor_start + 8, TOPO.motor_start + 9];
 function chemOf(i, channels) {
@@ -734,7 +698,7 @@ function chemOf(i, channels) {
 const slotTitle = (i, channels) => { const c = chemOf(i, channels); return c == null ? SLOT_NAMES[i] : `${SLOT_NAMES[i]} (${chemName(c)})`; };
 const sigColor = v => v > 0.05 ? 'var(--ok)' : v < -0.05 ? 'var(--dg)' : 'var(--mu)';
 function neuralNet(d) {
-  const { w, hgt, pos } = nnLayout();
+  const { w, hgt, pos } = nnLayout(d.genome_map?.missing_motor);
   // Sensores lidos por alguma ligação efetiva. Os demais não influenciam o
   // cérebro e, desde a V3.0.4, nem são calculados pelo motor.
   const readSensors = new Set(d.wires.map(([a]) => a | 0).filter(a => a < TOPO.external));
@@ -873,7 +837,7 @@ function lineagesUI(G) {
     const dead = n.alive === 0, on = n.id === S.linSel, [tr, trc] = linTrend(n);
     const sub = `${fmt(n.generations)} gerações nessa amarração · ` + (dead ? (n.alive_below > 0 ? 'sem vivas, segue nos filhos' : `extinto no tick ${fmt(n.extinct_tick ?? 0)}`) : `${fmt(n.alive)} vivas (${fmt(n.alive / pop * 100, 0)}%)`);
     rows.push(`<div class="li click" data-act="linSel" data-v="${n.id}" style="margin-left:${Math.min(d, 9) * 12}px;flex-direction:column;align-items:stretch;gap:3px;padding:6px 10px;${dead ? 'border-style:dashed;' : ''}${on ? 'border-color:var(--ac);background:var(--acs);' : ''}">
-      <div class="row" style="gap:7px"><span class="sw-c" style="background:${dead ? 'var(--mu2)' : n.color}"></span><b class="mono" style="font-weight:500">#${esc(n.code)}</b><span style="color:${dead ? 'var(--mu)' : 'var(--tx)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px">${esc(linName(n))}</span><span style="margin-left:auto;color:${trc};font-size:11px">${tr}</span></div>
+      <div class="row" style="gap:7px">${n.species ? espSelo(n.species) : ''}<span class="sw-c" style="background:${dead ? 'var(--mu2)' : n.color}"></span><b class="mono" style="font-weight:500">#${esc(n.code)}</b><span style="color:${dead ? 'var(--mu)' : 'var(--tx)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px">${esc(linName(n))}</span><span style="margin-left:auto;color:${trc};font-size:11px">${tr}</span></div>
       <small class="muted">${sub}${n.pruned_children ? ` · +${fmt(n.pruned_children)} pequenos` : ''}</small>
       <span style="display:block;height:3px;border-radius:2px;background:${dead ? 'var(--mu2)' : n.color};width:${dead ? 2 : Math.max(3, n.alive / pop * 100)}%"></span></div>`);
   };
@@ -1629,6 +1593,7 @@ function individualDrawer() {
   const d = { slots: new Array(TOPO.slot_count).fill(0), active: v.active, wires: v.wires.map(([a, b, w]) => [a, b, w, w / 4]), channels: v.genome_map?.channels, genome_map: v.genome_map };
   const when = v.created_at ? new Date(v.created_at * 1000).toLocaleString('pt-BR') : null;
   return `<div class="drawer" data-stop="1"><div class="drawer-h"><span class="cdot" style="background:${esc(v.color)};margin-top:2px"></span><div style="flex:1"><h3>${esc(v.name)}</h3><p>${esc(v.description)}</p></div><button class="btn icon ghost" data-act="closeLayer">${ic('x')}</button></div>
+    ${espFaixa(v.genome_map?.species)}
     <div class="drawer-b">
       <div class="readouts">${ro('Origem', esc(v.origin), 'wide')}${v.generation != null ? ro('Geração', fmt(v.generation)) : ''}${ro('Conexões ativas', fmt(v.connections))}${when ? ro('Salvo em', when, 'wide') : ''}${ro('Cor genética', esc(v.color))}</div>
       <div class="hint">Fiação do genoma (os sinais aparecem quando a célula está viva na arena).</div>
@@ -1637,7 +1602,7 @@ function individualDrawer() {
       <div class="legend"><span><i style="background:var(--ok)"></i>peso positivo</span><span><i style="background:var(--dg)"></i>negativo</span><span><i style="background:var(--s4)"></i>nó inativo</span><span><i style="background:none;border-top:1px dashed var(--mu2);border-radius:0;height:0;margin-top:5px"></i>ligação inerte</span><span>passe o mouse num nó para ver o nome</span></div>
       ${genomeDisclosure(v.genome, v.genome_map)}
     </div>
-    <div class="drawer-f">${v.saved ? `<button class="btn danger ghost" data-act="askDelete" style="margin-right:auto">Apagar do banco</button>` : '<span class="muted" style="margin-right:auto">embutido · não pode ser apagado</span>'}${!v.last_hour_reproduction ? `<button class="btn" data-act="addUrgency" data-v="${esc(v.key)}" title="Cria uma cópia no banco com Id → Reproduzir">Adicionar reprodução de última hora</button>` : ''}<button class="btn" data-act="closeLayer">Fechar</button><button class="btn pri" data-act="useInd" data-v="${esc(v.key)}">Usar como população inicial</button></div></div>`;
+    <div class="drawer-f">${v.saved ? `<button class="btn danger ghost" data-act="askDelete" style="margin-right:auto">Apagar do banco</button>` : '<span class="muted" style="margin-right:auto">embutido · não pode ser apagado</span>'}${v.saved && !v.last_hour_reproduction ? `<button class="btn" data-act="addUrgency" data-v="${esc(v.key)}" title="Cria uma cópia no banco com Id → Reproduzir">Adicionar reprodução de última hora</button>` : ''}<button class="btn" data-act="closeLayer">Fechar</button></div></div>`;
 }
 function drawerContent(d) {
   if (d === 'individual') return individualDrawer();
@@ -1655,7 +1620,7 @@ function modalContent(m) {
   if (m === 'saveInd') {
     const d = F?.detail;
     if (!d) return shell('Salvar indivíduo', '<p>A célula selecionada não está mais viva.</p>', `<button class="btn" data-act="closeLayer">Fechar</button>`);
-    return shell('Salvar indivíduo no banco', `<p>O genoma da célula #${d.id} (geração ${fmt(d.generation)}) fica guardado no banco e aparece em <b>Sessão › População inicial</b>, inclusive nas próximas versões.</p>
+    return shell('Salvar indivíduo no banco', `<p>O genoma da célula #${d.id} (geração ${fmt(d.generation)}) fica guardado no banco e aparece em <b>Seres vivos › Célula › Inserir célula</b>, inclusive nas próximas versões.</p>
       <div class="field"><div class="field-top"><label>Nome</label></div><input class="txt" id="saveName" maxlength="60" value="Célula #${d.id} · gen ${d.generation}"></div>`,
       `<button class="btn ghost" data-act="closeLayer">Cancelar</button><button class="btn pri" data-act="saveInd" data-v="${d.id}">${ic('save')}Salvar</button>`);
   }
@@ -1683,7 +1648,7 @@ function renderStage() {
         <button class="bigcard" disabled>${ic('folder')}<b>Simulações salvas</b><span>Abrir, reproduzir ou duplicar campanhas.</span></button>
       </div>
       <div class="soon" style="margin-top:16px"><b>O Viveiro chega numa próxima versão.</b> O layout já está reservado aqui; as campanhas ainda rodam no executável <span class="mono">laboratorio_experimentos</span> do código-fonte.</div></div></div>`;
-    $('#layerChips').innerHTML = ''; $('#camCtl').innerHTML = ''; $('#stageBanner').innerHTML = ''; return;
+    espConta(0, 0); $('#layerChips').innerHTML = ''; $('#camCtl').innerHTML = ''; $('#stageBanner').innerHTML = ''; return;
   }
   if (F?.headless) {
     ov.innerHTML = `<div class="headless"><div class="hl-card"><h3>Execução headless</h3><div class="muted">Cálculo ativo sem desenhar a arena nem copiar o mundo para a tela.</div>
@@ -1699,7 +1664,7 @@ function renderStage() {
       <div class="demogrid">${demoKpis()}${demoCharts(true)}</div></div>`;
   } else ov.innerHTML = '';
   let b = '';
-  if (S.insert) b = `<div class="banner">${ic('plus')}<span>Inserindo <b>${S.insertKind === 'fito' ? 'fitoplâncton' : 'célula ' + esc(insName())}</b> · cada clique insere um · clique direito sai</span><span class="pill ac">${fmt(S.insertCount || 0)} inseridas</span><span class="kbd">Esc</span><button class="btn sm ghost" data-act="insert">Sair</button></div>`;
+  if (S.insert) b = `<div class="banner">${ic('plus')}<span>Inserindo <b>${S.insertKind === 'fito' ? 'fitoplâncton' : espSelo(insEspecie()) + ' ' + esc(insName())}</b> · cada clique insere um · clique direito sai</span><span class="pill ac">${fmt(S.insertCount || 0)} inseridas</span><span class="kbd">Esc</span><button class="btn sm ghost" data-act="insert">Sair</button></div>`;
   else if (editingMap()) b = `<div class="banner wa">${ic(S.mapTool === 'shade' ? 'sun' : S.mapTool)}<span>Editando mapa · ${{ wall: 'Parede', eraser: 'Borracha', sun: 'Pincel de luz', shade: 'Sombra' }[S.mapTool]}${SUN_TOOLS.includes(S.mapTool) ? ` · raio ${fmt(SUNB.radius)} u · pico ${fmt(SUNB.peak * 100)}% · força ${fmt(SUNB.hardness * 100)}%` : ' · raio ' + S.brush}</span>${F?.map_dirty ? '<button class="btn sm warn" data-act="mapApply">Aplicar mapa</button>' : ''}<button class="btn sm ghost" data-act="tool" data-v="none">Sair</button></div>`;
   $('#stageBanner').innerHTML = b;
   renderChips();
@@ -1787,8 +1752,6 @@ const ACT = {
     send({ type: 'restart', init: S.init, env: S.env }); renderAll();
   },
   newSeed() { const a = Math.floor(Math.random() * 9e8 + 1e8), b = Math.floor(Math.random() * 1e9); S.init.seed = `${a}${String(b).padStart(9, '0')}`; renderPanel(); renderTop(); renderRail(); },
-  especies() { especiesNoSandbox(); renderPanel(); renderTop(); renderRail(); say('Duas espécies prontas: clique em Reiniciar com estas condições'); },
-  neural(v) { S.init.neural = v; renderPanel(); renderTop(); renderRail(); },
   subOpen(k) { S.sub = S.sub || {}; S.sub[S.tab] = k; S.mapTool = 'none'; if (S.tab === 'seres') { if (k === 'cel') { S.cellsView = 'ind'; ensureObservedCell(); } if (k === 'col') S.colPick = S.colonySel == null; sendColonyPanel(); } renderPanel(); renderStage(); },
   subBack() { S.sub = S.sub || {}; S.sub[S.tab] = null; S.mapTool = 'none'; if (S.tab === 'seres') sendColonyPanel(); renderPanel(); renderStage(); },
   worldPresetSave() { const name = (S.mapName || '').trim(); if (!name) { say('Dê um nome ao preset do mundo', false); return; } send({ type: 'map_preset_save', name }); S.presetName = S.presetName || {}; S.presetName.interacoes = name; ACT.presetSave('interacoes'); setTimeout(refreshStorage, 500); },
@@ -1807,10 +1770,6 @@ const ACT = {
   demoPresetSave() { const name = (S.demoPresetName || '').trim(); if (!name) { say('Dê um nome à visão', false); return; } DEMO.presets[name] = demoLayout(); S.demoPreset = name; demoSave(); say(`Visão "${name}" salva`); demoRender(); },
   demoPresetDel() { delete DEMO.presets[S.demoPreset]; S.demoPreset = ''; demoSave(); demoRender(); },
   demoFollow(v, el) { S.demoFollow = el.checked; demoRender(); },
-  popToggle() { S.popOpen = !S.popOpen; renderPanel(); },
-  popArchToggle() { S.popArch = !S.popArch; renderPanel(); },
-  popArchive(k) { const o = neuralOption(k); if (ARCH.set.has(k)) { ARCH.set.delete(k); say(`${o.name} voltou para a lista`); } else { if (S.init.neural === k) { say('Escolha outro indivíduo antes de arquivar o selecionado', false); return; } ARCH.set.add(k); say(`${o.name} arquivado`); } archSave(); renderPanel(); },
-  popDelete(k) { if (S.delArm !== 'ind:' + k) { S.delArm = 'ind:' + k; renderPanel(); return; } S.delArm = null; ARCH.set.delete(k); archSave(); send({ type: 'delete_individual', key: k }); say('Indivíduo apagado do banco'); },
   insertKind(v) { S.insertKind = v; renderPanel(); renderStage(); },
   insert() { S.insert = !S.insert; if (S.insert) { S.mapTool = 'none'; S.insertCount = 0; } renderPanel(); renderStage(); renderStatus(); },
   setf(v, t) { setF(t.dataset.f, v); renderPanel(); renderTop(); renderRail(); renderStatus(); },
@@ -1873,7 +1832,6 @@ const ACT = {
   askSave() { S.modal = 'saveInd'; S.drawer = null; renderLayer(); setTimeout(() => { const i = $('#saveName'); if (i) { i.focus(); i.select(); } }, 30); },
   saveInd(v) { const name = $('#saveName')?.value || ''; S.modal = null; renderLayer(); send({ type: 'save_individual', id: +v, name }); },
   async viewInd(v) { VIEW = null; S.drawer = 'individual'; S.modal = null; renderLayer(); try { VIEW = await invoke('individual_view', { key: v }); } catch (err) { console.error(err); } if (!VIEW) { S.drawer = null; say('Não foi possível abrir este indivíduo', false); } renderLayer(); },
-  useInd(v) { S.init.neural = v; S.drawer = null; renderLayer(); renderAll(); say('Indivíduo escolhido para a população inicial; vale ao reiniciar'); },
   addUrgency(v) { S.drawer = null; renderLayer(); send({ type: 'add_last_hour_reproduction', key: v }); },
   askDelete() { S.modal = 'delInd'; S.drawer = null; renderLayer(); },
   deleteInd(v) { S.modal = null; renderLayer(); send({ type: 'delete_individual', key: v }); say('Indivíduo apagado do banco'); },
@@ -1882,8 +1840,6 @@ Object.assign(ACT, LIB_ACT); // V13.0.0: presets (presets.js)
 async function refreshCatalog() {
   try {
     CATALOG = await invoke('neural_catalog');
-    if (!CATALOG.options.some(o => o.key === S.init.neural)) S.init.neural = 'baseline';
-    if (!CATALOG.options.some(o => o.key === S.initApplied.neural)) S.initApplied.neural = 'baseline';
     if (S.tab === 'sessao') renderPanel();
   } catch (err) { console.error(err); }
 }
@@ -1909,12 +1865,11 @@ document.addEventListener('input', e => {
     else if (t.type === 'text' || t.tagName === 'SELECT') v = t.value;
     else { v = parseFloat(t.value); if (isNaN(v)) return; v = v / (parseFloat(t.dataset.scale) || 1); }
     if (path === 'keepAwake') { S.keepAwake = v; send({ type: 'keep_awake', value: v }); return; }
-    if (['init.cells', 'init.warmup_phyto', 'env.lifetime'].includes(path)) v = Math.round(v);
+    if (['init.warmup_phyto', 'env.lifetime'].includes(path)) v = Math.round(v);
     setF(path, v);
     document.querySelectorAll(`[data-f="${path}"]`).forEach(o => { if (o !== t) { if (o.type === 'checkbox') o.checked = t.checked; else o.value = t.value; } });
     document.querySelectorAll(`[data-row="${path}"]`).forEach(r => r.classList.toggle('dirty', isDirty(path)));
     updatePresetBadges();
-    if (path === 'init.invasora') renderPanel();
     if (path === 'env.lifetime') { const el = document.querySelector('[data-live="lifeSun"]'); if (el) el.textContent = fmt(Math.round(v * 1.5)) + ' ticks'; }
     renderTop(); renderRail(); renderStatus();
     const pb = document.querySelector('[data-pending="bio"]'); if (pb) pb.innerHTML = pendingPill(bioPending());
@@ -1935,7 +1890,6 @@ document.addEventListener('input', e => {
   if (t.dataset.g === 'sampling') { ACT.sampling(t.value); return; }
   if (t.dataset.g === 'demoWin') { S.demoWin = t.value; if (t.value === 'custom' && !S.demoRange) { const w = windowSamples(); S.demoRange = { from: w[0]?.tick ?? 0, to: w[w.length - 1]?.tick ?? 1 }; } demoRender(); return; }
   if (t.dataset.g === 'sunPick' || t.dataset.g === 'buildPick') { S[t.dataset.g] = t.value; renderPanel(); return; }
-  if (t.dataset.g === 'popQuery') { S.popQuery = t.value; const q = t.value.toLowerCase(); document.querySelectorAll('[data-popname]').forEach(el => { el.style.display = !q || el.dataset.popname.includes(q) ? '' : 'none'; }); return; }
   if (t.dataset.g === 'libQ') { S.libQ = t.value; const pos = t.selectionStart; renderPanel(); const q = document.querySelector('[data-g="libQ"]'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } return; }
   if (t.dataset.g === 'libOpening') { const n = S.libM?.stack?.at(-1)?.n; if (!n) return; ACT.libSetOpen(t.checked ? n : FAB); return; }
   if (t.dataset.g === 'runName') { S.runName = t.value; return; }
@@ -2177,7 +2131,7 @@ function draw() {
     const dim = F.lineage_mask && F.lineage_mask.length === F.ids.length && !F.lineage_mask[i];
     ctx.fillStyle = `rgba(${R},${G},${B},${dim ? .1 : .92})`; ctx.beginPath(); ctx.arc(sx, sy, r, 0, 6.283); ctx.fill();
     if (r > 4) { ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.beginPath(); ctx.arc(sx - r * 0.28, sy - r * 0.28, r * 0.3, 0, 6.283); ctx.fill(); }
-    if (F.species?.length && !dim) especieContorno(ctx, F.species[i], sx, sy, r);
+    if (F.species?.length && !dim) especieBorda(ctx, F.species[i], sx, sy, r);
     if (S.layers.conflicts && F.crowded[i]) { ctx.strokeStyle = 'rgba(229,104,107,.95)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(sx, sy, r + 2.5, 0, 6.283); ctx.stroke(); }
   }
   if (selIdx >= 0) {
@@ -2213,7 +2167,7 @@ function draw() {
       const [sx, sy] = toScreen(F.xs[h], F.ys[h]), r = Math.max(2, F.radii[h] * view.s);
       if (!ascii) { ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(sx, sy, r + 3, 0, 6.283); ctx.stroke(); }
       tip.style.display = 'block'; tip.style.left = (mouse.x + 14) + 'px'; tip.style.top = (mouse.y + 12) + 'px';
-      tip.innerHTML = `<b>Célula #${F.ids[h]}</b><br><span class="muted">energia</span> <span class="mono">${fmt(F.energies[h])}</span> · <span class="muted">raio</span> <span class="mono">${fmt(F.radii[h], 1)}</span><br><span class="muted">clique para abrir</span>`;
+      tip.innerHTML = `${F.species?.length ? espSelo(F.species[h]) + '<br>' : ''}<b>Célula #${F.ids[h]}</b><br><span class="muted">energia</span> <span class="mono">${fmt(F.energies[h])}</span> · <span class="muted">raio</span> <span class="mono">${fmt(F.radii[h], 1)}</span><br><span class="muted">clique para abrir</span>`;
       cv.style.cursor = 'pointer';
     } else if (S.hoverColony) {
       tip.style.display = 'block'; tip.style.left = (mouse.x + 14) + 'px'; tip.style.top = (mouse.y + 12) + 'px';
@@ -2377,7 +2331,7 @@ function updateLive() {
   spotUpdate();
   const set = (k, v) => document.querySelectorAll(`[data-live="${k}"]`).forEach(el => { if (el.textContent !== v) el.textContent = v; });
   const warmNow = !!F.warmup_phyto; if (lastWarm !== null && warmNow !== lastWarm) renderTop(); lastWarm = warmNow;
-  const waitNow = !!F.waiting_cannibals; if (lastWait !== null && waitNow !== lastWait) renderTop(); lastWait = waitNow; set('canw', canibaisText());
+  const waitNow = !!F.waiting_cannibals; if (lastWait !== null && waitNow !== lastWait) renderTop(); lastWait = waitNow; set('canw', esperaText()); if (S.mode === 'sessao') espConta(F.vegetarians, F.cannibals);
   set('warm', warmText());
   set('tick', fmt(F.tick)); set('cells', cellsText()); set('tps', fmt(F.tps)); set('food', fmt(F.food_count)); set('red', fmt(F.red_count ?? 0)); set('cap', fmt(F.capacity_tps) + ' ticks/s'); set('threads', `em uso: ${fmt(F.threads ?? 1)} de ${fmt(F.max_threads ?? 1)}`);
   set('fps', fps + ' FPS'); set('pubhz', `pub. ${fmt(F.publish_hz)} Hz`); set('pub', `${fmt(F.publish_hz)} Hz`);

@@ -302,8 +302,15 @@ pub fn nomes_embutidos(tipo: &str) -> &'static [String] {
 pub fn garantir_embutidos(base: &Path) {
     // V13.0.0: Sol e Construção "Padrão de fábrica", tirados do mapa de abertura.
     let fabrica = crate::biblioteca::FABRICA;
-    if !pasta_sol(base).join(format!("{fabrica}.{EXTENSAO_SOL}")).exists() {
-        let _ = salvar_sol(base, &PresetDeSol::novo(fabrica, &crate::padrao::mapa_de_fabrica(), &crate::padrao::env_de_fabrica()));
+    // V14.1.0: o arquivo do sol de fábrica fica no disco entre versões. Se os
+    // números mudaram, ele é regravado; o usuário não consegue salvar por cima
+    // do de fábrica, então não há nada dele aí.
+    let env = crate::padrao::env_de_fabrica();
+    let em_dia = ler_sol(base, &format!("{fabrica}.{EXTENSAO_SOL}")).is_ok_and(|p| {
+        (p.sun_intensity, p.sun_basal, p.sun_threshold) == (env.sun_intensity, env.sun_basal, env.sun_threshold)
+    });
+    if !em_dia {
+        let _ = salvar_sol(base, &PresetDeSol::novo(fabrica, &crate::padrao::mapa_de_fabrica(), &env));
     }
     if !pasta_construcao(base).join(format!("{fabrica}.{EXTENSAO_CONSTRUCAO}")).exists() {
         let _ = salvar_construcao(base, &PresetDeConstrucao::novo(fabrica, &crate::padrao::mapa_de_fabrica()));
