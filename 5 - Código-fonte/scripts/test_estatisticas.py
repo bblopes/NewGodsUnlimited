@@ -1,5 +1,5 @@
 """python3 test_estatisticas.py: a Placa e o Sandbox dão a mesma leitura, e as contas batem."""
-import json, tempfile, unittest
+import argparse, json, tempfile, unittest
 from pathlib import Path
 
 import estatisticas as e
@@ -44,6 +44,18 @@ class Testes(unittest.TestCase):
         self.assertEqual(sandbox["seed"], "7")
         for k, v in placa.items():
             self.assertAlmostEqual(sandbox[k], v, 4, k) if isinstance(v, float) else self.assertEqual(sandbox[k], v, k)
+
+    def test_controle_repetido_continua_na_comparacao(self):
+        with tempfile.TemporaryDirectory() as pasta:
+            for nome in ("a", "b"):
+                placa = Path(pasta, nome, "placas", "01")
+                placa.mkdir(parents=True)
+                (placa / "indicadores.jsonl").write_text("\n".join(json.dumps(x) for x in historia()), encoding="utf-8")
+                (placa.parents[1] / "manifesto.json").write_text(json.dumps(
+                    {"bateria_id": nome, "placas": [{"indice": 1, "rotulo": "c · seed 1", "seed": "1", "hash": "h"}]}), encoding="utf-8")
+            saida = Path(pasta, "t.jsonl")
+            e.tabela(argparse.Namespace(pastas=[pasta], saida=saida))
+            self.assertEqual([(x["bateria"], x["repetido"]) for x in e.ler_jsonl(saida)], [("a", False), ("b", True)])
 
     def test_historia_acha_as_viradas(self):
         r = e.resumir(historia())

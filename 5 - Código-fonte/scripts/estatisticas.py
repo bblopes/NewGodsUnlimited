@@ -184,15 +184,16 @@ def tabela(args):
                 print(f"ignorada: {pasta.name} ({type(e).__name__}: {e})", file=sys.stderr)
                 continue
             for x in novos:
-                # O mesmo mundo rodado de novo (réplica) não conta duas vezes.
+                # O mesmo mundo rodado de novo fica, marcado: ele pode ser o
+                # controle de outra bateria. Quem junta tudo é que não o repete.
                 chave = (x["hash"], x["seed"], x["tick"]) if x["hash"] else (x["execucao"],)
-                if chave not in vistos:
-                    vistos.add(chave)
-                    linhas.append(x)
+                x["repetido"] = chave in vistos
+                vistos.add(chave)
+                linhas.append(x)
     with open(args.saida, "w", encoding="utf-8") as f:
         for x in linhas:
             f.write(json.dumps(x, ensure_ascii=False) + "\n")
-    print(f"{len(linhas)} mundos em {args.saida}")
+    print(f"{len(linhas)} mundos em {args.saida} ({sum(x['repetido'] for x in linhas)} repetidos)")
 
 
 def wilson(k, n, z=1.96):
@@ -229,9 +230,14 @@ def num(v):
 
 def comparar(args):
     linhas = [x for x in ler_jsonl(args.tabela) if not args.bateria or x["bateria"] in args.bateria]
-    grupos = {}
+    grupos, vistos = {}, set()
     for x in linhas:
-        grupos.setdefault((x["bateria"] or x["origem"], x["condicao"]), []).append(x)
+        g = ("" if args.juntar else x["bateria"] or x["origem"], x["condicao"])
+        # Dentro de uma condição, o mesmo mundo conta uma vez só.
+        chave = (g, x["hash"], x["seed"], x["tick"]) if x["hash"] else (g, x["execucao"])
+        if chave not in vistos:
+            vistos.add(chave)
+            grupos.setdefault(g, []).append(x)
     if not grupos:
         print("Nenhum mundo nessa seleção.")
         return 1
@@ -282,7 +288,7 @@ def seeds_necessarias(dp, diferenca, poder=0.8, pareado=False):
 def quantas(args):
     dp = args.dp
     if args.tabela:
-        v = [x[args.medida] for x in ler_jsonl(args.tabela) if x["regime"] != "morta" and x.get(args.medida) is not None
+        v = [x[args.medida] for x in ler_jsonl(args.tabela) if x["regime"] != "morta" and not x.get("repetido") and x.get(args.medida) is not None
              and (not args.bateria or x["bateria"] in args.bateria) and (not args.condicao or x["condicao"] == args.condicao)]
         if len(v) < 3:
             print("Preciso de pelo menos 3 mundos para medir a variação.")
@@ -306,6 +312,7 @@ def main():
     c = sub.add_parser("comparar", help="condições com margem de erro, seed por seed")
     c.add_argument("tabela")
     c.add_argument("--bateria", nargs="+")
+    c.add_argument("--juntar", action="store_true", help="condições de mesmo nome em baterias diferentes viram uma só")
     c.add_argument("--medida", nargs="+", choices=MEDIDAS, default=["vivas", "sensores", "fagocitar"])
     c.set_defaults(f=comparar)
     q = sub.add_parser("quantas", help="quantas seeds por condição a pergunta precisa")
