@@ -18,7 +18,7 @@ use crate::{
     simulation::brain::{Brain, MotorOutput, SensorInput},
     simulation::genealogy::{wiring_of, Genealogy, NO_NODE},
     simulation::genome::{
-        Genome, PRE_FOOD_SENSOR_RANGE_GENOME_BYTES, PRE_NEURAL_NODE_ACTIVITY_GENOME_BYTES,
+        Genome, Species, PRE_FOOD_SENSOR_RANGE_GENOME_BYTES, PRE_NEURAL_NODE_ACTIVITY_GENOME_BYTES,
     },
     simulation::biomass::{
         self, Biomass, BiomassGrid, BiomassLedger, BiomassSettings, BIOMASS_DUST,
@@ -132,6 +132,41 @@ const SENSOR_P3: u32 = 0b111 << 18;
 const SENSOR_PF: u32 = 0b111 << 23;
 /// V13.2.0: claridade do sol (Lz, Lzx, Lzy nos slots 28–30).
 const SENSOR_LIGHT: u32 = 0b111 << 28;
+
+/// V13.8.0: energia mínima padrão para o canibal se dividir. Só come quem tem
+/// raio 10% maior, e o raio vem da energia: filha de uma mãe de 120 nasce com
+/// 57 e não conseguiria comer ninguém (o mínimo é 140).
+pub const DEFAULT_CANNIBAL_REPRODUCTION_MINIMUM: f32 = 1_500.0;
+/// Gasto padrão do canibal por tick, em relação ao do vegetariano.
+pub const DEFAULT_CANNIBAL_UPKEEP: f32 = 0.15;
+/// O que o canibal emite de PC mesmo que o cérebro mande emitir menos.
+pub const CANNIBAL_EMISSION_FLOOR: f32 = 0.25;
+/// Quanto um fito encostado num canibal é empurrado por tick, no máximo.
+const CANNIBAL_BUMP_PER_TICK: f32 = 4.0;
+
+/// V13.8.0: contagens de uma espécie desde a abertura do mundo (só medida;
+/// não vai no checkpoint).
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct SpeciesStats {
+    pub births: u64,
+    pub starved: u64,
+    pub aged: u64,
+    pub eaten: u64,
+    /// Energia ganha com presas, fito e biomassa.
+    pub prey_energy: f64,
+    pub phyto_energy: f64,
+    pub biomass_energy: f64,
+}
+
+/// V13.8.0: separa (quem entra já, canibais que esperam). Sem vegetariano na
+/// lista, ou com o alvo em 0, entram todos.
+pub fn split_waiting_cannibals(founders: Vec<Genome>, prey_target: usize) -> (Vec<Genome>, Vec<Genome>) {
+    if prey_target == 0 || !founders.iter().any(|genome| genome.species() == Species::Vegetarian) {
+        return (founders, Vec::new());
+    }
+    founders.into_iter().partition(|genome| genome.species() != Species::Cannibal)
+}
 
 pub const FOOD_RADIUS: f32 = 5.0;
 pub const CELL_RADIUS: f32 = 14.0;
@@ -1263,6 +1298,10 @@ pub struct Organism {
 }
 
 impl Organism {
+    pub fn species(&self) -> Species {
+        self.genome.species()
+    }
+
     /// O corpo inicia em 1R e cresce sem teto. A energia cresce em área, logo
     /// o raio usa raiz quadrada: dobrar o raio exige quadruplicar a área.
     pub fn physical_radius(&self) -> f32 {
@@ -1639,6 +1678,14 @@ pub struct World {
     /// células com o período das Estações. Só medição: não muda nada no
     /// mundo e não vai no checkpoint.
     pub life_stats: LifeStats,
+    /// V13.8.0: contagens por espécie, na ordem de `Species`.
+    pub species_stats: [SpeciesStats; 3],
+    /// V13.8.0: energia mínima para o canibal se dividir. Regra do mundo: não
+    /// vai no checkpoint, como as outras.
+    pub cannibal_reproduction_minimum: f32,
+    /// V13.8.0: multiplica o que o canibal gasta por tick para viver e nadar
+    /// (1 = igual ao vegetariano). Com menos, ele aguenta mais tempo sem comer.
+    pub cannibal_upkeep: f32,
     /// Livro-caixa de energia das células (V6.0.0). Não vai no checkpoint.
     pub ledger: EnergyLedger,
     /// V7.0.0: medidas de comportamento (só contam).
@@ -1728,6 +1775,10 @@ pub struct World {
     pub warmup_phyto_target: usize,
     /// V6.0.7: tick em que os fundadores do pré-aquecimento entraram.
     pub founders_released_at: Option<u64>,
+    /// V13.8.0: canibais fundadores esperando haver `cannibal_prey_target`
+    /// vegetarianos vivos. Como no pré-aquecimento, não vão no checkpoint.
+    pub waiting_cannibals: Vec<Genome>,
+    pub cannibal_prey_target: usize,
     /// V10.0.0: árvore de linhagens (não muda a simulação).
     pub genealogy: Genealogy,
     pub map: MapDefinition,
@@ -1795,6 +1846,9 @@ impl World {
             deaths_by_age_total: 0,
             sun_drift: SunDrift::default(),
             life_stats: LifeStats::default(),
+            species_stats: Default::default(),
+            cannibal_reproduction_minimum: DEFAULT_CANNIBAL_REPRODUCTION_MINIMUM,
+            cannibal_upkeep: DEFAULT_CANNIBAL_UPKEEP,
             ledger: EnergyLedger::default(),
             behavior: BehaviorStats::default(),
             phagocytosis_pulls: Vec::new(),
@@ -1821,6 +1875,8 @@ impl World {
             membrane_decay: DEFAULT_MEMBRANE_DECAY,
             membrane_min_colony: DEFAULT_MEMBRANE_MIN_COLONY,
             pending_founders: Vec::new(),
+            waiting_cannibals: Vec::new(),
+            cannibal_prey_target: 0,
             warmup_phyto_target: 0,
             founders_released_at: None,
             genealogy: Genealogy::default(),
@@ -2071,6 +2127,9 @@ impl World {
         // resultado.
         for_each_mut(&mut self.organisms, 512, 128, |organism| {
             organism.motors = organism.brain.tick(organism.sensors);
+            if organism.species() == Species::Cannibal {
+                organism.motors = organism.brain.hold_p3_floor(organism.motors, CANNIBAL_EMISSION_FLOOR);
+            }
             organism.age_ticks += 1;
             // O sensor já leu a força do tick anterior. A partir daqui
             // acumulamos a força que ele perceberá no próximo tick.
@@ -2221,6 +2280,8 @@ impl World {
         let movement_weight = self.movement_weight;
         for organism in &mut self.organisms {
             self.behavior.record(organism);
+            // V13.8.0: vale 1 para quem não é canibal, e multiplicar por 1 é exato.
+            let upkeep = if organism.species() == Species::Cannibal { self.cannibal_upkeep } else { 1.0 };
             let body_cost_scale = organism.physical_area_scale();
             let mut swim_cost = organism.motors.energy_cost(MAX_MOTOR_ENERGY_COST);
             // V8.1.0: com o peso ligado, o nado escala pela energia guardada e
@@ -2240,25 +2301,27 @@ impl World {
                 + mental_cost
                 + chemical_cost
                 + sensor_cost)
-                * organism.energy_cost_multiplier();
+                * organism.energy_cost_multiplier()
+                * upkeep;
             organism.energy -= total;
             // Partes em f64; a senescência fica com a diferença, para a soma
             // bater exatamente com o que saiu da célula.
-            let basal = BASAL_ENERGY_COST as f64 * body_cost_scale as f64;
-            let swim = swim_cost as f64 * body_cost_scale as f64;
+            let share = upkeep as f64;
+            let basal = BASAL_ENERGY_COST as f64 * body_cost_scale as f64 * share;
+            let swim = swim_cost as f64 * body_cost_scale as f64 * share;
+            let (mental, chemical, sensor) = (mental_cost as f64 * share, chemical_cost as f64 * share, sensor_cost as f64 * share);
             let ledger = &mut self.ledger;
             ledger.basal += basal;
             ledger.swim += swim;
-            ledger.mental += mental_cost as f64;
-            ledger.pheromone += chemical_cost as f64;
-            ledger.food_sensor += sensor_cost as f64;
-            ledger.senescence += total as f64
-                - (basal + swim + mental_cost as f64 + chemical_cost as f64 + sensor_cost as f64);
+            ledger.mental += mental;
+            ledger.pheromone += chemical;
+            ledger.food_sensor += sensor;
+            ledger.senescence += total as f64 - (basal + swim + mental + chemical + sensor);
 
             // V7.1.0: decisões caras, cobradas à parte para o resto da conta
             // continuar idêntico quando os controles estão na regra antiga.
             let costs = self.decision_costs;
-            let senescence = organism.energy_cost_multiplier();
+            let senescence = organism.energy_cost_multiplier() * upkeep;
             let size = organism.physical_radius() / CELL_RADIUS;
             let mut idle = 0.0f32;
             let burn = organism.motors.burn;
@@ -2308,6 +2371,7 @@ impl World {
         let biomass_yield = self.biomass_settings.yield_fraction;
         let mut released: Vec<Biomass> = Vec::new();
         let life_stats = &mut self.life_stats;
+        let species_stats = &mut self.species_stats;
         self.organisms.retain(|organism| {
             let alive = organism.energy > 0.0 && organism.age_ticks < organism.maximum_age_ticks();
             if !alive {
@@ -2317,6 +2381,7 @@ impl World {
                     life_stats.old_age_sum += organism.age_ticks as f64;
                     life_stats.old_deaths += 1;
                     age_deaths += 1;
+                    species_stats[organism.species() as usize].aged += 1;
                     age_death_energy += organism.energy as f64;
                     // V6.1.0: quem morre de velhice deixa biomassa.
                     let energy = organism.energy.max(0.0) * biomass_yield;
@@ -2325,6 +2390,7 @@ impl World {
                     }
                 } else if organism.energy <= 0.0 {
                     starvation_deaths += 1;
+                    species_stats[organism.species() as usize].starved += 1;
                     starvation_death_energy += organism.energy as f64;
                 }
             }
@@ -2362,6 +2428,7 @@ impl World {
             })
         };
 
+        self.bump_phytoplankton(&winners, &organism_grid);
         // V6.0.3: quem come ganha a energia que o fito tem guardada (o
         // estoque). O fito gera a própria energia pela luz; só o que ele guarda
         // para se reproduzir fica disponível. `food_energy` deixou de valer.
@@ -2373,6 +2440,7 @@ impl World {
             let before = organism.energy;
             organism.energy = (organism.energy + value).min(reproduction_limit);
             let gained = organism.energy as f64 - before as f64;
+            self.species_stats[organism.species() as usize].phyto_energy += gained;
             self.ledger.food += gained;
             self.ledger.food_cap_loss += value as f64 - gained;
         }
@@ -2474,6 +2542,7 @@ impl World {
         observer.begin(TickPhase::Reproduction);
         self.reproduce_ready_organisms(reproduction_minimum, reproduction_limit);
         self.release_founders_if_ready();
+        self.release_cannibals_if_ready();
         // V10.0.0: recontagem da árvore a cada 16 ticks (a interface pede na hora).
         if self.tick % 16 == 0 {
             self.update_genealogy();
@@ -2563,11 +2632,61 @@ impl World {
         self.release_founders_if_ready();
     }
 
+    /// V13.8.0: separa os canibais de uma lista de fundadoras e devolve quem
+    /// entra já. Sem vegetariano na lista, ou com o alvo em 0, entram todos.
+    pub fn hold_cannibals(&mut self, founders: Vec<Genome>) -> Vec<Genome> {
+        let (now, waiting) = split_waiting_cannibals(founders, self.cannibal_prey_target);
+        self.waiting_cannibals.extend(waiting);
+        now
+    }
+
+    /// Vegetarianos vivos que nasceram aqui (as fundadoras não contam).
+    pub fn vegetarians_born_here(&self) -> usize {
+        self.organisms
+            .iter()
+            .filter(|organism| organism.generation > 1 && organism.species() == Species::Vegetarian)
+            .count()
+    }
+
+    fn release_cannibals_if_ready(&mut self) {
+        if self.waiting_cannibals.is_empty() {
+            return;
+        }
+        // Só conta quem nasceu aqui: as fundadoras costumam morrer quase todas
+        // no começo, e o canibal entraria bem na hora da queda.
+        if self.vegetarians_born_here() < self.cannibal_prey_target {
+            return;
+        }
+        // Cada um entra perto de um vegetariano sorteado. Num mundo grande,
+        // solto num ponto qualquer, ele morria de fome antes de achar alguém.
+        let prey: Vec<Vec2> = self
+            .organisms
+            .iter()
+            .filter(|organism| organism.species() == Species::Vegetarian)
+            .map(|organism| organism.position)
+            .collect();
+        let reach = physical_radius_for_energy(self.cannibal_founder_energy()) * 2.0;
+        for genome in std::mem::take(&mut self.waiting_cannibals) {
+            let placed = !prey.is_empty()
+                && (0..8).any(|_| {
+                    let index = ((self.next_random_unit() * prey.len() as f32) as usize).min(prey.len() - 1);
+                    let angle = self.next_random_unit() * std::f32::consts::TAU;
+                    let distance = reach + self.next_random_unit() * 60.0;
+                    let position = prey[index] + crate::simulation::mat::de_angulo(angle) * distance;
+                    self.insert_organism_with_genome_at(position, genome.clone())
+                });
+            if !placed {
+                self.spawn_organism(InitialNeuralConfiguration::Classic, Some(genome));
+            }
+        }
+    }
+
     fn release_founders_if_ready(&mut self) {
         if self.pending_founders.is_empty() || self.food.len() < self.warmup_phyto_target.max(1) {
             return;
         }
         let founders = std::mem::take(&mut self.pending_founders);
+        let founders = self.hold_cannibals(founders);
         for genome in founders {
             // Até 8 tentativas ao lado de um fito sorteado; senão, ponto livre.
             let mut placed = false;
@@ -3343,6 +3462,9 @@ impl World {
             deaths_by_age_total,
             sun_drift: SunDrift::default(),
             life_stats: LifeStats::default(),
+            species_stats: Default::default(),
+            cannibal_reproduction_minimum: DEFAULT_CANNIBAL_REPRODUCTION_MINIMUM,
+            cannibal_upkeep: DEFAULT_CANNIBAL_UPKEEP,
             ledger,
             behavior: BehaviorStats::default(),
             phagocytosis_pulls: Vec::new(),
@@ -3369,6 +3491,8 @@ impl World {
             membrane_decay: DEFAULT_MEMBRANE_DECAY,
             membrane_min_colony: DEFAULT_MEMBRANE_MIN_COLONY,
             pending_founders: Vec::new(),
+            waiting_cannibals: Vec::new(),
+            cannibal_prey_target: 0,
             warmup_phyto_target: 0,
             founders_released_at: None,
             genealogy: Genealogy::default(),
@@ -4044,6 +4168,7 @@ impl World {
                     (self.organisms[index].energy + gain).min(reproduction_limit);
                 let gained = self.organisms[index].energy - before;
                 self.ledger.prey += self.organisms[index].energy as f64 - before as f64;
+                self.species_stats[self.organisms[index].species() as usize].prey_energy += gained as f64;
                 // V6.1.0: o que não coube no predador vira biomassa (D1).
                 let surplus = (gain - gained).max(0.0) * self.biomass_settings.yield_fraction;
                 if surplus >= BIOMASS_DUST {
@@ -4066,6 +4191,7 @@ impl World {
         for (organism, _) in self.organisms.iter().zip(&consumed).filter(|(_, consumed)| **consumed) {
             self.life_stats.death_age_sum += organism.age_ticks as f64;
             self.life_stats.deaths += 1;
+            self.species_stats[organism.species() as usize].eaten += 1;
         }
         let population_before = self.organisms.len();
         self.organisms = self
@@ -4315,6 +4441,10 @@ impl World {
             .flatten()
             .filter_map(|index| {
                 let organism = &self.organisms[*index];
+                // V13.8.0: o canibal encosta no fito e não come.
+                if organism.species() == Species::Cannibal {
+                    return None;
+                }
                 let distance_squared = organism.position.distance_squared(food_position);
                 (distance_squared <= organism.physical_radius().powi(2)).then_some((
                     *index,
@@ -4330,10 +4460,88 @@ impl World {
             .map(|winner| winner.0)
     }
 
+    /// V13.8.0: o canibal colide com o fito solto e o empurra para a borda do
+    /// corpo. Colônia com membrana já tem o contato dela (`apply_membrane_contacts`).
+    fn bump_phytoplankton(&mut self, winners: &[Option<usize>], grid: &CellGrid) {
+        if !self.organisms.iter().any(|organism| organism.species() == Species::Cannibal) {
+            return;
+        }
+        let cell_size = self.contact_grid_cell_size();
+        let pushes: Vec<Vec2> = map_indices(self.food.len(), 2_048, 1_024, |index| {
+            let particle = &self.food[index];
+            if winners[index].is_some() || particle.colony_membrane > 0.0 {
+                return Vec2::ZERO;
+            }
+            let cell = grid_cell_with_size(particle.position, cell_size);
+            let mut push = Vec2::ZERO;
+            for offset_y in -1..=1 {
+                for offset_x in -1..=1 {
+                    let Some(indices) = grid.get(&(cell.0 + offset_x, cell.1 + offset_y)) else { continue };
+                    for &other in indices {
+                        let organism = &self.organisms[other];
+                        if organism.species() != Species::Cannibal {
+                            continue;
+                        }
+                        let delta = particle.position - organism.position;
+                        let distance = delta.length();
+                        let overlap = organism.physical_radius() - distance;
+                        if overlap > 0.0 {
+                            let direction = if distance > 0.001 { delta / distance } else { spread_direction(organism.id ^ index as u64) };
+                            push += direction * overlap.min(CANNIBAL_BUMP_PER_TICK);
+                        }
+                    }
+                }
+            }
+            push.clamp_length_max(CANNIBAL_BUMP_PER_TICK)
+        });
+        for (particle, push) in self.food.iter_mut().zip(pushes) {
+            if push == Vec2::ZERO {
+                continue;
+            }
+            let previous = particle.position;
+            let target = previous + push;
+            let target = vec2(
+                clamp_coordinate_to_world(target.x, FOOD_RADIUS, self.map.arena.x),
+                clamp_coordinate_to_world(target.y, FOOD_RADIUS, self.map.arena.y),
+            );
+            particle.position = self.map.constrain_to_walls_fast(target, previous, FOOD_RADIUS, self.pheromones.wall_clearance());
+        }
+    }
+
+    /// Energia com que uma célula entra no mundo sem mãe. O canibal entra
+    /// como se fosse filha de uma mãe no mínimo de divisão dele.
+    fn founder_energy(&self, genome: &Genome) -> f32 {
+        if genome.species() == Species::Cannibal {
+            self.cannibal_founder_energy()
+        } else {
+            STARTING_ENERGY
+        }
+    }
+
+    fn cannibal_founder_energy(&self) -> f32 {
+        STARTING_ENERGY.max(self.cannibal_reproduction_minimum * 0.5)
+    }
+
+    /// Acerta a energia dos canibais fundadores que entraram antes de as
+    /// regras do mundo chegarem (Sandbox sem pré-aquecimento).
+    pub fn settle_founding_cannibals(&mut self) {
+        let energy = self.cannibal_founder_energy();
+        if self.tick != 0 {
+            return;
+        }
+        for organism in &mut self.organisms {
+            if organism.species() == Species::Cannibal {
+                self.ledger.inserted += energy as f64 - organism.energy as f64;
+                organism.energy = energy;
+            }
+        }
+    }
+
     fn reproduce_ready_organisms(&mut self, minimum: f32, limit: f32) {
         // V10.0.0: a mãe precisa ter nó antes de a filha nascer.
         self.assign_genealogy_founders();
         let division_loss = self.decision_costs.division_loss;
+        let cannibal_minimum = self.cannibal_reproduction_minimum;
         let mut lost_total = 0.0f64;
         let mut division_age_sum = 0.0f64;
         let mut divisions = 0u64;
@@ -4344,6 +4552,7 @@ impl World {
             .iter_mut()
             .filter_map(|organism| {
                 let reached_energy_limit = organism.energy >= limit;
+                let minimum = if organism.species() == Species::Cannibal { cannibal_minimum } else { minimum };
                 let neural_decision = organism.energy >= minimum
                     && organism.motors.reproduce >= REPRODUCTION_ACTIVATION_THRESHOLD;
                 if !reached_energy_limit && !neural_decision {
@@ -4439,6 +4648,7 @@ impl World {
                     self.tick,
                 );
             }
+            self.species_stats[child.species() as usize].births += 1;
             births.push(child);
         }
         self.births_total += births.len() as u64;
@@ -5161,6 +5371,11 @@ impl World {
         let large = BiomassGrid::larger_than(&self.biomass, SMALL);
         let mut eaten_total = 0.0f64;
         for organism in &mut self.organisms {
+            // V13.8.0: biomassa também é resto de fito, então o canibal não
+            // come. Com ela, ele vivia sem caçar mesmo depois da última presa.
+            if organism.species() == Species::Cannibal {
+                continue;
+            }
             let radius = organism.physical_radius();
             let mut best: Option<(f32, usize)> = None;
             let biomass = &self.biomass;
@@ -5198,6 +5413,7 @@ impl World {
             let gained = organism.energy as f64 - before as f64;
             self.biomass[j].energy -= take;
             self.ledger.biomass += gained;
+            self.species_stats[organism.species() as usize].biomass_energy += gained;
             eaten_total += take as f64;
         }
         self.biomass_ledger.eaten += eaten_total;
@@ -5662,7 +5878,8 @@ impl World {
     }
 
     pub fn insert_organism_with_genome_at(&mut self, position: Vec2, genome: Genome) -> bool {
-        let radius = physical_radius_for_energy(STARTING_ENERGY);
+        let energy = self.founder_energy(&genome);
+        let radius = physical_radius_for_energy(energy);
         let inside_bounds = (radius..=self.map.arena.x - radius).contains(&position.x)
             && (radius..=self.map.arena.y - radius).contains(&position.y);
         let overlaps_organism = self.organisms.iter().any(|organism| {
@@ -5676,7 +5893,7 @@ impl World {
         }
         let longevity_gene =
             LongevityGene::founder(self.next_random_unit(), InitialNeuralConfiguration::Classic);
-        let organism = self.make_organism(position, genome, longevity_gene, 1, STARTING_ENERGY);
+        let organism = self.make_organism(position, genome, longevity_gene, 1, energy);
         self.ledger.inserted += organism.energy as f64;
         self.organisms.push(organism);
         true
@@ -5728,13 +5945,14 @@ impl World {
         initial_neural_configuration: InitialNeuralConfiguration,
         inherited_genome: Option<Genome>,
     ) {
-        let radius = physical_radius_for_energy(STARTING_ENERGY);
+        let energy = inherited_genome.as_ref().map_or(STARTING_ENERGY, |genome| self.founder_energy(genome));
+        let radius = physical_radius_for_energy(energy);
         let map = self.map.clone();
         let position = map.random_free_point(|| self.next_random_unit(), radius);
         let genome = self.founder_genome(initial_neural_configuration, inherited_genome);
         let longevity_gene =
             LongevityGene::founder(self.next_random_unit(), initial_neural_configuration);
-        let organism = self.make_organism(position, genome, longevity_gene, 1, STARTING_ENERGY);
+        let organism = self.make_organism(position, genome, longevity_gene, 1, energy);
         self.ledger.inserted += organism.energy as f64;
         self.organisms.push(organism);
     }
@@ -6417,6 +6635,111 @@ fn read_count(reader: &mut impl Read, maximum: usize) -> io::Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Mundo parado, sem fito, com as células pedidas (posição, genoma, energia).
+    fn species_world(cells: &[(Vec2, Genome, f32)]) -> World {
+        let mut world = World::new_with_founder_genomes(5, 0, MapDefinition::empty(), &[]);
+        world.food.clear();
+        world.biomass.clear();
+        for (position, genome, energy) in cells {
+            assert!(world.insert_organism_with_genome_at(*position, genome.clone()));
+            world.organisms.last_mut().unwrap().energy = *energy;
+        }
+        world
+    }
+
+    /// Um tick sem corrente, sem fito novo e sem ninguém se dividir.
+    fn quiet_tick(world: &mut World) {
+        world.tick(&FlowField::new(83).with_intensity(0.0), 0.0, 0.0, 600, 0.0, 0.0, 1.0e6, 1.0e6);
+    }
+
+    #[test]
+    fn canibal_tromba_no_fito_e_nao_come_e_o_vegetariano_come() {
+        let centre = vec2(400.0, 400.0);
+        for (genome, eats) in [(Genome::cannibal(), false), (Genome::vegetarian(), true)] {
+            let mut world = World::new_with_founder_genomes(5, 0, MapDefinition::empty(), &[]);
+            assert!(world.insert_organism_with_genome_at(centre, genome));
+            world.food.truncate(1);
+            assert_eq!(world.food.len(), 1);
+            world.food[0].position = centre + vec2(3.0, 0.0);
+            let grid = world.organism_grid();
+            let winner = world.closest_organism_containing(world.food[0].position, &grid);
+            assert_eq!(winner.is_some(), eats);
+            let before = world.food[0].position.distance(centre);
+            world.bump_phytoplankton(&[winner], &grid);
+            assert_eq!(world.food[0].position.distance(centre) > before, !eats);
+        }
+    }
+
+    #[test]
+    fn canibal_sempre_emite_e_nao_sente_o_proprio_cheiro() {
+        // Sem a ligação que emite, o piso continua valendo.
+        let mute = Genome::baseline().with_species(Species::Cannibal);
+        let mut alone = species_world(&[(vec2(400.0, 400.0), mute.clone(), 800.0)]);
+        for _ in 0..5 {
+            alone.organisms[0].energy = 800.0;
+            quiet_tick(&mut alone);
+        }
+        assert!(alone.organisms[0].motors.emit_p3 >= CANNIBAL_EMISSION_FLOOR);
+        assert_eq!(alone.organisms[0].sensors.p3_intensity, 0.0);
+
+        let mut pair = species_world(&[(vec2(400.0, 400.0), mute, 800.0), (vec2(520.0, 400.0), Genome::vegetarian(), 100.0)]);
+        for _ in 0..5 {
+            for organism in &mut pair.organisms {
+                organism.energy = organism.energy.max(100.0);
+            }
+            quiet_tick(&mut pair);
+        }
+        let prey = pair.organisms.iter().find(|o| o.species() == Species::Vegetarian).unwrap();
+        assert!(prey.sensors.p3_intensity > 0.0);
+        assert!(prey.sensors.p3_gradient_x < 0.0, "o canibal está à esquerda");
+    }
+
+    #[test]
+    fn canibal_se_divide_so_no_minimo_dele() {
+        let mut world = species_world(&[(vec2(400.0, 400.0), Genome::cannibal(), 900.0), (vec2(900.0, 400.0), Genome::vegetarian(), 900.0)]);
+        world.cannibal_reproduction_minimum = 1_000.0;
+        for organism in &mut world.organisms {
+            organism.motors.reproduce = 1.0;
+        }
+        world.reproduce_ready_organisms(120.0, 100_000.0);
+        assert_eq!(world.species_stats[Species::Vegetarian as usize].births, 1);
+        assert_eq!(world.species_stats[Species::Cannibal as usize].births, 0);
+        world.cannibal_reproduction_minimum = 800.0;
+        world.reproduce_ready_organisms(1.0e6, 100_000.0);
+        assert_eq!(world.species_stats[Species::Cannibal as usize].births, 1);
+    }
+
+    #[test]
+    fn canibais_esperam_os_vegetarianos_nascidos_no_mundo() {
+        let founders = vec![Genome::vegetarian(), Genome::cannibal(), Genome::vegetarian()];
+        assert_eq!(split_waiting_cannibals(founders.clone(), 0).0.len(), 3);
+        assert_eq!(split_waiting_cannibals(vec![Genome::cannibal()], 9).0.len(), 1, "sem presa na lista, entram já");
+        let mut world = species_world(&[(vec2(400.0, 400.0), Genome::vegetarian(), 100.0)]);
+        world.cannibal_prey_target = 1;
+        assert_eq!(world.hold_cannibals(founders).len(), 2);
+        world.release_cannibals_if_ready();
+        assert_eq!(world.waiting_cannibals.len(), 1, "a fundadora não conta");
+        world.organisms[0].generation = 2;
+        world.release_cannibals_if_ready();
+        assert!(world.waiting_cannibals.is_empty());
+        let cannibal = world.organisms.iter().find(|o| o.species() == Species::Cannibal).unwrap();
+        assert_eq!(cannibal.energy, world.cannibal_founder_energy());
+    }
+
+    #[test]
+    fn gasto_menor_do_canibal_fecha_o_livro_caixa() {
+        let spent = |upkeep: f32| {
+            let mut world = species_world(&[(vec2(400.0, 400.0), Genome::cannibal(), 700.0)]);
+            world.cannibal_upkeep = upkeep;
+            for _ in 0..50 {
+                quiet_tick(&mut world);
+            }
+            700.0 - world.organisms[0].energy
+        };
+        let (full, half) = (spent(1.0), spent(0.5));
+        assert!(half < full * 0.6 && half > full * 0.4, "{half} de {full}");
+    }
 
     #[test]
     fn movement_weight_slows_and_charges_heavy_cells() {

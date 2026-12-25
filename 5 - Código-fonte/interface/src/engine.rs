@@ -28,13 +28,14 @@ use new_gods_unlimited::simulation::brain::{
     TIMER_INTERNAL_START,
 };
 use new_gods_unlimited::simulation::genome::{
+    Species, CANNIBAL_CHANNEL,
     Genome, MutatorTarget, BITS_PER_RECORD, CHANNEL_REGION_OFFSET, CONNECTION_RECORDS, FIELD_NAMES,
     GENOME_BIT_COUNT, LONGEVITY_BITS, LONGEVITY_OFFSET, MUTATOR_BITS, MUTATOR_COUNT, MUTATOR_OFFSET,
     MUTATOR_REGION_NAMES, NEURON_GENE_BITS, NEURON_GENE_OFFSET,
 };
 use new_gods_unlimited::simulation::pheromone::{PheromoneDisplay, FIELD_HEIGHT, FIELD_WIDTH};
 use new_gods_unlimited::simulation::world::{
-    EnergyLedger, Phytoplankton, BEHAVIOR_MOTOR_COUNT, World, CELL_RADIUS,
+    split_waiting_cannibals, EnergyLedger, Phytoplankton, BEHAVIOR_MOTOR_COUNT, World, CELL_RADIUS,
     MAX_PHYTOPLANKTON_GENERATION, MAX_EXCLUSION_DISTANCE, MAX_PHYTOPLANKTON_REPRODUCTION_PER_TICK,
     MIN_EXCLUSION_DISTANCE,
 };
@@ -148,6 +149,9 @@ impl InitSettings {
 const BASELINE_KEY: &str = "baseline";
 const PF_GUIDE_KEY: &str = "pfguia";
 const BASELINE_AUTO_KEY: &str = "baseline_auto";
+/// V13.8.0: as duas espécies.
+const VEGETARIAN_KEY: &str = "vegetariano";
+const CANNIBAL_KEY: &str = "canibal";
 
 /// O Baseline (antigo PF guia): escolhe um eixo de cada vez pelo PF e se
 /// divide no fim da vida.
@@ -200,6 +204,7 @@ fn chem_display_from(name: &str) -> Option<PheromoneDisplay> {
         "PG" => Some(PheromoneDisplay::Pg),
         "PF" => Some(PheromoneDisplay::Food),
         "Todos" => Some(PheromoneDisplay::All),
+        "PC" => Some(PheromoneDisplay::Generic(CANNIBAL_CHANNEL)),
         other => other
             .strip_prefix('C')
             .and_then(|channel| channel.parse::<u8>().ok())
@@ -478,6 +483,11 @@ pub struct Frame {
     /// quantas células esperam.
     pub warmup_phyto: usize,
     pub warmup_cells: usize,
+    /// V13.8.0: canibais esperando, quantos vegetarianos nascidos no mundo
+    /// eles esperam e quantos há (tudo 0 quando não há ninguém esperando).
+    pub waiting_cannibals: usize,
+    pub waiting_target: usize,
+    pub waiting_now: usize,
     /// Ticks por segundo realmente simulados (relógio de parede).
     pub tps: f32,
     /// Teto de cálculo: quantos ticks/s o motor faria sem o limitador.
@@ -502,6 +512,9 @@ pub struct Frame {
     pub energies: Vec<f32>,
     pub ranges: Vec<f32>,
     pub crowded: Vec<u8>,
+    /// V13.8.0: 0 = sem espécie, 1 = vegetariano, 2 = canibal (vazio quando
+    /// ninguém tem espécie).
+    pub species: Vec<u8>,
     /// V10.0.1: com um nó destacado, 1 para as células dele (vazio sem destaque).
     pub lineage_mask: Vec<u8>,
     /// x0, y0, x1, y1, ...
@@ -1132,6 +1145,22 @@ impl Engine {
                 saved: false,
                 compatible: true,
             },
+            NeuralOption {
+                key: VEGETARIAN_KEY.to_owned(),
+                name: "Vegetariano".to_owned(),
+                description: "Come fito e nunca fagocita. Sente o feromônio do canibal (PC) e nada para longe dele.".to_owned(),
+                color: Some(Genome::vegetarian().genetic_hex()),
+                saved: false,
+                compatible: true,
+            },
+            NeuralOption {
+                key: CANNIBAL_KEY.to_owned(),
+                name: "Canibal".to_owned(),
+                description: "Come células e tromba no fito sem comer. Sempre emite PC. Precisa de vegetarianos no mundo.".to_owned(),
+                color: Some(Genome::cannibal().genetic_hex()),
+                saved: false,
+                compatible: true,
+            },
         ];
         let (bank_path, bank_error) = match self.shared.banco.lock() {
             Ok(banco) => {
@@ -1177,6 +1206,24 @@ impl Engine {
                 Genome::baseline_automutation(),
                 "Ideal".to_owned(),
                 "Indivíduo embutido (o antigo Baseline automutação, V9.3): PFx/PFy direto nos motores, com dois mutadores já ligados, geral ×2,6 (nível 12) e região neurônios ×4,4 (nível 13). Os mutadores evoluem a partir daí.".to_owned(),
+                "embutido".to_owned(),
+                None,
+                None,
+                false,
+            ),
+            VEGETARIAN_KEY => (
+                Genome::vegetarian(),
+                "Vegetariano".to_owned(),
+                "Indivíduo embutido: o Ideal com a espécie travada em vegetariano. Come fito, nunca tem o motor Fagocitar e nasce com P3 ligado ao feromônio do canibal (PC), nadando para longe dele. Não nasce emitindo PC, mas pode evoluir para isso.".to_owned(),
+                "embutido".to_owned(),
+                None,
+                None,
+                false,
+            ),
+            CANNIBAL_KEY => (
+                Genome::cannibal(),
+                "Canibal".to_owned(),
+                "Indivíduo embutido: come só células. Segue o cheiro delas (PG), afasta-se de outros canibais (PC), fagocita quem encosta e emite PC o tempo todo. O cérebro pode emitir mais, nunca menos que o piso.".to_owned(),
                 "embutido".to_owned(),
                 None,
                 None,
@@ -1320,7 +1367,11 @@ fn make_world(
     let mut world = if warmup {
         World::new_with_founder_genomes(seed, 0, map.clone(), &[])
     } else {
-        World::new_with_founder_genomes(seed, cells, map.clone(), &founders)
+        // V13.8.0: com as duas espécies, os canibais esperam haver presas.
+        let (now, waiting) = split_waiting_cannibals(founders.clone(), env.cannibal_after as usize);
+        let mut world = World::new_with_founder_genomes(seed, now.len(), map.clone(), &now);
+        world.waiting_cannibals = waiting;
+        world
     };
     if warmup {
         world.hold_founders(founders, init.warmup_phyto.min(50_000));
@@ -1339,6 +1390,8 @@ fn make_world(
     world.set_movement_weight(env.movement_weight());
     world.set_decision_costs(env.decision_costs());
     world.prey_value = env.prey_value;
+    aplicar_regras_das_especies(&mut world, env);
+    world.settle_founding_cannibals();
     world.set_biomass_settings(env.biomass());
     world.set_membrane_rules(env.membrane_min_colony, env.membrane_block, env.membrane_max);
     world.sun = env.sun();
@@ -1346,6 +1399,13 @@ fn make_world(
     world.set_anti_cramming(env.anti_cramming());
     world.reproduction_minimum = env.min_repro;
     (world, fundadoras.par)
+}
+
+/// V13.8.0: regras das duas espécies, iguais no Sandbox e na placa.
+fn aplicar_regras_das_especies(world: &mut World, env: &EnvSettings) {
+    world.cannibal_reproduction_minimum = env.cannibal_repro;
+    world.cannibal_upkeep = env.cannibal_upkeep;
+    world.cannibal_prey_target = env.cannibal_after as usize;
 }
 
 /// V13.7.0: residente e invasora das condições iniciais, se houver invasora no
@@ -1361,6 +1421,12 @@ fn par_de_fundadoras(init: &InitSettings, residente: &Genome, shared: &Shared) -
 /// V13.1.0: aplica todas as regras de `EnvSettings` a um mundo da Placa de
 /// Petri (as mesmas chamadas de `make_world`). Corrente e pressão ficam de
 /// fora: a placa não tem corrente, e as Estações são aplicadas a cada lote.
+
+/// V13.8.0: espécie de cada célula, ou vazio se nenhuma tem espécie.
+pub fn especies_das_celulas(world: &World) -> Vec<u8> {
+    let especies: Vec<u8> = world.organisms.iter().map(|organism| organism.species() as u8).collect();
+    if especies.iter().all(|especie| *especie == 0) { Vec::new() } else { especies }
+}
 
 fn target_publish_hz(speed: usize) -> f32 {
     let speed_multiplier = SPEED_MULTIPLIERS[speed];
@@ -1481,6 +1547,7 @@ impl WorkerState {
         self.world.set_movement_weight(self.env.movement_weight());
         self.world.set_decision_costs(self.env.decision_costs());
         self.world.prey_value = self.env.prey_value;
+                aplicar_regras_das_especies(&mut self.world, &self.env);
         self.world.set_biomass_settings(self.env.biomass());
         self.world.set_membrane_rules(self.env.membrane_min_colony, self.env.membrane_block, self.env.membrane_max);
         self.world.sun = self.env.sun();
@@ -1997,6 +2064,7 @@ impl WorkerState {
                     self.world.set_movement_weight(self.env.movement_weight());
                 self.world.set_decision_costs(self.env.decision_costs());
                 self.world.prey_value = self.env.prey_value;
+                aplicar_regras_das_especies(&mut self.world, &self.env);
                     self.world.set_biomass_settings(self.env.biomass());
                     self.world.set_membrane_rules(self.env.membrane_min_colony, self.env.membrane_block, self.env.membrane_max);
                     self.world.sun = self.env.sun();
@@ -2491,6 +2559,9 @@ impl WorkerState {
             red_count: world.red_phytoplankton_count(),
             warmup_phyto: if world.warming_up() { world.warmup_phyto_target } else { 0 },
             warmup_cells: world.pending_founders.len(),
+            waiting_cannibals: world.waiting_cannibals.len(),
+            waiting_target: if world.waiting_cannibals.is_empty() { 0 } else { world.cannibal_prey_target },
+            waiting_now: if world.waiting_cannibals.is_empty() { 0 } else { world.vegetarians_born_here() },
             tps: if self.paused { 0.0 } else { self.effective_tps },
             capacity_tps: self.estimated_tps,
             publish_hz,
@@ -2574,6 +2645,7 @@ impl WorkerState {
             frame.ranges.push(organism.food_sensor_range());
             frame.crowded.push(organism.crowding_violation as u8);
         }
+        frame.species = especies_das_celulas(world);
         if let Some(node) = self.lineage_highlight {
             frame.lineage_mask = world
                 .organisms
@@ -3420,10 +3492,11 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
         bits_value(&channel_bits[3..6]),
         bits_value(&channel_bits[6..9]),
     ];
+    // V13.8.0: nas espécies o P3 é fixo (PC); não é canal repetido.
     let normalized = raw_channels
         .iter()
         .zip(channels.iter())
-        .any(|(raw, channel)| *raw != *channel as u32);
+        .any(|(raw, channel)| *channel != CANNIBAL_CHANNEL && *raw != *channel as u32);
 
     let allele_bits = slice(allele_start, 5);
     let activity_bits = slice(activity_start, activity_length);
@@ -3486,8 +3559,10 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
             length: 9,
             bits: channel_bits.clone(),
             summary: format!(
-                "P1 = C{} · P2 = C{} · P3 = C{}",
-                channels[0], channels[1], channels[2]
+                "P1 = C{} · P2 = C{} · P3 = {}",
+                channels[0],
+                channels[1],
+                if channels[2] == CANNIBAL_CHANNEL { "PC (feromônio do canibal)".to_owned() } else { format!("C{}", channels[2]) }
             ),
             note: format!(
                 "Três grupos de 3 bits ({}, {}, {}). Desde a V9 têm região própria no fim do genoma (antes ficavam dentro do registro 63).{}",
@@ -3532,12 +3607,17 @@ fn genome_map(genome: &Genome, max_age: Option<u64>) -> GenomeMap {
         },
         GenomeSection {
             key: "reserva".to_owned(),
-            name: "Reserva".to_owned(),
+            name: "Espécie e reserva".to_owned(),
             start: reserve_start,
             length: reserve.len(),
             bits: reserve,
-            summary: "não usada".to_owned(),
-            note: "Bits livres para regras futuras; não mutam.".to_owned(),
+            summary: match genome.species() {
+                Species::Free => "sem espécie",
+                Species::Vegetarian => "vegetariano",
+                Species::Cannibal => "canibal",
+            }
+            .to_owned(),
+            note: "Os 2 primeiros bits são a espécie (V13.8.0): não mutam, então a filha é sempre da espécie da mãe. Os outros estão livres.".to_owned(),
         },
         GenomeSection {
             key: "mutadores".to_owned(),

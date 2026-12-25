@@ -330,6 +330,7 @@ Object.assign(ACT, {
   petriCount(v) { PETRI.count = clamp(PETRI.count + (+v), 1, 100); PETRI.sel = null; petriLoadSel(); renderAll(); },
   petriReps(v) { PETRI.replicas = clamp(PETRI.replicas + (+v), 1, 20); renderAll(); },
   petriFitos(v) { const passo = PETRI.lado > 300 ? 10 : 1; PETRI.fitos = clamp(PETRI.fitos + (+v) * passo, 1, PETRI.lado > 300 ? 2000 : 50); renderAll(); },
+  petriEspecies() { especiesNaPlaca(); petriLoadSel(); renderAll(); say('Duas espécies prontas: clique em Salvar para rodar'); },
   petriCelulas(v) { PETRI.celulas = clamp(PETRI.celulas + (+v), 1, 500); renderAll(); },
   petriAteOn() { if (!petriEditavel()) return; PETRI.bat.ate_tick = PETRI.bat.ate_tick ? null : 1000000; renderAll(); },
   petriSeedRand() { PETRI.seedRand = !PETRI.seedRand; renderAll(); },
@@ -482,6 +483,7 @@ function petriPlacasHtml() {
     <div class="petri-card">
       <div class="field"><div class="field-top"><label>Seed base</label><input class="num" type="text" data-pg="seed" value="${esc(PETRI.seed)}" style="width:120px"></div></div>
       <div class="field"><div class="field-top"><label>Célula</label></div><select class="txt" data-pg="neural">${CATALOG.options.filter(o => o.compatible !== false).map(o => `<option value="${esc(o.key)}" ${o.key === PETRI.neural ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select></div>
+      ${especiesBotao('petriEspecies', ESPECIES.placa)}
       ${petriStep('petriCelulas', PETRI.celulas, 'Células fundadoras')}
       <div class="field"><div class="field-top"><label>Misturar com outra fundadora</label></div><select class="txt" data-pg="invasora">${invasoraOpcoes(PETRI.invasora, PETRI.neural)}</select></div>
       ${PETRI.invasora ? `<div class="field"><div class="field-top"><label>Parte das fundadoras</label><span class="unit">%</span><input class="num" type="number" min="1" max="99" step="1" data-pg="invasoraFracao" value="${PETRI.invasoraFracao}" style="width:90px;margin-left:auto"></div>${PETRI.celulas < 2 ? '<div class="hint" style="color:var(--wa)">Para misturar, use 2 células fundadoras ou mais.</div>' : ''}</div>` : ''}
@@ -840,7 +842,7 @@ function petriDraw(ctx, cw, ch) {
       for (const f of pl.fitos) { ctx.beginPath(); ctx.arc(x0 + f[0] * k, y0 + f[1] * k, fr, 0, Math.PI * 2); ctx.fill(); }
       // V13.6.1: cada célula com a sua cor genética, como no Sandbox.
       ctx.strokeStyle = light ? '#1b2026' : '#e6e8ea'; ctx.lineWidth = 1;
-      pl.celulas.forEach((c, j) => { const v = pl.cores?.[j]; ctx.fillStyle = v != null ? '#' + (v & 0xFFFFFF).toString(16).padStart(6, '0') : '#5aa9e6'; ctx.beginPath(); ctx.arc(x0 + c[0] * k, y0 + c[1] * k, Math.max(2, c[2] * k), 0, Math.PI * 2); ctx.fill(); if (p.R > 40) ctx.stroke(); });
+      pl.celulas.forEach((c, j) => { const v = pl.cores?.[j]; ctx.fillStyle = v != null ? '#' + (v & 0xFFFFFF).toString(16).padStart(6, '0') : '#5aa9e6'; ctx.beginPath(); ctx.arc(x0 + c[0] * k, y0 + c[1] * k, Math.max(2, c[2] * k), 0, Math.PI * 2); ctx.fill(); if (p.R > 40) ctx.stroke(); if (pl.especies?.length) { especieContorno(ctx, pl.especies[j], x0 + c[0] * k, y0 + c[1] * k, Math.max(2, c[2] * k)); ctx.strokeStyle = light ? '#1b2026' : '#e6e8ea'; ctx.lineWidth = 1; } });
     }
     ctx.restore();
     const sel = PETRI.sel === p.i, dead = pl && pl.vivas === 0;
@@ -926,6 +928,7 @@ function petriDentro(ctx, pl, x0, y0, k, cw, ch, light) {
     const v = pl.cores?.[j] ?? 0x5aa9e6, R = v >> 16 & 255, G = v >> 8 & 255, B = v & 255;
     ctx.fillStyle = `rgba(${R},${G},${B},.92)`; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
     if (r > 4) { ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.beginPath(); ctx.arc(x - r * 0.28, y - r * 0.28, r * 0.3, 0, 6.283); ctx.fill(); }
+    if (pl.especies?.length) especieContorno(ctx, pl.especies[j], x, y, r);
     if (mouse.inside && (mx - x) ** 2 + (my - y) ** 2 <= (r + 2) ** 2) hover = { id: pl.ids?.[j], e: pl.energias?.[j], r: c[2], x, y, rr: r };
   });
   if (hover) { ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(hover.x, hover.y, hover.rr + 3, 0, 6.283); ctx.stroke(); }
@@ -956,7 +959,7 @@ function petriStage(ov) {
 const PETRI_CORES = ['#5aa9e6', '#e3a14a', '#5fbf86', '#d68cff', '#e5686b', '#e3d34a', '#4ad3c9', '#f08fb8', '#9aa5ff', '#b8d86b', '#ff9f6b', '#8fd1ff', '#c9a27e', '#7be0a3', '#ff7bd5', '#a0a0a0'];
 const PETRI_MOTORES = ['nado', 'reproduzir', 'fagocitar', 'PG', 'P1', 'P2', 'P3', 'doar', 'queimar'];
 const PETRI_DEMO_GRUPOS = [
-  ['pop', 'População'], ['mortes', 'Mortes e nascimentos'], ['idade', 'Idade e gerações'], ['mente', 'Cérebro e sentidos'], ['comp', 'Comportamento'], ['sol', 'Sol e estações'], ['lin', 'Linhagens'], ['variacao', 'Entre as células'],
+  ['pop', 'População'], ['esp', 'Espécies'], ['mortes', 'Mortes e nascimentos'], ['idade', 'Idade e gerações'], ['mente', 'Cérebro e sentidos'], ['comp', 'Comportamento'], ['sol', 'Sol e estações'], ['lin', 'Linhagens'], ['variacao', 'Entre as células'],
 ];
 function petriSerie(a, k) {
   // Valores por amostra; taxas (_taxa) viram eventos por 1k ticks entre duas amostras.
@@ -965,6 +968,7 @@ function petriSerie(a, k) {
   if (k === 'precisao') return a.map(x => x.ativacao?.[2] > 0 ? x.com_alvo[2] / x.ativacao[2] * 100 : 0);
   if (k === 'lucro_da_caca') return a.map(x => (x.ganho_da_caca || 0) - (x.custo_da_caca || 0));
   if (k === 'mediana_sensores') return a.map(x => x.retrato?.faixa_sensores?.[2] || 0);
+  if (k === 'vegetarianos' || k === 'canibais') return a.map(x => x.retrato?.[k]?.vivas || 0);
   if (k === 'com_membrana') return a.map(x => x.retrato?.colonias_com_membrana || 0);
   if (k === 'invasoras') return a.map(x => (x.invasoras || 0) * 100);
   if (k === 'segue') return a.map(x => (x.luz_da_placa || 0) > 0 ? (x.luz_nas_celulas || 0) / x.luz_da_placa : 0);
@@ -1001,6 +1005,12 @@ function petriDemo() {
   let charts = '';
   if (len < 2) charts = '<div class="hint">Os gráficos aparecem depois das primeiras amostras.</div>';
   else if (grupo === 'pop') charts = [metric('Células vivas', 'vivas', 'var(--ac)'), metric('Fitoplâncton', 'fitos', 'var(--ok)'), metric('Energia média', 'energia_media', '#e3a14a'), metric('Comida por célula por tick', 'comida', '#5fbf86', '', 3)].join('');
+  else if (grupo === 'esp') {
+    const cartao = m => `<div class="chartcard"><div class="ct"><b>${m.t}</b><span class="mono">${m.r}</span></div>${m.b()}${m.l ? lg(m.l) : ''}</div>`;
+    const cards = especiesCards(ticks.map((tick, j) => ({ tick, r: especiesMedias(idx.map(i => P[i][j].retrato)) })), 90);
+    charts = !cards.length ? '<div class="hint">Nenhuma das duas espécies nestas placas. Em Experimento, use "Preparar as duas espécies".</div>'
+      : (lado ? metric('Vegetarianos', 'vegetarianos', ESP_VEG, '', 0) + metric('Canibais', 'canibais', ESP_CAN, '', 0) + '<div class="hint">Os outros gráficos ficam em Média ou numa placa só.</div>' : cards.map(cartao).join(''));
+  }
   else if (grupo === 'mortes') charts = (lado ? [metric('Nascimentos por 1k ticks', 'nascimentos_taxa', 'var(--ok)'), metric('Mortes por 1k ticks', 'mortes_taxa', 'var(--dg)'), metric('Mortes de fome por 1k ticks', 'mortes_fome_taxa', '#e3a14a'), metric('Mortes por idade por 1k ticks', 'mortes_idade_taxa', '#9aa5ff'), metric('Comidas (fagocitose) por 1k ticks', 'mortes_fagocitose_taxa', '#e5686b')]
     : [multi('Nascimentos e mortes', [['nascimentos_taxa', 'var(--ok)', 'nascimentos'], ['mortes_taxa', 'var(--dg)', 'mortes']], 'por 1k ticks'), multi('Causa da morte', [['mortes_fome_taxa', '#e3a14a', 'fome'], ['mortes_idade_taxa', '#9aa5ff', 'idade'], ['mortes_fagocitose_taxa', '#e5686b', 'comida por outra']], 'por 1k ticks')]).join('');
   else if (grupo === 'idade') charts = [metric('Idade média das vivas', 'idade_media', 'var(--ac)', ' ticks', 0), metric('Idade média ao morrer', 'idade_ao_morrer', 'var(--dg)', ' ticks', 0), metric('Idade da mãe ao dividir', 'idade_ao_dividir', 'var(--ok)', ' ticks', 0), metric('Vida máxima pelo gene', 'vida_do_gene', '#d68cff', ' ticks', 0), metric('Geração média', 'geracao_media', '#e3a14a'), metric('Geração máxima', 'geracao_max', '#e3d34a', '', 0)].join('');

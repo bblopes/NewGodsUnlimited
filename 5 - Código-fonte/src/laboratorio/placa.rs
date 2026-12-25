@@ -221,7 +221,6 @@ impl Placa {
     /// pré-aquecimento do Sandbox).
     pub fn nova_com_lado(spec: PlacaSpec, mut fundadoras: Fundadoras, fitos: usize, amostra_a_cada: u64, lado: f32, aquecer: usize) -> Self {
         fundadoras.genomas.truncate(MAX_FUNDADORAS);
-        let alvo = fundadoras.genomas.len();
         let lado = lado.clamp(LADO_MINIMO, lado_maximo());
         let env = spec.env.sanitized();
         let mut map = MapDefinition::empty();
@@ -256,7 +255,10 @@ impl Placa {
         if aquecer > 0 {
             world.hold_founders(fundadoras.genomas.clone(), aquecer.min(50_000));
         } else {
-            world.insert_organism_with_genome_at(vec2(centro - (centro - lado * 0.15).min(LADO_DA_PLACA * 0.35), centro), fundadoras.genomas[0].clone());
+            // V13.8.0: os canibais podem ter que esperar as presas.
+            let genomas = world.hold_cannibals(fundadoras.genomas.clone());
+            let alvo = genomas.len();
+            world.insert_organism_with_genome_at(vec2(centro - (centro - lado * 0.15).min(LADO_DA_PLACA * 0.35), centro), genomas[0].clone());
             // As demais em girassol (espiral áurea) pela placa: cada ponto é uma
             // tentativa; o mundo recusa o que encosta em outra célula.
             let tentativas = alvo * 6;
@@ -269,7 +271,7 @@ impl Placa {
                 // placa de 300 (raio de 132), mesmo numa placa maior.
                 let r = (lado * 0.44).min(LADO_DA_PLACA * 0.44) * ((k as f32 + 0.5) / tentativas as f32).sqrt();
                 // Quem não coube deixa a vez para o próximo ponto.
-                let proxima = fundadoras.genomas[world.organisms.len()].clone();
+                let proxima = genomas[world.organisms.len()].clone();
                 world.insert_organism_with_genome_at(vec2(centro + r * a.dcos(), centro + r * a.dsin()), proxima);
             }
         }

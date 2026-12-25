@@ -232,3 +232,24 @@ Fora desta entrega:
 Após aprovar esta especificação, a implementação deve começar pela migração
 segura do genoma e da topologia neural. Só então entram a malha química e os
 novos controles visuais, para que saves antigos permaneçam legíveis.
+
+## O feromônio do canibal (V13.8.0)
+
+As duas espécies, **vegetariano** e **canibal**, têm um químico a mais: o `PC`
+(`C8` no código). Os seletores do genoma só vão de `C0` a `C7`, então uma célula
+sem espécie não emite nem sente PC.
+
+- Nas duas espécies o terceiro canal (`P3`, sensores `P3`, `P3x`, `P3y` e motor
+  `E3`) é sempre o PC. Os dois primeiros continuam escolhidos pelo genoma.
+- O canibal emite PC sempre: o cérebro pode emitir mais, nunca menos que 25%. O
+  custo é o mesmo de qualquer outro sinal.
+- O vegetariano nasce sentindo o PC e nadando para longe dele. Não nasce
+  emitindo, mas a ligação até `E3` pode surgir por mutação (imitação).
+- A leitura do PC desconta o que a própria célula emitiu. Sem isso o canibal só
+  sentiria a si mesmo.
+- O canibal usa o PC dos outros para se afastar deles e para atacar menos. Esse
+  reconhecimento nasce fraco: nos testes, com mais peso, os canibais paravam de
+  caçar e morriam de velhice.
+
+A espécie mora em 2 bits da reserva do genoma que nunca mutam. Em todo genoma
+anterior eles valem 0 (sem espécie), então saves e runs antigas não mudam.

@@ -22,8 +22,8 @@ const ORIGEM = { fabrica: ['fab', 'fábrica'], meu: ['meu', 'meu'], petri: ['pet
 
 /* Espelha biblioteca::tipo_da_chave (Pressão fica de fora). */
 function tipoDaChave(k) {
-  if (['min_repro', 'limit', 'dc_division', 'food_energy'].includes(k)) return 'reproducao';
-  if (['mental', 'burn_intensity', 'burn_cost'].includes(k) || k.startsWith('dc_')) return 'decisoes';
+  if (['min_repro', 'limit', 'dc_division', 'food_energy', 'cannibal_repro'].includes(k)) return 'reproducao';
+  if (['mental', 'burn_intensity', 'burn_cost', 'prey_value', 'cannibal_upkeep', 'cannibal_after'].includes(k) || k.startsWith('dc_')) return 'decisoes';
   if (k === 'mutators_on') return 'genoma';
   if (['emission', 'lifetime'].includes(k) || k.startsWith('phyto_') || k.startsWith('red_')) return 'fito';
   if (k.startsWith('move_')) return 'corpo';
@@ -332,6 +332,7 @@ const BIO_GROUPS = {
   'b-rep': [
     ['Quando divide', [
       ['env.min_repro', 'Mínimo para reproduzir', 1, 5000, 1, 'energia', '<span>acima disso o motor Reproduzir é aceito</span>'],
+      ['env.cannibal_repro', 'Mínimo do canibal', 60, 5000, 10, 'energia', '<span>o mesmo, só para a espécie canibal (V13.8.0)</span>'],
       ['env.limit', 'Limite obrigatório', 100, 20000, 50, 'energia', '<span>divisão forçada neste teto</span>']]],
     ['Custo da divisão', [
       ['env.dc_division', 'Perda na divisão', 0, 30, 1, '% da energia', '<span>fração da energia do pai que se perde ao dividir</span>', 100, 0]]],
@@ -346,6 +347,9 @@ const BIO_GROUPS = {
     ['Fagocitar', [
       ['env.dc_phago', 'Custo', 0, 2, 0.01, 'energia/tick', '<span>com o motor no máximo, numa célula de raio R</span>', 1, 2],
       ['env.prey_value', 'Valor da presa', 0, 500, 5, '% da energia dela', '<span>quanto da energia da presa vai para quem a come; 100 = toda, como sempre foi</span>', 100, 0]]],
+    ['Canibal (espécie)', [
+      ['env.cannibal_upkeep', 'Gasto por tick', 5, 300, 5, '% do vegetariano', '<span>o que ele paga para viver, nadar e sentir; com menos, aguenta mais tempo sem comer</span>', 100, 0],
+      ['env.cannibal_after', 'Espera por vegetarianos', 0, 1000, 10, 'nascidos aqui', '<span>os canibais fundadores só entram com este tanto de presas vivas; 0 = entram junto</span>']]],
     ['Fadiga e ação sem alvo · Queimar e Fagocitar', [
       ['env.dc_fatigue', 'Fadiga', 0, 10, 0.1, '× no máximo', '<span>usar sem parar multiplica o custo de Queimar e Fagocitar por até 1 + este valor (~100 ticks seguidos); 0 = sem fadiga</span>', 1, 1],
       ['env.dc_idle', 'Cobrança sem alvo', 0, 2, 0.05, '× custo', '<span>Queimar e Fagocitar ligados sem alvo pagam esta fração do custo com alvo; 0 = regra antiga</span>', 1, 2]]],
